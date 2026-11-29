@@ -8818,6 +8818,7 @@ function EdgeControls({ layer: l, guides, pop, setPop, patch }: { layer: Layer; 
           />
           {bd.style === 'double' && <GuidePick title="Bord extérieur" value={bd.guide2 ?? 1} guides={guides} open={pop === 'c2'} setOpen={toggle('c2')} onPick={(i) => patch({ border: { ...bd, guide2: i } })} />}
           <Knob label="Bord" value={Math.sqrt((bd.width - 0.002) / 0.198)} onChange={(v) => patch({ border: { ...bd, width: 0.002 + Math.round(v * v * 198) / 1000 } }, false)} />
+          {bd.style === 'double' && <Knob label="Écart" value={(bd.gap ?? 0) / 3} onChange={(v) => patch({ border: { ...bd, gap: Math.round(v * 300) / 100 || undefined } }, false)} />}
         </>
       )}
       <Knob label="Biseau" value={l.bevel ?? 0} onChange={(v) => patch({ bevel: Math.round(v * 100) / 100 }, false)} />

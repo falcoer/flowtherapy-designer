@@ -1314,6 +1314,8 @@ function borderSprite(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Form
   ctx.drawImage(hit.c, ox, oy, hit.w, hit.h);
 }
 
+/** Canevas de passage de la bande extérieure d'un double bord écarté. */
+let doubleBuf: HTMLCanvasElement | undefined;
 /** Bord extérieur de la découpe (débordement) : arrondi, droit (facettes) ou déchiré. */
 function drawBorder(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Format, path: Path2D) {
   const bd = l.border;
@@ -1338,12 +1340,36 @@ function drawBorder(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Format
     return;
   }
   if (bd.style === 'double') {
-    // deux bandes concentriques : la seconde couleur à l'extérieur
+    // deux bandes concentriques : la seconde couleur à l'extérieur, séparées d'un écart vide (on voit ce qui est dessous)
     ctx.lineJoin = 'round';
     const save = ctx.strokeStyle;
-    ctx.strokeStyle = guideStyle(ctx, doc.guides[bd.guide2 ?? 1], box);
-    ctx.lineWidth = 4 * wd;
-    ctx.stroke(path);
+    const gap = Math.max(0, bd.gap ?? 0) * wd;
+    const outer = guideStyle(ctx, doc.guides[bd.guide2 ?? 1], box);
+    if (gap < 1e-9) {
+      ctx.strokeStyle = outer;
+      ctx.lineWidth = 4 * wd;
+      ctx.stroke(path);
+    } else {
+      // la bande extérieure à part, creusée de l'écart, puis posée : rien n'est effacé dessous
+      const c = (doubleBuf ??= document.createElement('canvas'));
+      c.width = ctx.canvas.width;
+      c.height = ctx.canvas.height;
+      const bx = c.getContext('2d')!;
+      bx.setTransform(ctx.getTransform());
+      bx.lineJoin = 'round';
+      bx.lineCap = 'round';
+      bx.strokeStyle = outer;
+      bx.lineWidth = 2 * (2 * wd + gap);
+      bx.stroke(path);
+      bx.globalCompositeOperation = 'destination-out';
+      bx.lineWidth = 2 * (wd + gap);
+      bx.stroke(path);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(c, 0, 0);
+      ctx.restore();
+      c.width = c.height = 0;
+    }
     ctx.strokeStyle = save;
     ctx.lineWidth = 2 * wd;
     ctx.stroke(path);
@@ -1970,7 +1996,7 @@ function drawGlow(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Format, 
   const minSide = Math.min(f.width, f.height);
   const bb = pageBounds(l, f);
   if (!isFinite(bb.x0)) return;
-  const dist = gl.distance * 0.08 * minSide + (l.border ? l.border.width * minSide * (l.border.style === 'double' ? 2 : 1) : 0);
+  const dist = gl.distance * 0.08 * minSide + (l.border ? l.border.width * minSide * borderBands(l.border) : 0);
   const w = (0.002 + gl.width * gl.width * 0.05) * minSide;
   const pad = Math.abs(dist) + w * 18 + minSide * 0.06;
   const bw = bb.x1 - bb.x0 + 2 * pad;
@@ -2038,7 +2064,7 @@ function tintGlow(gx: CanvasRenderingContext2D, l: Layer, g: Guide | undefined, 
 
 function paintGlow(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Format, o: DrawOptions, gl: NonNullable<Layer['glow']>) {
   const minSide = Math.min(f.width, f.height);
-  const dist = gl.distance * 0.08 * minSide + (l.border ? l.border.width * minSide * (l.border.style === 'double' ? 2 : 1) : 0);
+  const dist = gl.distance * 0.08 * minSide + (l.border ? l.border.width * minSide * borderBands(l.border) : 0);
   const w = (0.002 + gl.width * gl.width * 0.05) * minSide;
   const col = guideColor(doc.guides[gl.guide], 0.5);
   const S = o.scale;
@@ -2482,7 +2508,9 @@ function surfaceLight(l: Layer, doc: Doc, k: number): Omit<BumpLight, 'lx' | 'ly
 }
 
 /** Largeur du bord ajouté, vers l'extérieur de la découpe (unités de la page). */
-export const borderOut = (l: Layer, f: Format) => (l.border && l.border.width > 0 ? l.border.width * Math.min(f.width, f.height) * (l.border.style === 'double' ? 2 : 1) : 0);
+/** Épaisseur d'un bord en largeurs de bande : 2 pour un double bord, plus son écart. */
+export const borderBands = (b: NonNullable<Layer['border']>) => (b.style === 'double' ? 2 + Math.max(0, b.gap ?? 0) : 1);
+export const borderOut = (l: Layer, f: Format) => (l.border && l.border.width > 0 ? l.border.width * Math.min(f.width, f.height) * borderBands(l.border) : 0);
 
 const bevelCache = new Map<string, { key: string; c: HTMLCanvasElement; W: number; H: number; field: Float32Array; gw: number; gh: number; s: number }>();
 /**
