@@ -5127,6 +5127,9 @@ export function App() {
         e.preventDefault();
         if (e.shiftKey) redo();
         else undo();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'g') {
+        e.preventDefault();
+        groupRef.current();
       } else if (e.key === 'b') setTool('paint');
       else if (e.key === 's') setTool('stamp');
       else if (e.key === 'c') setTool('cut');
@@ -5223,6 +5226,26 @@ export function App() {
     setToast(`Ensemble dégroupé : ${n} objets indépendants`);
     setToastUndo(true);
   };
+  /**
+   * Le bouton du haut (et ⌘G / Ctrl+G) : plusieurs éléments choisis avec Maj → les réunir en un ensemble ;
+   * un ensemble choisi en entier → le dégrouper. Rien à faire : null.
+   */
+  const groupAction = (): 'fuse' | 'split' | null => {
+    const solid = picked.filter((x) => x.kind !== 'surface');
+    const s = doc.layers.find((l) => l.id === selected);
+    if (solid.length < 2 || !s || s.kind === 'surface') return null;
+    if (s.link && solid.every((x) => x.link === s.link) && doc.layers.filter((x) => x.link === s.link).length === solid.length) return 'split';
+    return 'fuse';
+  };
+  const toggleGroup = () => {
+    const act = groupAction();
+    const s = doc.layers.find((l) => l.id === selected);
+    if (!act || !s) return setToast('Choisis avec Maj les éléments à réunir, puis touche ce bouton');
+    if (act === 'split') ungroup(s.link!);
+    else fusePicked(s);
+  };
+  const groupRef = useRef(toggleGroup);
+  groupRef.current = toggleGroup;
   /**
    * Liste des objets, du plus haut au plus bas, fidèle à l'ordre de dessin. Les pièces d'un ensemble qui se
    * suivent sont regroupées sous un en-tête ; un objet glissé entre deux pièces coupe l'ensemble, et la suite
@@ -6100,6 +6123,7 @@ export function App() {
               list={layersJsx}
               patchText={(next, h) => patchText(sel, next, h)}
               unmold={() => unmold(sel)}
+              group={{ act: groupAction(), n: picked.filter((x) => x.kind !== 'surface').length, run: toggleGroup }}
               onMold={() => setTool('mold')}
               simple={simple}
               onSculpt={() => {

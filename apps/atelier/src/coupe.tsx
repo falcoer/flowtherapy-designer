@@ -300,6 +300,7 @@ export function CoupePanel({
   list,
   patchText,
   unmold,
+  group,
   onMold,
   simple = true,
   onSculpt,
@@ -331,6 +332,11 @@ export function CoupePanel({
   patchText?: (next: Partial<TextStyle>, history: boolean) => void;
   /** Retire le modelage : la forme, le texte ou le cadre d'origine reviennent. */
   unmold?: () => void;
+  /**
+   * Ensemble : `fuse` = plusieurs éléments choisis (avec Maj) à réunir ; `split` = un ensemble choisi en entier, à dégrouper ;
+   * null = rien à faire (un seul élément). `n` : nombre d'éléments choisis. `run` réunit ou dégroupe.
+   */
+  group?: { act: 'fuse' | 'split' | null; n: number; run: () => void };
   /** Passe à l'outil Modeler. */
   onMold?: () => void;
   /** Mode simplifié : les transformations attendent « Plus ». */
@@ -681,6 +687,22 @@ export function CoupePanel({
             <span>Surface inversée</span>
             <input type="checkbox" checked={inverted} onChange={(e) => setInvert(e.target.checked)} />
             <output>{inverted ? 'oui' : 'non'}</output>
+          </label>
+        )}
+        {group && (
+          <label
+            className={`cp-row ${group.act ? '' : 'off'}`}
+            title={
+              group.act === 'split'
+                ? 'Ensemble : décocher dégroupe ses pièces, qui redeviennent des objets indépendants (⌘G)'
+                : group.act === 'fuse'
+                  ? `Ensemble : cocher réunit les ${group.n} éléments choisis en un ensemble solidaire (⌘G)`
+                  : 'Ensemble : choisis avec Maj plusieurs éléments, puis coche ici pour les réunir (⌘G)'
+            }
+          >
+            <span>{group.act === 'fuse' ? `Réunir (${group.n})` : 'Ensemble'}</span>
+            <input type="checkbox" checked={group.act === 'split'} disabled={!group.act} onChange={group.run} />
+            <output>{group.act === 'split' ? 'oui' : 'non'}</output>
           </label>
         )}
         {l.molded && unmold && (
