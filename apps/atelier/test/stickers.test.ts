@@ -13,7 +13,7 @@ const layer = (p: Partial<Layer>): Layer => ({ id: 'a', name: 'a', kind: 'shape'
 
 describe('catalogue des stickers', () => {
   it('chaque générateur se décrit entièrement', () => {
-    expect(GENERATORS.map((g) => g.kind)).toEqual(['countdown', 'bird', 'propeller', 'eye', 'humanoid']);
+    expect(GENERATORS.map((g) => g.kind)).toEqual(['countdown', 'bird', 'propeller', 'eye', 'humanoid', 'alpaca']);
     for (const g of GENERATORS) {
       const a = newAnim(g);
       expect(a.cycle).toBe(g.cycle);

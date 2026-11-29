@@ -4576,13 +4576,21 @@ export function App() {
     update((d) => ({ ...d, layers: [...d.layers, ...parts] }));
     setSelected(layer.id);
     setBubble(null);
-    setAnimPlay(true);
-    // ajouter une forme animée ouvre le mode animation (à l'ouverture d'une composition, il reste fermé)
-    setAnimMode(true);
-    setAnimBarOut(true);
+    // une forme sans geste posé au départ (buste d'alpaga) reste une forme : le mode animation ne s'ouvre pas
+    const still = !anim.acts?.length;
+    if (!still) {
+      setAnimPlay(true);
+      // ajouter une forme animée ouvre le mode animation (à l'ouverture d'une composition, il reste fermé)
+      setAnimMode(true);
+      setAnimBarOut(true);
+    }
     setTool(lastEdit.current);
     setCoupeOpen((o) => ({ key: 'shape', n: (o?.n ?? 0) + 1 }));
-    setToast(`« ${gen.name} » s'anime : ses gestes et ses mouvements se posent dans l'onglet Animation ; teinte, bord et lueur s'appliquent comme sur une forme`);
+    setToast(
+      still
+        ? `« ${gen.name} » : ses réglages sont dans l'onglet Forme ; « Surface inversée » en fait un masque, ses gestes se posent dans l'onglet Animation`
+        : `« ${gen.name} » s'anime : ses gestes et ses mouvements se posent dans l'onglet Animation ; teinte, bord et lueur s'appliquent comme sur une forme`,
+    );
     setToastUndo(false);
   };
   /** Pose un texte dans le style choisi, prêt à être réécrit. */

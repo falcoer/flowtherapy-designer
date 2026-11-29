@@ -1,3 +1,4 @@
+import { alpaca } from './alpaca';
 import { bird } from './bird';
 import { countdown } from './countdown';
 import { eye } from './eye';
@@ -12,7 +13,7 @@ import { views } from './turn';
 export * from './kit';
 
 /** Le catalogue des stickers, dans l'ordre du rayon « Animées ». */
-export const GENERATORS: Generator[] = [countdown, bird, propeller, eye, humanoid];
+export const GENERATORS: Generator[] = [countdown, bird, propeller, eye, humanoid, alpaca];
 /** Les générateurs qui animent un objet existant (Generator.on) : leurs gestes s'offrent sur la frise de cet objet. */
 export const ANIMATORS: Generator[] = [letters, puddle, views];
 
