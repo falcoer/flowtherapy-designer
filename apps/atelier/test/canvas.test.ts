@@ -308,6 +308,9 @@ describe('dans le navigateur', () => {
             const [a, b] = [rgb(plain, 0.5, v), rgb(painted, 0.5, v)];
             return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
           })(),
+          // image : sa silhouette perce le cache, la photo elle-même ne se dessine pas
+          photoMid: at(draw(shape([], { kind: 'photo', shape: undefined, src: 'data:image/png;base64,iVBORw0KGgo=', cut: 'M0.2 0.2L0.8 0.2L0.8 0.8L0.2 0.8Z', invert: true })), 0.5, 0.5),
+          photoCorner: at(draw(shape([], { kind: 'photo', shape: undefined, src: 'data:image/png;base64,iVBORw0KGgo=', cut: 'M0.2 0.2L0.8 0.2L0.8 0.8L0.2 0.8Z', invert: true })), 0.05, 0.05),
           flag: scene.invertOf(shape([], { invert: true })) ? 1 : 0,
           hollowWins: scene.invertOf(shape([], { invert: true, hollow: true })) ? 1 : 0,
         };
@@ -318,6 +321,8 @@ describe('dans le navigateur', () => {
       expect(r.invMid).toBe(0);
       expect(r.invCorner).toBeGreaterThan(200);
       expect(r.invEdge).toBeGreaterThan(200);
+      expect(r.photoMid).toBe(0);
+      expect(r.photoCorner).toBeGreaterThan(200);
       expect(r.paintDiff).toBeGreaterThan(40);
       expect(r.overlap).toBe(0);
       expect(r.groupLeft).toBe(0);

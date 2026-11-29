@@ -652,7 +652,7 @@ export function CoupePanel({
     onToast(edged ? 'Sans surface : seul le bord se dessine' : 'Sans surface : un bord fin a été ajouté, à régler dans l’onglet Bord', true);
   };
   // surface inversée (masque) : la surface couvre la page, la découpe devient une fenêtre
-  const inverted = !!l.invert && !hollow && (l.kind === 'shape' || l.kind === 'text');
+  const inverted = !!l.invert && !hollow && (l.kind === 'shape' || l.kind === 'text' || l.kind === 'photo');
   const setInvert = (on: boolean) => {
     patch({ invert: on || undefined, ...(on ? { hollow: undefined } : {}) });
     onToast(on ? 'Surface inversée : elle couvre la page, la découpe devient une fenêtre' : 'Surface remise dans la découpe', true);
@@ -676,7 +676,7 @@ export function CoupePanel({
             <output>{hollow ? 'oui' : 'non'}</output>
           </label>
         )}
-        {(l.kind === 'shape' || l.kind === 'text') && (
+        {(l.kind === 'shape' || l.kind === 'text' || l.kind === 'photo') && (
           <label className="cp-row" title="Surface inversée : la surface couvre toute la page sauf la découpe, qui devient une fenêtre sur ce qui est dessous (un masque). Teinte, matière, vernis, volume, bord et lueur se posent sur la plaque.">
             <span>Surface inversée</span>
             <input type="checkbox" checked={inverted} onChange={(e) => setInvert(e.target.checked)} />
