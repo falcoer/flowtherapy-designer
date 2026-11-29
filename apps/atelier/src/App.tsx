@@ -5687,26 +5687,6 @@ export function App() {
               <button className="btn" onClick={redo} disabled={!future.current.length} title="Rétablir (trois doigts)">
                 <Icon name="redo" />
               </button>
-              {(() => {
-                const act = groupAction();
-                return (
-                  <button
-                    className="btn"
-                    onClick={toggleGroup}
-                    disabled={!act}
-                    aria-pressed={act === 'split'}
-                    title={
-                      act === 'split'
-                        ? 'Dégrouper : les pièces de l’ensemble redeviennent des objets indépendants (⌘G)'
-                        : act === 'fuse'
-                          ? `Réunir les ${picked.filter((x) => x.kind !== 'surface').length} éléments choisis en un ensemble (⌘G)`
-                          : 'Réunir : choisis avec Maj plusieurs éléments, puis touche ici (⌘G)'
-                    }
-                  >
-                    <Icon name={act === 'split' ? 'unlink' : 'link'} />
-                  </button>
-                );
-              })()}
               <button
                 ref={dupRef}
                 className={`btn dup-drop ${dupHot ? 'hot' : ''} ${live.current.kind === 'move' ? 'armed' : ''}`}
@@ -6143,6 +6123,7 @@ export function App() {
               list={layersJsx}
               patchText={(next, h) => patchText(sel, next, h)}
               unmold={() => unmold(sel)}
+              group={{ act: groupAction(), n: picked.filter((x) => x.kind !== 'surface').length, run: toggleGroup }}
               onMold={() => setTool('mold')}
               simple={simple}
               onSculpt={() => {
