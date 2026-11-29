@@ -2735,7 +2735,7 @@ export function App() {
    */
   const colorGroup = (l: Layer) => {
     if (shiftNow.current) return [];
-    const ok = (x: Layer) => x.kind !== 'photo' && x.kind !== 'surface';
+    const ok = (x: Layer) => (x.kind !== 'photo' || invertOf(x)) && x.kind !== 'surface';
     // choix bâti avec Maj (même une seule pièce) : seuls les éléments choisis
     if (pickedIds.has(l.id) && (picks || picked.length > 1)) return picked.filter(ok);
     return l.link ? doc.layers.filter((x) => x.link === l.link && ok(x)) : [];
@@ -2771,7 +2771,8 @@ export function App() {
       patchLayer(l.id, { [k]: { ...l[k]!, guide: i } } as Partial<Layer>);
       return setToast(`${k === 'border' ? 'Le bord' : 'La lueur'} de « ${l.name} » ${gi?.type === 'image' ? 'prend le revêtement' : 'prend la couleur'} « ${nm} »`);
     }
-    if (l.kind === 'photo') return setToast('Une photo n’a pas de couleur de fond : peins-la ou donne-lui un style');
+    // une image en surface inversée : la couleur va à son cache
+    if (l.kind === 'photo' && !invertOf(l)) return setToast('Une photo n’a pas de couleur de fond : peins-la ou donne-lui un style');
     // un ensemble (pièces solidaires) se colore en entier ; avec Maj, seule la pièce sous le doigt
     const group = colorGroup(l);
     if (group.length > 1) {

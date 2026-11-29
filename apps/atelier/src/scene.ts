@@ -834,8 +834,8 @@ function castShadow(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Format
   ctx.restore();
 }
 
-/** Surface inversée (masque) : une forme ou un texte dont la surface couvre la page, la découpe en fenêtre. */
-export const invertOf = (l: Layer) => !!l.invert && !l.hollow && (l.kind === 'shape' || l.kind === 'text');
+/** Surface inversée (masque) : une forme, un texte ou une image dont la surface couvre la page, la découpe en fenêtre. */
+export const invertOf = (l: Layer) => !!l.invert && !l.hollow && (l.kind === 'shape' || l.kind === 'text' || l.kind === 'photo');
 
 const plates = new Map<string, { key: string; cut: string }>();
 /** Débord de la plaque autour de la page, en fraction du petit côté (plus large que le biseau le plus large). */
@@ -903,6 +903,12 @@ export function plateOf(l: Layer, f: Format, guides?: Guide[], mates: Layer[] = 
     anim: undefined,
     molded: undefined,
     bump: undefined,
+    // une image donne seulement sa silhouette : la plaque prend la teinte de l'objet, pas la photo
+    src: undefined,
+    views: undefined,
+    view: undefined,
+    ref: undefined,
+    look: undefined,
     // la peinture de la fenêtre ne passe pas sur la plaque ; celle du cache y est rangée à part
     strokes: l.platePaint ?? [],
     platePaint: undefined,
