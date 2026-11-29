@@ -290,6 +290,8 @@ export interface Layer {
   invert?: boolean;
   /** Peinture posée sur le cache d'une surface inversée : points dans le repère de la plaque (la page et son débord), elle reste en place quand la fenêtre bouge. */
   platePaint?: Stroke[];
+  /** Place du dégradé (ou de l'image) sur le cache d'une surface inversée, dans le repère de la plaque ; absente = celle de l'objet, reportée sur la plaque. */
+  plateGrad?: GradPlace;
   /** Ombre intérieure (0..1). */
   inner?: number;
   /** Lueur autour de la découpe : style, guide, distance au bord et largeur (0..1). */
