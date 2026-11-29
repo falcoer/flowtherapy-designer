@@ -1759,6 +1759,7 @@ export function Attrs({
         <Dots label={bd.style === 'double' ? 'Intérieur' : 'Couleur'} value={bd.guide} doc={doc} onPick={(i) => patch({ border: { ...bd, guide: i } })} />
         {bd.style === 'double' && <Dots label="Extérieur" value={bd.guide2 ?? 1} doc={doc} onPick={(i) => patch({ border: { ...bd, guide2: i } })} />}
         <Range label="Largeur" value={Math.sqrt((bd.width - 0.002) / 0.198)} onChange={(v) => live({ border: { ...bd, width: 0.002 + Math.round(v * v * 198) / 1000 } })} />
+        {bd.style === 'double' && <Range label="Écart" value={(bd.gap ?? 0) / 3} onChange={(v) => live({ border: { ...bd, gap: Math.round(v * 300) / 100 || undefined } })} />}
       </>
     );
   } else if (item.key === 'trim' && l.trim) {

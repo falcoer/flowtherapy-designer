@@ -258,6 +258,50 @@ describe('dans le navigateur', () => {
       expect(r.opaque).toBe(1);
     });
   });
+  describe('double bord écarté', () => {
+    t('un écart vide sépare les deux bandes, aussi au bord d’une fenêtre de cache', async () => {
+      const r = await run<Record<string, number>>(`
+        const k = 800 / f.width;
+        const draw = (l) => {
+          const c = document.createElement('canvas');
+          c.width = Math.round(f.width * k);
+          c.height = Math.round(f.height * k);
+          const ctx = c.getContext('2d');
+          ctx.setTransform(k, 0, 0, k, 0, 0);
+          scene.drawLayers(ctx, { ...doc, layers: [l] }, f, { scale: k, onImage: () => {} });
+          return c;
+        };
+        // nombre de passages encre → vide sur l'horizontale du milieu, de u0 à u1
+        const runs = (c, u0, u1) => {
+          const y = Math.round(c.height / 2);
+          const d = c.getContext('2d').getImageData(0, y, c.width, 1).data;
+          let n = 0, prev = false;
+          for (let x = Math.round(u0 * c.width); x < Math.round(u1 * c.width); x++) {
+            const ink = d[x * 4 + 3] > 128;
+            if (ink && !prev) n++;
+            prev = ink;
+          }
+          return n;
+        };
+        const bd = (gap) => ({ style: 'double', guide: 2, guide2: 3, width: 0.02, gap });
+        return {
+          stuck: runs(draw(shape([], { border: bd(undefined) })), 0.5, 0.95),
+          apart: runs(draw(shape([], { border: bd(1.5) })), 0.5, 0.95),
+          // cache : le bord se pose dans la fenêtre, depuis son bord vers le milieu
+          plateStuck: runs(draw(shape([], { border: bd(undefined), invert: true })), 0.5, 0.95),
+          plateApart: runs(draw(shape([], { border: bd(1.5), invert: true })), 0.5, 0.95),
+          bands: scene.borderBands(bd(1.5)),
+        };
+      `);
+      // collées : une seule plage d'encre (la forme et ses deux bandes) ; écartées : la bande extérieure se détache
+      expect(r.stuck).toBe(1);
+      expect(r.apart).toBe(2);
+      // fenêtre : vide au milieu puis bande, écart, bande collée au cache
+      expect(r.plateStuck).toBe(1);
+      expect(r.plateApart).toBe(2);
+      expect(r.bands).toBe(3.5);
+    });
+  });
   describe('surface inversée', () => {
     t('la surface couvre la page, la découpe devient une fenêtre', async () => {
       const r = await run<Record<string, number>>(`

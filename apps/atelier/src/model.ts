@@ -267,7 +267,7 @@ export interface Layer {
   /** Centre de rotation en coordonnées de la couche ; absent = centre du cadre des poignées. */
   pivot?: { u: number; v: number };
   /** Bord : style, guide de la palette, largeur (fraction du petit côté). */
-  border?: { style: BorderStyle; guide: number; width: number; /** Seconde couleur (double bord). */ guide2?: number };
+  border?: { style: BorderStyle; guide: number; width: number; /** Seconde couleur (double bord). */ guide2?: number; /** Double bord : écart entre les deux bandes, en largeurs de bande (0..3, absent = collées). */ gap?: number };
   /** Rognage de la découpe (0..1 chacun) : bords flous, flottants arrondis, dents en zigzag. */
   trim?: { blur: number; float: number; zigzag: number; /** Aléa des dents (0 = régulières, 1 = déchiquetées). */ chaos?: number };
   /** Générateur de forme : polygone régulier de `sides` côtés ; `depth` (0..0.95) creuse le milieu de chaque côté vers le centre (étoile). */
