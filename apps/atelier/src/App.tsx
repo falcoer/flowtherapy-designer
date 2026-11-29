@@ -2749,7 +2749,7 @@ export function App() {
     const gi = fresh ?? doc.guides[i];
     const nm = gi?.name;
     const isImg = (k: number) => doc.guides[k]?.type === 'image';
-    const onto = (l: Layer): Partial<Layer> => ({ guide: i, ...(isImg(l.guide) !== (gi?.type === 'image') ? { grad: undefined } : {}) });
+    const onto = (l: Layer): Partial<Layer> => ({ guide: i, ...(isImg(l.guide) !== (gi?.type === 'image') ? { grad: undefined, plateGrad: undefined } : {}) });
     // déposée sur la zone d'un réglage qui prend une teinte (plaque de bord, formulaire, boîte) : cette teinte-là ;
     // s'il y en a plusieurs, celle sous le doigt, sinon la première
     const under = document.elementFromPoint(x, y) as HTMLElement | null;
@@ -5633,27 +5633,34 @@ export function App() {
       {!rendu &&
         tool === 'move' &&
         sel &&
-        sel.kind !== 'photo' &&
+        (sel.kind !== 'photo' || invertOf(sel)) &&
         (() => {
           // une surface en dégradé montre son repère : centre et axe à glisser, propres à l'objet
-          const g = doc.guides[sel.guide];
+          // surface inversée : le repère se pose sur le cache (toute la page), porté par la première pièce de l'ensemble
+          const inv = invertOf(sel);
+          const owner = inv ? plateCarrier(sel, doc.layers) : sel;
+          const frame = inv ? plateFor(owner, doc.layers, f, doc.guides) : sel;
+          const g = doc.guides[owner.guide];
           if (g?.type !== 'gradient' && g?.type !== 'image') return null;
           // un revêtement tiré d'une image : le repère en règle le centre, l'orientation et l'échelle
-          const shape = g.type === 'image' ? { ...DEFAULT_SHAPE, ...(sel.grad ?? {}) } : (shapeOf(g, sel.grad) ?? DEFAULT_SHAPE);
-          const b = layerBox(sel, f);
+          const shape = g.type === 'image' ? { ...DEFAULT_SHAPE, ...(frame.grad ?? {}) } : (shapeOf(g, frame.grad) ?? DEFAULT_SHAPE);
+          const b = layerBox(frame, f);
           const map = {
             ar: b.w / Math.max(1e-6, b.h),
             toScreen: (u: number, v: number) => {
-              const p = localToPage(sel, f, u, v);
+              const p = localToPage(frame, f, u, v);
               const q = matrix.transformPoint(new DOMPoint(p.x, p.y));
               return { x: q.x, y: q.y };
             },
             fromScreen: (x: number, y: number) => {
               const p = toPage(x, y);
-              return pageToLocal(sel, f, p.x, p.y);
+              return pageToLocal(frame, f, p.x, p.y);
             },
           };
-          const set = (s: GradShape, commit: boolean) => patchLayer(sel.id, { grad: { cx: s.cx, cy: s.cy, angle: s.angle, spread: s.spread } }, commit);
+          const set = (s: GradShape, commit: boolean) => {
+            const place = { cx: s.cx, cy: s.cy, angle: s.angle, spread: s.spread };
+            patchLayer(owner.id, inv ? { plateGrad: place } : { grad: place }, commit);
+          };
           if (g.type === 'image') return <GradientOverlay shape={shape} map={map} color={guideColor(g)} onChange={set} tile={fillImage(g.src)?.ar ?? g.ar ?? 1} />;
           return <GradientOverlay shape={shape} map={map} color={g.stops[g.stops.length - 1]!} onChange={set} />;
         })()}

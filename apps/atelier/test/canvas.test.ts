@@ -311,6 +311,23 @@ describe('dans le navigateur', () => {
           // image : sa silhouette perce le cache, la photo elle-même ne se dessine pas
           photoMid: at(draw(shape([], { kind: 'photo', shape: undefined, src: 'data:image/png;base64,iVBORw0KGgo=', cut: 'M0.2 0.2L0.8 0.2L0.8 0.8L0.2 0.8Z', invert: true })), 0.5, 0.5),
           photoCorner: at(draw(shape([], { kind: 'photo', shape: undefined, src: 'data:image/png;base64,iVBORw0KGgo=', cut: 'M0.2 0.2L0.8 0.2L0.8 0.8L0.2 0.8Z', invert: true })), 0.05, 0.05),
+          // dégradé du cache : sa place se règle sur la plaque (plateGrad), toute la page
+          gradDiff: (() => {
+            const gdoc = { ...doc, guides: [...doc.guides, { name: 'g', type: 'gradient', stops: ['#000000', '#ffffff'] }] };
+            const gi = gdoc.guides.length - 1;
+            const rgb = (l) => {
+              const c = document.createElement('canvas');
+              c.width = Math.round(f.width * k);
+              c.height = Math.round(f.height * k);
+              const ctx = c.getContext('2d');
+              ctx.setTransform(k, 0, 0, k, 0, 0);
+              scene.drawLayers(ctx, { ...gdoc, layers: [l] }, f, { scale: k, onImage: () => {} });
+              return Array.from(ctx.getImageData(Math.round(0.05 * c.width), Math.round(0.05 * c.height), 1, 1).data.slice(0, 3));
+            };
+            const a = rgb(shape([], { invert: true, guide: gi, plateGrad: { cx: 0.5, cy: 0.5, angle: 0, spread: 1 } }));
+            const b = rgb(shape([], { invert: true, guide: gi, plateGrad: { cx: 0.5, cy: 0.5, angle: 180, spread: 1 } }));
+            return Math.abs(a[0] - b[0]);
+          })(),
           flag: scene.invertOf(shape([], { invert: true })) ? 1 : 0,
           hollowWins: scene.invertOf(shape([], { invert: true, hollow: true })) ? 1 : 0,
         };
@@ -321,6 +338,7 @@ describe('dans le navigateur', () => {
       expect(r.invMid).toBe(0);
       expect(r.invCorner).toBeGreaterThan(200);
       expect(r.invEdge).toBeGreaterThan(200);
+      expect(r.gradDiff).toBeGreaterThan(100);
       expect(r.photoMid).toBe(0);
       expect(r.photoCorner).toBeGreaterThan(200);
       expect(r.paintDiff).toBeGreaterThan(40);

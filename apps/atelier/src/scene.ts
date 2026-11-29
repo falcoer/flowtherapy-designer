@@ -880,7 +880,8 @@ export function plateOf(l: Layer, f: Format, guides?: Guide[], mates: Layer[] = 
   const g = guides?.[l.guide];
   const place = l.grad ?? (g?.type === 'gradient' || g?.type === 'image' ? { cx: DEFAULT_SHAPE.cx, cy: DEFAULT_SHAPE.cy, angle: DEFAULT_SHAPE.angle, spread: DEFAULT_SHAPE.spread } : undefined);
   let grad = l.grad;
-  if (place) {
+  if (l.plateGrad) grad = l.plateGrad;
+  else if (place) {
     const c = localToPage(l, f, place.cx, place.cy);
     grad = { cx: (c.x + pad) / W, cy: (c.y + pad) / H, angle: place.angle + ((l.rot ?? 0) * 180) / Math.PI, spread: (place.spread * Math.max(b.w, b.h)) / Math.max(W, H) };
   }
@@ -912,6 +913,7 @@ export function plateOf(l: Layer, f: Format, guides?: Guide[], mates: Layer[] = 
     // la peinture de la fenêtre ne passe pas sur la plaque ; celle du cache y est rangée à part
     strokes: l.platePaint ?? [],
     platePaint: undefined,
+    plateGrad: undefined,
     // rognage : seul le flou se garde (les dents et les flottants rongeraient aussi le tour de la page)
     trim: l.trim && l.trim.blur > 0.01 ? { blur: l.trim.blur, float: 0, zigzag: 0 } : undefined,
   };
