@@ -11,17 +11,15 @@ const cutOf = (k: string, a: Record<string, unknown>, part: string, ctx: { each:
 };
 
 describe('surfaces simples', () => {
-  it('chaque forme, à chaque style : un fond ; ombre, reflet et bord quand le style en a', () => {
+  it('chaque forme, à chaque style : une seule pièce (relief et bord se calculent dans l’atelier)', () => {
     for (const k of KINDS) {
       const g = SHAPE_GENERATORS[k]!;
       expect(g.gesture?.input, k).toBe('closed');
-      for (const p of g.presets!) {
-        expect(cutOf(k, p.set, 'body').length, `${k} ${p.name}`).toBeGreaterThan(30);
-        if (Number(p.set.shade) > 0) expect(cutOf(k, p.set, 'shade').length, `${k} ${p.name}`).toBeGreaterThan(20);
-        else expect(cutOf(k, p.set, 'shade'), `${k} ${p.name}`).toBe('');
-        if (Number(p.set.border) > 0 || Number(p.set.dots) > 0) expect(cutOf(k, p.set, 'trim').length, `${k} ${p.name}`).toBeGreaterThan(20);
-        else expect(cutOf(k, p.set, 'trim'), `${k} ${p.name}`).toBe('');
-      }
+      expect(g.parts, k).toBeUndefined();
+      for (const p of g.presets!) expect(cutOf(k, p.set, '').length, `${k} ${p.name}`).toBeGreaterThan(30);
+      // les pièces des premières versions restent vides
+      for (const old of ['shade', 'light', 'trim']) expect(cutOf(k, { shade: 0.5, light: 0.5, border: 0.3 }, old), `${k} ${old}`).toBe('');
+      expect(cutOf(k, {}, 'body')).toBe(cutOf(k, {}, ''));
     }
   });
 
@@ -50,25 +48,15 @@ describe('surfaces simples', () => {
   });
 
   it('apparition, battement et ronde bougent dans le même cadre et reviennent au repos', () => {
-    const rest = cutOf('polystar', { dots: 12, border: 0.3 }, 'body');
-    expect(cutOf('polystar', { dots: 12, border: 0.3 }, 'body', on('pop'), 0)).toBe('');
-    expect(cutOf('polystar', { dots: 12, border: 0.3 }, 'body', on('pop'), 0.5)).not.toBe(rest);
-    expect(cutOf('polystar', { dots: 12, border: 0.3 }, 'body', on('pop'), 1)).toBe(rest);
-    expect(cutOf('polystar', { dots: 12, border: 0.3 }, 'body', on('pulse'), 0.5)).not.toBe(rest);
-    expect(cutOf('polystar', { dots: 12, border: 0.3 }, 'body', on('pulse'), 1)).toBe(rest);
-    const trim = cutOf('polystar', { dots: 12, border: 0.3 }, 'trim');
-    expect(cutOf('polystar', { dots: 12, border: 0.3 }, 'trim', on('ronde'), 0.5)).not.toBe(trim);
-    expect(cutOf('polystar', { dots: 12, border: 0.3 }, 'trim', on('ronde'), 1)).toBe(trim);
-  });
-
-  it('lumière de la scène : ombre et reflet tournent avec la lampe, la forme ne bouge pas', () => {
-    const lamp = (x: number, y: number) => ({ each: () => [] as never[], light: { x, y } });
-    for (const k of KINDS) {
-      const def = cutOf(k, {}, 'shade');
-      expect(cutOf(k, {}, 'shade', lamp(-0.4472, -0.8944)), k).toBe(def);
-      expect(cutOf(k, {}, 'shade', lamp(0.7071, 0.7071)), k).not.toBe(def);
-      expect(cutOf(k, { lightFrom: 'left' }, 'shade', lamp(1, 0)), k).toBe(def);
-      expect(cutOf(k, {}, 'body', lamp(1, 0)), k).toBe(cutOf(k, {}, 'body'));
-    }
+    const P = { dots: 12 };
+    const rest = cutOf('polystar', P, '');
+    expect(rest).not.toBe(cutOf('polystar', {}, ''));
+    expect(cutOf('polystar', P, '', on('pop'), 0)).toBe('');
+    expect(cutOf('polystar', P, '', on('pop'), 0.5)).not.toBe(rest);
+    expect(cutOf('polystar', P, '', on('pop'), 1)).toBe(rest);
+    expect(cutOf('polystar', P, '', on('pulse'), 0.5)).not.toBe(rest);
+    expect(cutOf('polystar', P, '', on('pulse'), 1)).toBe(rest);
+    expect(cutOf('polystar', P, '', on('ronde'), 0.5)).not.toBe(rest);
+    expect(cutOf('polystar', P, '', on('ronde'), 1)).toBe(rest);
   });
 });

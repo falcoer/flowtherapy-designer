@@ -2138,7 +2138,7 @@ export function App() {
       const group = uid();
       const n = doc.guides.length || 1;
       parts = gen.parts?.length
-        ? gen.parts.map((pt, i) => ({ ...layer, id: i ? uid() : layer.id, name: `${gen.name} · ${pt.name}`, anim: { ...anim, part: pt.id, set: group }, guide: (guide + (pt.tint ?? 0)) % n, link: group, ...(i ? { pins: undefined } : {}) }))
+        ? gen.parts.map((pt, i) => ({ ...layer, id: i ? uid() : layer.id, name: `${gen.name} · ${pt.name}`, anim: { ...anim, part: pt.id, set: group }, guide: (guide + (pt.tint ?? 0)) % n, link: group, ...(pt.blend ? { blend: pt.blend } : {}), ...(i ? { pins: undefined } : {}) }))
         : [layer];
     }
     const gone = new Set(M.placed);
@@ -4733,7 +4733,7 @@ export function App() {
     const group = uid();
     const n = doc.guides.length || 1;
     const parts: Layer[] = gen.parts?.length
-      ? gen.parts.map((p, i) => ({ ...layer, id: i ? uid() : layer.id, name: `${gen.name} · ${p.name}`, anim: { ...anim, part: p.id, set: group }, guide: (guide + (p.tint ?? 0)) % n, link: group }))
+      ? gen.parts.map((p, i) => ({ ...layer, id: i ? uid() : layer.id, name: `${gen.name} · ${p.name}`, anim: { ...anim, part: p.id, set: group }, guide: (guide + (p.tint ?? 0)) % n, link: group, ...(p.blend ? { blend: p.blend } : {}) }))
       : [layer];
     update((d) => ({ ...d, layers: [...d.layers, ...parts] }));
     setSelected(layer.id);

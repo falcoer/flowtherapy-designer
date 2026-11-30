@@ -478,7 +478,7 @@ export const arch: Generator = {
   ],
   parts: [
     { id: 'stone', name: 'Pierre', tint: 0 },
-    { id: 'shade', name: 'Ombre', tint: 1 },
+    { id: 'shade', name: 'Ombre', tint: 0, blend: 'multiply' },
     { id: 'stones', name: 'Claveaux', tint: 2 },
     { id: 'key', name: 'Clé', tint: 1 },
   ],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newAnim, SHAPE_GENERATORS, valueOf } from '../src/anim';
+import { newAnim, SHAPE_GENERATORS } from '../src/anim';
 
 const g = SHAPE_GENERATORS.cloud!;
 const none = { each: () => [] };
@@ -32,21 +32,12 @@ describe('nuage', () => {
     expect(cutOf({}, 'body', on('form'), 0)).toBe('');
   });
 
-  it('lumière de la scène : l’ombre et le reflet tournent avec la lampe', () => {
-    const lamp = (x: number, y: number) => ({ each: () => [], light: { x, y } });
-    const def = cutOf({}, 'shade');
-    expect(cutOf({}, 'shade', lamp(-0.4472, -0.8944))).toBe(def);
-    expect(cutOf({}, 'shade', lamp(0.7071, -0.7071))).not.toBe(def);
-    expect(cutOf({}, 'light', lamp(0, 1))).not.toBe(cutOf({}, 'light'));
-    expect(cutOf({ lightFrom: 'left' }, 'shade', lamp(1, 0))).toBe(def);
-    // la forme du nuage ne change pas
-    expect(cutOf({}, 'body', lamp(1, 0))).toBe(cutOf({}, 'body'));
+  it('une seule pièce : relief et bord se calculent dans l’atelier, les anciennes ombre et reflet restent vides', () => {
+    expect(SHAPE_GENERATORS.cloud.parts).toBeUndefined();
+    expect(SHAPE_GENERATORS.cloud.params.some((x) => ['shade', 'light', 'lightFrom'].includes(x.key))).toBe(false);
+    expect(cutOf({}, 'shade')).toBe('');
+    expect(cutOf({}, 'light')).toBe('');
+    expect(cutOf({}, 'body').length).toBeGreaterThan(30);
   });
-  it('un ancien document en miroir affiche « Droite » dans le choix de la lumière', () => {
-    const g = SHAPE_GENERATORS.cloud;
-    const p = g.params.find((x) => x.key === 'lightFrom')!;
-    expect(valueOf(p, { kind: g.kind, mirror: 1 } as never)).toBe('right');
-    expect(valueOf(p, newAnim(g))).toBe('lamp');
-    expect(valueOf(p, { ...newAnim(g), mirror: 1, lightFrom: 'lamp' })).toBe('lamp');
-  });
+
 });

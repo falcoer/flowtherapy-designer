@@ -278,6 +278,26 @@ describe('dans le navigateur', () => {
       expect(r.mid).toBeGreaterThan(200);
     });
   });
+  describe('pièce fondue en 3D', () => {
+    t('une ombre en Produit se fond dans la plaque de son ensemble au lieu d’en faire une à sa teinte brute', async () => {
+      const r = await run<Record<string, number>>(`
+        const px = await import('/src/parallax.tsx');
+        const body = shape([], { id: 'b', link: 'e' });
+        // l'ombre : la moitié droite de la forme, même teinte, en Produit
+        const shade = shape([], { id: 's', link: 'e', blend: 'multiply', w: 0.2, dx: 0.1 });
+        const k = 300 / f.width;
+        const plates = px.buildPlates({ ...doc, layers: [body, shade] }, f, k);
+        const P = plates[plates.length - 1];
+        const at = (u) => P.c.getContext('2d').getImageData(Math.round(u * f.width * k) - P.x, Math.round(0.5 * f.height * k) - P.y, 1, 1).data;
+        const [l, rr] = [at(0.4), at(0.6)];
+        return { n: plates.length, left: l[0] + l[1] + l[2], right: rr[0] + rr[1] + rr[2], alpha: rr[3] };
+      `);
+      // la feuille + une plaque pour l'ensemble
+      expect(r.n).toBe(2);
+      expect(r.right).toBeLessThan(r.left - 30);
+      expect(r.alpha).toBeGreaterThan(200);
+    });
+  });
   describe('double bord écarté', () => {
     t('un écart vide sépare les deux bandes, aussi au bord d’une fenêtre de cache', async () => {
       const r = await run<Record<string, number>>(`
@@ -537,11 +557,11 @@ describe('dans le navigateur', () => {
   });
 
   describe('formes qui suivent la lampe', () => {
-    t('montagne et nuage : l’ombre change de côté avec la lampe de la scène, la forme reste', async () => {
+    t('montagne : l’ombre change de côté avec la lampe de la scène, la forme reste', async () => {
       const r = await run<Record<string, boolean[]>>(`
         const anim = await import('/src/anim.ts');
         const out = {};
-        for (const kind of ['mountain', 'cloud']) {
+        for (const kind of ['mountain']) {
           const g = anim.SHAPE_GENERATORS[kind];
           const base = { id: kind, name: kind, kind: 'shape', anchor: { frame: 'repartition', point: 'h1/2 v1/2' }, dx: 0, dy: 0, w: 0.8, h: 0.4, guide: 0, height: 0, visible: true, strokes: [] };
           const shade = { ...base, anim: { ...anim.newAnim(g), part: 'shade' } };
@@ -554,7 +574,6 @@ describe('dans le navigateur', () => {
         }
         return out;`);
       expect(r.mountain).toEqual([true, true, true]);
-      expect(r.cloud).toEqual([true, true, true]);
     });
   });
 });
