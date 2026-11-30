@@ -1,4 +1,5 @@
 import { alpaca } from './alpaca';
+import { arch } from './arch';
 import { bird } from './bird';
 import { cloud } from './cloud';
 import { countdown } from './countdown';
@@ -23,8 +24,8 @@ export const ANIMATORS: Generator[] = [letters, puddle, views];
 /** Le squelette qu'on pose dans un objet existant (photo, forme) pour l'habiller : ni sticker du rayon, ni animateur d'une sorte d'objet. */
 export const RIG = rig;
 
-/** Formes réglables posées depuis le rayon Formes (à la place d'une silhouette fixe) : la vague, la montagne, le nuage. */
-export const SHAPE_GENERATORS: Record<string, Generator> = { wave, mountain, cloud };
+/** Formes réglables posées depuis le rayon Formes (à la place d'une silhouette fixe) : la vague, la montagne, le nuage, l'arche. */
+export const SHAPE_GENERATORS: Record<string, Generator> = { wave, mountain, cloud, arch };
 
 const byKind = new Map([...GENERATORS, ...ANIMATORS, ...Object.values(SHAPE_GENERATORS), rig].map((g) => [g.kind, g]));
 /** Générateur qui anime une sorte d'objet (« text », ou une forme : « shape:drop »), s'il y en a un. */

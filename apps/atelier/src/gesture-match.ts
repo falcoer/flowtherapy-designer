@@ -16,10 +16,13 @@ import type { Pt } from './model';
 export interface GestureSig {
   /** Trait ouvert ou surface fermée. */
   input: 'open' | 'closed';
-  /** Règle d'étendue : `down` = du trait jusqu'à la marge basse (ou au bord de la page) ; `inside` = la surface fermée. */
-  extent: 'down' | 'inside';
+  /**
+   * Règle d'étendue : `down` = du trait jusqu'à la marge basse (ou au bord de la page) ; `ground` = jusqu'aux pieds du trait,
+   * accrochés à la marge basse quand ils en sont tout près ; `inside` = la surface fermée.
+   */
+  extent: 'down' | 'ground' | 'inside';
   /** Règles de pertinence (chacune note le tracé de 0 à 1 ; la note finale est leur produit). */
-  rules: ReadonlyArray<'horizontal' | 'wavy' | 'peaky' | 'round' | 'puffy'>;
+  rules: ReadonlyArray<'horizontal' | 'wavy' | 'peaky' | 'arched' | 'round' | 'puffy'>;
 }
 
 /** Une bosse d'un trait ouvert : du creux de gauche (x0) au creux de droite (x1), crête en (xc, yc). */
@@ -214,7 +217,12 @@ export function scoreGesture(sig: GestureSig, g: GestureRead): number {
     else if (r === 'wavy') s *= g.bumps.length ? clamp01(0.55 + 0.15 * g.bumps.length) * (1 - 0.6 * clamp01((g.peaky - 0.45) / 0.4)) : 0;
     // des pointes : toujours proposée (des collines aussi), en tête quand les pointes sont vives
     else if (r === 'peaky') s *= g.bumps.length ? 0.45 + 0.55 * clamp01((g.peaky - 0.3) / 0.5) : 0;
-    else if (r === 'round') s *= clamp01((g.roundness - 0.35) / 0.45);
+    // une seule bosse, haute pour sa largeur (un ∩) : une colline basse reste à la vague et à la montagne
+    else if (r === 'arched') {
+      const b = g.bumps[0];
+      const rise = b ? (g.base - b.yc) / Math.max(1e-9, w) : 0;
+      s *= g.bumps.length === 1 ? (0.35 + 0.6 * clamp01((rise - 0.15) / 0.35)) * clamp01(1 - g.back * 3) : g.bumps.length === 2 ? 0.2 : 0;
+    } else if (r === 'round') s *= clamp01((g.roundness - 0.35) / 0.45);
     else if (r === 'puffy') s *= g.lobes >= 3 ? 1 : 0.4;
   }
   return s;
@@ -266,13 +274,20 @@ export function extentOf(sig: GestureSig, g: GestureRead, e: EdgeSet, tol: numbe
   // du trait jusqu'à la marge basse (la page, sans marge) ; chaque bout s'accroche à la ligne la plus proche s'il en est assez près
   const first = g.pts[0]!;
   const last = g.pts[g.pts.length - 1]!;
-  const pins: Extent['pins'] = { bottom: 'margin' };
+  const pins: Extent['pins'] = sig.extent === 'down' ? { bottom: 'margin' } : {};
   let x0 = first.x;
   let x1 = last.x;
   const l = nearLine(e, 'left', x0, tol);
   if (l) [x0, pins.left] = [l.at, l.pin];
   const r = nearLine(e, 'right', x1, tol);
   if (r) [x1, pins.right] = [r.at, r.pin];
-  const y1 = e.margin ? e.margin.bottom : e.page.bottom;
+  let y1 = e.margin ? e.margin.bottom : e.page.bottom;
+  if (sig.extent === 'ground') {
+    // les pieds du trait ; tout près de la marge basse (ou du bas de la page), ils s'y posent et la suivent
+    const feet = Math.max(first.y, last.y);
+    const f = nearLine(e, 'bottom', feet, tol);
+    if (f) [y1, pins.bottom] = [f.at, f.pin];
+    else y1 = feet;
+  }
   return { x0, x1, y0: Math.min(b.y0, y1), y1, pins };
 }
