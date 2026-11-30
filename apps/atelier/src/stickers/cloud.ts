@@ -146,6 +146,8 @@ interface Motion {
   form: number;
 }
 const REST: Motion = { breathe: -1, form: 1 };
+/** Toutes les bouffées au plus gonflé de la respiration : l'enveloppe qui fixe le cadre. */
+const FULL = -2;
 
 interface Built {
   body: MultiPolygon;
@@ -180,6 +182,7 @@ function build(m: Morph, mo: Motion): Built {
   const discs: MultiPolygon[] = placed.map(({ item: { f, r, ph } }, k) => {
     let rr = r;
     if (mo.breathe >= 0) rr *= 1 + 0.07 * Math.sin(2 * Math.PI * (mo.breathe + ph));
+    else if (mo.breathe === FULL) rr *= 1.07;
     // formation : les bouffées naissent l'une après l'autre en faisant le tour
     rr *= clamp01(mo.form * 1.6 - (k / n) * 0.6);
     if (rr < 1e-4) return NONE;
@@ -228,17 +231,15 @@ function built(m: Morph, mo: Motion): Built {
   return b;
 }
 
-/** Cadre : le nuage au repos, avec la marge de la respiration (+7 %). Il ne bouge pas pendant les gestes. */
+/** Cadre : le nuage avec toutes ses bouffées au plus gonflé de la respiration (+7 %). Il ne bouge pas pendant les gestes. */
 const frames = new Map<string, { x0: number; y0: number; w: number; h: number }>();
 function frameOf(m: Morph) {
   const key = keyOf(m);
   let f = frames.get(key);
   if (!f) {
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const pg of built(m, REST).body) for (const [x, y] of pg[0]!) [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+    for (const pg of built(m, { breathe: FULL, form: 1 }).body) for (const [x, y] of pg[0]!) [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
     if (!Number.isFinite(x0)) [x0, y0, x1, y1] = [0, 0, 1, 1];
-    const R0 = 0.06;
-    [x0, y0, x1, y1] = [x0 - R0, y0 - R0, x1 + R0, y1 + (m.flat > 0.99 ? 0 : R0)];
     f = { x0, y0, w: x1 - x0, h: y1 - y0 };
     if (frames.size > 300) frames.clear();
     frames.set(key, f);
