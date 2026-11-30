@@ -5,6 +5,7 @@ import { GENERATORS } from '../src/stickers';
 
 const wave = SHAPE_GENERATORS.wave!;
 const mountain = SHAPE_GENERATORS.mountain!;
+const cloud = SHAPE_GENERATORS.cloud!;
 const ALL = [...GENERATORS, ...Object.values(SHAPE_GENERATORS)];
 /** Trait ondulé : n bosses entre x0 et x1, autour de y, amplitude amp (y vers le bas). */
 const wavy = (n: number, x0 = 100, x1 = 900, y = 500, amp = 80) =>
@@ -43,7 +44,8 @@ describe('reconnaissance du tracé', () => {
   });
 
   it('ni un rond, ni un trait droit, ni un trait vertical ne proposent la vague', () => {
-    expect(rankGenerators(ALL, readGesture(circle))).toEqual([]);
+    // un rond ne propose que des surfaces fermées (le nuage), jamais la vague ni la montagne
+    expect(rankGenerators(ALL, readGesture(circle)).map((c) => c.gen.gesture!.input)).toEqual(['closed']);
     expect(rankGenerators(ALL, readGesture(wavy(0)))).toEqual([]);
     const vertical = wavy(3).map((p) => ({ x: p.y, y: p.x }));
     expect(rankGenerators(ALL, readGesture(vertical))).toEqual([]);
@@ -121,5 +123,29 @@ describe('reconnaissance du tracé', () => {
     const crest = String(set.crest).split(';').map((c) => c.split(',').map(Number));
     const unit = box.w / Number(set.span);
     expect(60 + crest[1]![2]! * unit).toBeCloseTo(450, 0);
+  });
+
+  it('le nuage tiré d’un contour fermé : il épouse le trait, sa base plate est lue', () => {
+    // trois bosses en haut, base droite
+    const pts = Array.from({ length: 160 }, (_, i) => {
+      const t = (2 * Math.PI * i) / 160;
+      const s = Math.sin(t);
+      const r = s > 0 ? 1 + 0.18 * Math.abs(Math.sin(3 * t)) : 1;
+      return { x: 500 + 260 * Math.cos(t) * r, y: 400 - (s > 0 ? 130 * s * r : 0) };
+    });
+    const g = readGesture(pts);
+    expect(g.closed).toBe(true);
+    expect(rankGenerators(ALL, g)[0]?.gen).toBe(cloud);
+    const ext = extentOf(cloud.gesture!, g, edges, 30);
+    expect(ext.pins).toEqual({});
+    const { set, box } = cloud.fromGesture!(newAnim(cloud), g, ext);
+    expect(Number(set.flat)).toBeGreaterThan(0.8);
+    expect(String(set.outline).split(';').length).toBe(64);
+    expect(box.w / box.h).toBeCloseTo(cloud.ratio(newAnim(cloud, set)), 6);
+    // les bouffées débordent un peu du trait, sans s'en éloigner
+    expect(box.x).toBeLessThan(ext.x0 + 1);
+    expect(box.x).toBeGreaterThan(ext.x0 - 0.25 * (ext.x1 - ext.x0));
+    expect(box.y).toBeLessThan(ext.y0 + 1);
+    expect(box.y + box.h).toBeCloseTo(ext.y1, -1);
   });
 });
