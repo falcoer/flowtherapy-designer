@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import { newAnim, SHAPE_GENERATORS } from '../src/anim';
+import { extentOf, rankGenerators, readGesture, type EdgeSet } from '../src/gesture-match';
+import { GENERATORS } from '../src/stickers';
+
+const wave = SHAPE_GENERATORS.wave!;
+const ALL = [...GENERATORS, ...Object.values(SHAPE_GENERATORS)];
+/** Trait ondulé : n bosses entre x0 et x1, autour de y, amplitude amp (y vers le bas). */
+const wavy = (n: number, x0 = 100, x1 = 900, y = 500, amp = 80) =>
+  Array.from({ length: 200 }, (_, i) => {
+    const t = i / 199;
+    return { x: x0 + (x1 - x0) * t, y: y - amp * Math.abs(Math.sin(Math.PI * n * t)) + (i % 3) * 0.7 };
+  });
+const circle = Array.from({ length: 80 }, (_, i) => ({ x: 500 + 200 * Math.cos((i / 80) * 2 * Math.PI), y: 500 + 200 * Math.sin((i / 80) * 2 * Math.PI) }));
+const edges: EdgeSet = { page: { left: 0, right: 1000, top: 0, bottom: 800 }, margin: { left: 60, right: 940, top: 60, bottom: 740 }, zone: null };
+
+describe('reconnaissance du tracé', () => {
+  it('un trait horizontal ondulé : la vague en tête, ses bosses lues', () => {
+    const g = readGesture(wavy(3));
+    expect(g.closed).toBe(false);
+    expect(g.bumps.length).toBe(3);
+    const r = rankGenerators(ALL, g);
+    expect(r[0]?.gen).toBe(wave);
+    expect(g.bumps[1]!.xc).toBeGreaterThan(450);
+    expect(g.bumps[1]!.xc).toBeLessThan(550);
+  });
+
+  it('ni un rond, ni un trait droit, ni un trait vertical ne proposent la vague', () => {
+    expect(rankGenerators(ALL, readGesture(circle))).toEqual([]);
+    expect(rankGenerators(ALL, readGesture(wavy(0)))).toEqual([]);
+    const vertical = wavy(3).map((p) => ({ x: p.y, y: p.x }));
+    expect(rankGenerators(ALL, readGesture(vertical))).toEqual([]);
+  });
+
+  it('les signatures sont des données : aucun générateur sans signature n’est proposé', () => {
+    const r = rankGenerators(ALL, readGesture(wavy(2)));
+    expect(r.every((c) => c.gen.gesture)).toBe(true);
+  });
+
+  it('étendue : jusqu’à la marge basse ; un bout près de la marge s’y accroche, l’autre reste libre', () => {
+    const g = readGesture(wavy(2, 70, 700));
+    const ext = extentOf(wave.gesture!, g, edges, 30);
+    expect(ext.y1).toBe(740);
+    expect(ext.pins.bottom).toBe('margin');
+    expect(ext.x0).toBe(60);
+    expect(ext.pins.left).toBe('margin');
+    expect(ext.x1).toBe(700);
+    expect(ext.pins.right).toBeUndefined();
+    // près du bord de la page plutôt que de la marge : tenu au bord
+    const e2 = extentOf(wave.gesture!, readGesture(wavy(2, 5, 700)), edges, 30);
+    expect([e2.x0, e2.pins.left]).toEqual([0, true]);
+    // sans marge : le bas de la page, tenu comme une marge (il suivra la marge si on en ajoute une)
+    const e3 = extentOf(wave.gesture!, g, { ...edges, margin: null }, 30);
+    expect([e3.y1, e3.pins.bottom]).toEqual([800, 'margin']);
+  });
+
+  it('la vague tirée du trait : une vague par bosse, eau jusqu’à la marge, boîte calée sur le trait', () => {
+    const g = readGesture(wavy(3, 60, 940, 500, 90));
+    const ext = extentOf(wave.gesture!, g, edges, 30);
+    const { set, box } = wave.fromGesture!(newAnim(wave), g, ext);
+    expect(set.count).toBe(3);
+    expect(String(set.crest).split(';').length).toBe(3);
+    expect(box.x).toBeCloseTo(60, 6);
+    expect(box.y + box.h).toBeCloseTo(740, 3);
+    expect(box.w / box.h).toBeCloseTo(wave.ratio(newAnim(wave, set)), 6);
+    // la crête la plus haute est au-dessus du trait (la lèvre et l’écume dépassent un peu)
+    expect(box.y).toBeLessThan(500 - 90);
+    // la découpe reste lisible
+    const cut = wave.cut({ ...newAnim(wave, set), part: 'water' }, 0, () => 0, { each: () => [] });
+    expect(cut.length).toBeGreaterThan(50);
+    // tracé de droite à gauche : vague en miroir, toujours calée sur la zone
+    const back = readGesture(wavy(3, 60, 940, 500, 90).reverse());
+    expect(back.reversed).toBe(true);
+    const m = wave.fromGesture!(newAnim(wave), back, extentOf(wave.gesture!, back, edges, 30));
+    expect(m.set.mirror).toBe(1);
+    expect(m.box.x + m.box.w).toBeCloseTo(940, 3);
+  });
+});

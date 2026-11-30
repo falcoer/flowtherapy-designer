@@ -1,6 +1,10 @@
 import polygonClipping, { type MultiPolygon, type Polygon } from 'polygon-clipping';
 import { ringsToPath } from '../cut';
 import type { Pt } from '../model';
+import { runModule } from '../pattern';
+import { scatterAlong, type Guide as Along } from '../scatter';
+import { FOAM_MODULES, FOAM_PATTERNS } from './wave-foam';
+import type { Extent, GestureRead } from '../gesture-match';
 import { cached, frac, numOf, type Anim, type Context, type Generator, type Param, type Preset, type Progress } from './kit';
 
 /*
@@ -35,6 +39,12 @@ interface Morph {
   chaos: number;
   seed: number;
   mirror: number;
+  /** Crête lue dans un tracé (gesture-match.ts) : par vague, largeur et hauteur (unités) et place de la crête (0..1) ; vide = tirées de la graine. */
+  crest: string;
+  /** Profondeur d'eau sous les creux (unités) imposée par le tracé : jusqu'à la marge basse ; 0 = réglage Profondeur. */
+  deep: number;
+  /** Largeur totale imposée par le tracé (unités) ; 0 = celle des vagues et de l'eau plate qui suit. */
+  span: number;
 }
 
 /** Réglages de départ : la grande vague de Kanagawa. */
@@ -75,8 +85,19 @@ function morphOf(a: Anim): Morph {
     chaos: unit(a, 'chaos', DEF.chaos),
     seed: Math.max(1, Math.min(30, Math.round(numOf(a, 'seed', DEF.seed)))),
     mirror: a.mirror === 1 ? 1 : 0,
+    crest: typeof a.crest === 'string' ? a.crest : '',
+    deep: Math.max(0, numOf(a, 'deep', 0)),
+    span: Math.max(0, numOf(a, 'span', 0)),
   };
 }
+/** Les vagues d'une crête lue : [largeur, hauteur, place de la crête]. */
+const crestOf = (c: string): Array<[number, number, number]> =>
+  c
+    ? c.split(';').map((w) => {
+        const [len = 1, h = 0.5, pc = 0.5] = w.split(',').map(Number);
+        return [Math.max(0.2, len), Math.max(0.02, h), Math.max(0, Math.min(1, pc))];
+      })
+    : [];
 const keyOf = (m: Morph) => Object.values(m).join('|');
 
 /** Tirage pseudo-aléatoire reproductible (mulberry32). */
@@ -168,6 +189,8 @@ function at(G: Guide[], L: number[], s: number): Guide {
   const dl = Math.hypot(d.x, d.y) || 1;
   return { p: { x: mix(a.p.x, b.p.x), y: mix(a.p.y, b.p.y) }, d: { x: d.x / dl, y: d.y / dl }, n: { x: d.y / dl, y: -d.x / dl }, room: mix(a.room, b.room), w: mix(a.w, b.w) };
 }
+/** La ligne guide vue par la répartition commune. */
+const along = (G: Guide[], L: number[]): Along<Guide> => ({ length: L[L.length - 1]!, at: (s) => at(G, L, s) });
 /** Un trait effilé autour d'une suite de points (largeur `w(t)`, t de 0 à 1 le long du trait). */
 function strand(pts: Pt[], w: (t: number) => number): Pt[] {
   const n = pts.length;
@@ -229,6 +252,7 @@ function suite(m: Morph, mo: Motion): { list: One[]; W: number } {
   // second tirage pour la forme de chaque vague : la suite des largeurs et des hauteurs reste celle de la graine
   const r2 = rng(m.seed * 389 + 71);
   const v = (amp: number) => k * amp * (r2() - 0.5) * 2;
+  const cr = crestOf(m.crest);
   for (let i = 0; i < m.count; i++) {
     let len = Math.max(0.4, 1 + k * 1.1 * (r() - 0.5));
     let h = H * Math.max(0.2, 1 + k * 1.5 * (r() - 0.5));
@@ -240,6 +264,12 @@ function suite(m: Morph, mo: Motion): { list: One[]; W: number } {
     }
     if (r2() < 0.2 * k) c *= 0.15;
     const shape = { sharp: v(0.45), lean: v(0.1), reach: 1 + v(0.45), wind: 1 + v(0.3), lift: v(0.35), thick: 1 + v(0.35), foam: 1 + v(0.6) };
+    // vague lue dans un tracé : sa largeur, sa hauteur et la place de sa crête viennent du trait
+    const ci = cr[i];
+    if (ci) {
+      [len, h] = [ci[0], ci[1]];
+      shape.lean = Math.max(-0.2, Math.min(0.28, ci[2] - 0.5 - 0.18 * c));
+    }
     const [h0, c0] = [Math.min(h, len * 1.05), c];
     // houle : chaque vague monte et descend à son tour
     if (mo.swellOn) {
@@ -261,9 +291,9 @@ function suite(m: Morph, mo: Motion): { list: One[]; W: number } {
     list.push({ x0: x, len, h: Math.min(h, len * 1.05), c, i, ...shape });
     x += len;
     // après la dernière vague, de l'eau plate pour que sa lèvre et son écume tiennent dans la boîte (au repos)
-    if (i === m.count - 1) x += h0 * (0.95 * Math.pow(c0, 0.8) * shape.reach + 0.25 * m.foamS * shape.foam * (m.foam === 'none' ? 0 : 1));
+    if (i === m.count - 1 && !m.span) x += h0 * (0.95 * Math.pow(c0, 0.8) * shape.reach + 0.25 * m.foamS * shape.foam * (m.foam === 'none' ? 0 : 1));
   }
-  return { list, W: x };
+  return { list, W: m.span ? Math.max(m.span, x) : x };
 }
 
 interface WaveGeo {
@@ -425,7 +455,28 @@ function skinOf(g: WaveGeo, h: number): Guide[] {
 
 // --- l'écume ---
 
+/**
+ * Écume décrite en patterns (wave-foam.ts). L'ancien code (`foamOfLegacy`) reste à côté tant que la
+ * comparaison n'est pas validée : test/scatter.test.ts vérifie que les deux donnent la même découpe.
+ */
+export const FOAM_FROM_PATTERNS = { on: true };
+/** Les caches distinguent les deux écumes (pour la comparaison). */
+const foamKey = () => (FOAM_FROM_PATTERNS.on ? 'p' : 'a');
 function foamOf(m: Morph, G: Guide[], h: number, r: () => number): MultiPolygon {
+  if (!FOAM_FROM_PATTERNS.on) return foamOfLegacy(m, G, h, r);
+  if (m.foam === 'none' || m.foamS < 0.01) return NONE;
+  const mod = FOAM_MODULES[m.foam];
+  if (!mod) return NONE;
+  const L = lengths(G);
+  const d = runModule(mod, along(G, L), {
+    frame: (g) => ({ px: g.p.x, py: g.p.y, dx: g.d.x, dy: g.d.y, nx: g.n.x, ny: g.n.y, w: g.w, room: g.room }),
+    inputs: { foamS: m.foamS, volT: m.volT, volN: m.volN, h },
+    rand: r,
+    registry: FOAM_PATTERNS,
+  });
+  return minus(union(...d.pieces.map(poly)), d.holes.length ? union(...d.holes.map(poly)) : NONE);
+}
+function foamOfLegacy(m: Morph, G: Guide[], h: number, r: () => number): MultiPolygon {
   if (m.foam === 'none' || m.foamS < 0.01) return NONE;
   const F = (0.025 + 0.22 * m.foamS) * (0.35 + h);
   const L = lengths(G);
@@ -437,14 +488,18 @@ function foamOf(m: Morph, G: Guide[], h: number, r: () => number): MultiPolygon 
   while (s0 < tot && at(G, L, s0).w <= 0.02) s0 += tot / 200;
   if (m.foam === 'round') {
     // des boules qui se chevauchent, comme un nuage, plus grosses vers le bout
-    let s = s0;
-    while (s < tot) {
-      const g = at(G, L, s);
-      const rr = F * (0.45 + 0.55 * r()) * (0.45 + 0.55 * g.w);
-      const lift = rr * (0.15 + 0.35 * r());
-      pieces.push(poly(circle(g.p.x + g.n.x * lift, g.p.y + g.n.y * lift, rr)));
-      s += rr * (0.8 + 0.5 * r());
-    }
+    // répartition commune (scatter.ts), en mode historique : même suite, même ordre de tirage
+    const balls = scatterAlong(along(G, L), {
+      from: s0,
+      rand: r,
+      make: (g, d) => {
+        const rr = F * (0.45 + 0.55 * d.shape()) * (0.45 + 0.55 * g.w);
+        return { rr, lift: rr * (0.15 + 0.35 * d.warp()) };
+      },
+      step: (_, b) => b.rr,
+      jitter: [0.8, 0.5],
+    });
+    for (const { f: g, item: b } of balls) pieces.push(poly(circle(g.p.x + g.n.x * b.lift, g.p.y + g.n.y * b.lift, b.rr)));
     const tip = at(G, L, tot);
     for (let k = 0; k < 3; k++) pieces.push(poly(circle(tip.p.x + (r() - 0.5) * F, tip.p.y + (r() - 0.3) * F, F * (0.35 + 0.35 * r()))));
   } else if (m.foam === 'diffuse') {
@@ -644,7 +699,7 @@ interface Built {
 
 function build(m: Morph, mo: Motion): Built {
   const { list, W } = suite(m, mo);
-  const D = 0.05 + 1.1 * m.depth;
+  const D = m.deep > 0 ? m.deep : 0.05 + 1.1 * m.depth;
   const water: MultiPolygon[] = [];
   const shade: Polygon[] = [];
   const foam: MultiPolygon[] = [];
@@ -713,7 +768,7 @@ function topOf(g: MultiPolygon): number {
 
 const builds = new Map<string, Built>();
 function built(m: Morph, mo: Motion): Built {
-  const key = `${keyOf(m)}|${mo.swell}|${mo.brk}|${mo.roll}|${mo.swellOn}|${mo.boost ?? ''}`;
+  const key = `${foamKey()}|${keyOf(m)}|${mo.swell}|${mo.brk}|${mo.roll}|${mo.swellOn}|${mo.boost ?? ''}`;
   let b = builds.get(key);
   if (!b) {
     b = build(m, mo);
@@ -726,7 +781,7 @@ function built(m: Morph, mo: Motion): Built {
 /** Cadre du plan : la largeur de la rangée, du plus haut (repos, houle et déferlement au plus fort) au fond de l'eau. Il ne bouge pas pendant les gestes. */
 const frames = new Map<string, { y0: number; w: number; h: number }>();
 function frameOf(m: Morph) {
-  const key = keyOf(m);
+  const key = `${foamKey()}|${keyOf(m)}`;
   let f = frames.get(key);
   if (!f) {
     const states: Motion[] = [REST, { ...REST, brk: 0.5, boost: true }];
@@ -765,7 +820,7 @@ function cut(a: Anim, _phase: number, g: Progress, ctx: Context): string {
   const m = morphOf(a);
   const mo = motionOf(g, ctx);
   const part = typeof a.part === 'string' ? a.part : '';
-  return cached(`wv|${part}|${keyOf(m)}|${mo.swell}|${mo.brk}|${mo.roll}|${mo.swellOn}`, () => {
+  return cached(`wv|${foamKey()}|${part}|${keyOf(m)}|${mo.swell}|${mo.brk}|${mo.roll}|${mo.swellOn}`, () => {
     const f = frameOf(m);
     const b = built(m, mo);
     const geom = part === 'water' ? b.water : part === 'shade' ? b.shade : part === 'foam' ? b.foam : part === 'lines' ? b.lines : uni([minus(b.water, b.lines), b.foam]);
@@ -795,6 +850,32 @@ const PRESETS: Preset[] = [
   { id: 'surf', name: 'Lame de surf', set: { foam: 'froth', lines: 'glint', count: 1, height: 0.95, depth: 0.25, curl: 0.72, sharp: 0.2, foamS: 0.4, shade: 0.5, chaos: 0.2 } },
   { id: 'chop', name: 'Clapot', set: { foam: 'froth', lines: 'glint', count: 10, height: 0.1, depth: 0.3, curl: 0, sharp: 0.85, foamS: 0.25, shade: 0.2, chaos: 0.8 } },
 ];
+
+/**
+ * Vague tirée d'un tracé : chaque bosse du trait devient une vague (largeur, hauteur, place de la crête), le niveau des
+ * creux est celui du trait, l'eau descend jusqu'au bas de la zone. Tracé de droite à gauche : la vague déferle vers la gauche.
+ */
+function fromGesture(a: Anim, g: GestureRead, ext: Extent) {
+  const bumps = g.bumps.length ? g.bumps.map((b) => ({ ...b })) : [{ x0: ext.x0, x1: ext.x1, xc: (ext.x0 + ext.x1) / 2, yc: g.bounds.y0 }];
+  // le départ du trait (côté où la vague commence) est collé au bout de la zone
+  const order = g.reversed ? [...bumps].reverse() : bumps;
+  if (g.reversed) order[0]!.x1 = ext.x1;
+  else order[0]!.x0 = ext.x0;
+  const lens = order.map((b) => Math.max(1e-6, b.x1 - b.x0));
+  const L0 = lens.reduce((s, l) => s + l, 0) / lens.length;
+  const r3 = (x: number) => Math.round(x * 1000) / 1000;
+  const crest = order
+    .slice(0, 12)
+    .map((b, i) => {
+      const pc = (b.xc - b.x0) / lens[i]!;
+      return `${r3(lens[i]! / L0)},${r3(Math.max(0.02, (g.base - b.yc) / L0))},${r3(g.reversed ? 1 - pc : pc)}`;
+    })
+    .join(';');
+  const set: Partial<Anim> = { count: Math.min(12, order.length), crest, deep: Math.max(0.05, (ext.y1 - g.base) / L0), span: (ext.x1 - ext.x0) / L0, mirror: g.reversed ? 1 : 0 };
+  const f = frameOf(morphOf({ ...a, ...set }));
+  const w = f.w * L0;
+  return { set, box: { x: g.reversed ? ext.x1 - w : ext.x0, y: g.base + f.y0 * L0, w, h: f.h * L0 } };
+}
 
 export const wave: Generator = {
   kind: 'wave',
@@ -862,5 +943,8 @@ export const wave: Generator = {
     const f = frameOf(morphOf(a));
     return f.w / f.h;
   },
+  // un trait ouvert, à peu près horizontal et ondulé ; l'eau va du trait jusqu'à la marge basse
+  gesture: { input: 'open', extent: 'down', rules: ['horizontal', 'wavy'] },
+  fromGesture,
   size: 0.8,
 };

@@ -1,3 +1,4 @@
+import type { Extent, GestureRead, GestureSig } from '../gesture-match';
 import { contours, intersect, ringsOfGeom, simplifyRing, union, type Ring } from '../cut';
 
 /**
@@ -217,6 +218,16 @@ export interface Generator {
   surfaceFollow?: boolean;
   /** Proportions de la boîte (largeur / hauteur). */
   ratio: (a: Anim) => number;
+  /**
+   * Signature de geste : le tracé dont ce générateur peut naître (trait ouvert ou surface fermée, règles de pertinence,
+   * règle d'étendue). La reconnaissance du tracé (gesture-match.ts) ne lit que cette description.
+   */
+  gesture?: GestureSig;
+  /**
+   * Réglages et boîte (unités de la page) tirés d'un tracé reconnu : `a` part des réglages par défaut, `ext` est la zone à couvrir
+   * (extrémités déjà accrochées aux marges). Le trait sert de guide (la crête d'une vague).
+   */
+  fromGesture?: (a: Anim, g: GestureRead, ext: Extent) => { set: Partial<Anim>; box: { x: number; y: number; w: number; h: number } };
   /** Consigne de mouvement ajoutée au plan général, à une avancée du cycle. */
   order?: (a: Anim, phase: number, g: Progress, ctx: Context) => Order;
   /** Durée naturelle d'un cycle en « unités de vitesse » : sert seulement aux anciens documents réglés en vitesse. */
