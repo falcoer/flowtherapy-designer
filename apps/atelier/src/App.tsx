@@ -2023,6 +2023,8 @@ export function App() {
     gest?: GestureRead;
     /** Tracé de geste commencé avec Maj : en lasso, il ajoute au choix au lieu de le remplacer. */
     lassoAdd?: boolean;
+    /** Ce que le tracé a touché en partant (la surface de fond, ou rien) : choisi au lever si ce n'était ni forme ni lasso. */
+    bg?: string | null;
   }>({ kind: null });
   /** Ramures : le trait entier repeint sur le canevas du geste (dans sa fenêtre quand l'encre déborde). */
   const repaintBranch = (L: typeof live.current, tg: Target) => {
@@ -2093,7 +2095,7 @@ export function App() {
     setGestMenuState(M);
   };
   /** Lasso : choisit les éléments dont le centre est dans le tracé (Maj : les ajoute au choix en cours). */
-  const lassoPick = (pts: Pt[], add: boolean) => {
+  const lassoPick = (pts: Pt[], add: boolean): boolean => {
     const items = doc.layers
       .filter((l) => l.visible && l.kind !== 'surface')
       .map((l) => {
@@ -2106,7 +2108,7 @@ export function App() {
         return { id: l.id, x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
       });
     const hit = lassoed(pts, items);
-    if (!hit.length) return;
+    if (!hit.length) return false;
     // chaque élément vient avec son ensemble, comme au toucher
     const ids = new Set<string>(add ? pickedOf(doc).map((l) => l.id) : []);
     for (const id of hit) {
@@ -2119,6 +2121,7 @@ export function App() {
     setToast(ids.size > 1 ? `${ids.size} éléments choisis : leurs réglages s'appliquent à chacun` : 'Élément choisi');
     setToastUndo(false);
     redraw();
+    return true;
   };
   const closeGestMenu = () => {
     setGestMenu(null);
@@ -3407,18 +3410,19 @@ export function App() {
       const l = layerAt(p.x, p.y);
       const withShift = shiftHeld(shiftLatch, shiftKey, e.shiftKey);
       if (!l || l.kind === 'surface') {
-        // avec Maj, toucher le fond garde le choix en cours
-        if (!withShift) setSelected(l?.id ?? null);
         // glisser sur le fond : un tracé de geste, lu si la pointe s'arrête au bout ; s'il fait le tour d'éléments
         // et se lève sans arrêt, c'est un lasso qui les choisit (avec Maj, il les ajoute au choix)
         // sans outil choisi, ou dans le mode Modifier l'objet (lasso seulement) : un doigt qui déplace pendant
         // qu'un outil est actif ne trace pas de geste
+        // le choix ne change qu'au lever (lasso, ou fond touché) : le vider dès le toucher fermerait le volet des
+        // attributs et recadrerait la page pendant le tracé
         if (tool === 'move' || isEdit(tool)) {
           closeGestMenu();
           sketch.current = [p];
-          live.current = { kind: 'sketch', page: sketch.current, lassoAdd: withShift };
+          live.current = { kind: 'sketch', page: sketch.current, lassoAdd: withShift, bg: l?.id ?? null };
           if (gesturePause > 0 && !withShift && tool === 'move') armPaintStill(e.clientX, e.clientY);
-        }
+        } else if (!withShift) setSelected(l?.id ?? null);
+        // avec Maj, toucher le fond garde le choix en cours
         return;
       }
       // le choix : toucher prend l'ensemble, Maj prend la pièce seule et ajoute ou retire des éléments
@@ -4183,7 +4187,8 @@ export function App() {
       // relâcher garde le choix ; sans arrêt reconnu, le tracé s'efface, ou choisit ce qu'il entoure
       const shaped = !!gestMenuRef.current?.placed.length;
       closeGestMenu();
-      if (!shaped && L.page) lassoPick(L.page, !!L.lassoAdd);
+      // ni forme ni lasso : le fond a été touché, il devient le choix (avec Maj, le choix reste)
+      if (!shaped && !(L.page && lassoPick(L.page, !!L.lassoAdd)) && !L.lassoAdd) setSelected(L.bg ?? null);
       return;
     }
     if (L.kind === 'cut' && L.lasso) {
