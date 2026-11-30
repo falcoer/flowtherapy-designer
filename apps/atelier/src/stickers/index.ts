@@ -5,6 +5,7 @@ import { eye } from './eye';
 import { humanoid } from './humanoid';
 import type { Anim, Generator } from './kit';
 import { letters } from './letters';
+import { mountain } from './mountain';
 import { propeller } from './propeller';
 import { puddle } from './puddle';
 import { rig } from './rig';
@@ -21,8 +22,8 @@ export const ANIMATORS: Generator[] = [letters, puddle, views];
 /** Le squelette qu'on pose dans un objet existant (photo, forme) pour l'habiller : ni sticker du rayon, ni animateur d'une sorte d'objet. */
 export const RIG = rig;
 
-/** Formes réglables posées depuis le rayon Formes (à la place d'une silhouette fixe) : la vague. */
-export const SHAPE_GENERATORS: Record<string, Generator> = { wave };
+/** Formes réglables posées depuis le rayon Formes (à la place d'une silhouette fixe) : la vague, la montagne. */
+export const SHAPE_GENERATORS: Record<string, Generator> = { wave, mountain };
 
 const byKind = new Map([...GENERATORS, ...ANIMATORS, ...Object.values(SHAPE_GENERATORS), rig].map((g) => [g.kind, g]));
 /** Générateur qui anime une sorte d'objet (« text », ou une forme : « shape:drop »), s'il y en a un. */

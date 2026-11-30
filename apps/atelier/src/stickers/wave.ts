@@ -946,5 +946,6 @@ export const wave: Generator = {
   // un trait ouvert, à peu près horizontal et ondulé ; l'eau va du trait jusqu'à la marge basse
   gesture: { input: 'open', extent: 'down', rules: ['horizontal', 'wavy'] },
   fromGesture,
+  hint: 'style, nombre de vagues, hauteur, enroulement, écume se règlent ensuite ; un plan par forme, superposez-en pour la perspective',
   size: 0.8,
 };
