@@ -76,11 +76,32 @@ export function buildPlates(doc: Doc, f: Format, r: number): Plate[] {
     s.ctx.setTransform(r, 0, 0, r, 0, 0);
     return s;
   };
+  // dernière plaque de chaque ensemble : une pièce fondue (ombre en Produit, reflet en Lumière) s'y fond au lieu de faire
+  // sa propre plaque (seule sur un canevas vide, sa fusion n'aurait rien sur quoi agir et rendrait sa teinte brute)
+  const lastOf = new Map<string, Plate>();
   for (const l of order) {
     if (l.kind === 'surface') continue;
+    const onto = l.blend && l.link ? lastOf.get(l.link) : undefined;
     // la couche seule, sans son ombre : l'ombre est posée à part, sur les plaques du dessous
     const one = (scratch = fresh(scratch));
-    drawLayers(one.ctx, { ...doc, layers: [{ ...l, height: 0, inner: 0, extrude: 0 }] }, f, { scale: r, onImage: () => {} });
+    drawLayers(one.ctx, { ...doc, layers: [{ ...l, height: 0, inner: 0, extrude: 0, ...(onto ? { blend: undefined } : {}) }] }, f, { scale: r, onImage: () => {} });
+    if (onto && l.blend) {
+      // la pièce, gardée là où la plaque est pleine (rien ne déborde dans le vide), puis fondue dessus
+      const t = document.createElement('canvas');
+      t.width = onto.c.width;
+      t.height = onto.c.height;
+      const tc = t.getContext('2d')!;
+      tc.drawImage(one.c, -onto.x, -onto.y);
+      tc.globalCompositeOperation = 'destination-in';
+      tc.drawImage(onto.c, 0, 0);
+      const pc = onto.c.getContext('2d')!;
+      pc.save();
+      pc.globalCompositeOperation = l.blend;
+      pc.drawImage(t, 0, 0);
+      pc.restore();
+      t.width = t.height = 0;
+      continue;
+    }
     const b = crop(one.c);
     if (!b) continue;
     const c = document.createElement('canvas');
@@ -99,6 +120,7 @@ export function buildPlates(doc: Doc, f: Format, r: number): Plate[] {
       Object.assign(plate, { relief: rc, rh });
     }
     plates.push(plate);
+    if (l.link) lastOf.set(l.link, plate);
   }
   for (const s of [scratch, scratchRel]) if (s) s.c.width = s.c.height = 0;
   return plates;
