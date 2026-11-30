@@ -61,7 +61,7 @@ describe('montagne', () => {
 
   it('lumière à droite : même roche, même neige, l’ombre change de flanc', () => {
     const a = { seed: 5, chaos: 0.9 };
-    const b = { ...a, mirror: 1 };
+    const b = { ...a, lightFrom: 'right' };
     // même contour (le tracé peut partir d'un autre point, tourner dans l'autre sens) : on compare les points couverts d'une grille
     const [ga, gb] = [grid(cutOf(a, 'rock')), grid(cutOf(b, 'rock'))];
     expect(ga.filter(Boolean).length).toBeGreaterThan(800);
@@ -82,5 +82,16 @@ describe('montagne', () => {
     expect(r({ ...traced, count: 1 }) * (1 + 0)).toBeGreaterThan(0);
     // même largeur de chaîne (le tracé) : seule la hauteur du cadre change
     expect(r({ ...traced, count: 5 }) / r(traced)).toBeGreaterThan(0.3);
+  });
+
+  it('lumière de la scène : l’ombre passe du côté opposé à la lampe ; un côté choisi l’emporte ; les anciennes gardent le leur', () => {
+    const lamp = (x: number) => ({ each: () => [], light: { x, y: -0.5 } });
+    const left = cutOf({}, 'shade', lamp(-0.86));
+    const right = cutOf({}, 'shade', lamp(0.86));
+    expect(left).toBe(cutOf({}, 'shade'));
+    expect(right).not.toBe(left);
+    expect(right).toBe(cutOf({ lightFrom: 'right' }, 'shade'));
+    expect(cutOf({ lightFrom: 'left' }, 'shade', lamp(0.86))).toBe(left);
+    expect(cutOf({ lightFrom: undefined, mirror: 1 }, 'shade', lamp(-0.86))).toBe(right);
   });
 });

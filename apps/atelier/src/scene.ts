@@ -47,11 +47,32 @@ export function shapeCut(k: ShapeKind): string {
   return d;
 }
 
+/**
+ * La scène qu'on dessine (sa lampe, son format) : les formes qui suivent la lumière (Generator.lit) y lisent d'où elle vient.
+ * Posée à chaque dessin de la page ; absente, ces formes prennent leur lumière par défaut.
+ */
+let litScene: { doc: Doc; f: Format } | null = null;
+export function setLitScene(doc: Doc | null, f?: Format) {
+  litScene = doc && f ? { doc, f } : null;
+}
+/** Direction vers la lampe dans le repère de la boîte de l'objet, arrondie à 15° (la découpe se garde en cache par direction). */
+function lightFor(l: Layer): { x: number; y: number } | undefined {
+  if (!litScene || !l.anim || !generatorOf(l.anim)?.lit) return undefined;
+  const { doc, f } = litScene;
+  const L = lampOf(doc);
+  const c = localToPage(l, f, 0.5, 0.5);
+  const p = pageToLocal(l, f, L.x * f.width, L.y * f.height);
+  const b = layerBox(l, f);
+  if (!Number.isFinite(p.x + p.y) || !(Math.hypot(L.x * f.width - c.x, L.y * f.height - c.y) > 1e-6)) return undefined;
+  const a = Math.round(Math.atan2((p.y - 0.5) * b.h, (p.x - 0.5) * b.w) / (Math.PI / 12)) * (Math.PI / 12);
+  return { x: Math.round(Math.cos(a) * 1e4) / 1e4, y: Math.round(Math.sin(a) * 1e4) / 1e4 };
+}
+
 /** Découpe d'une couche (tracé SVG, coordonnées de la couche). */
 const genCuts = new Map<string, string>();
 export function cutOf(l: Layer): string {
   // un objet animé par un générateur (texte) : sa découpe de l'instant part de la sienne ; générateur inconnu = la découpe de l'objet
-  if (!l.cut && l.anim && (!l.text || generatorOf(l.anim))) return animCut(l.anim, undefined, l.text ? { text: l.text } : undefined);
+  if (!l.cut && l.anim && (!l.text || generatorOf(l.anim))) return animCut(l.anim, undefined, l.text ? { text: l.text } : undefined, lightFor(l));
   // forme animée sculptée : sa découpe est celle de la forme au repos, pliée comme la surface
   if (l.cut && carved(l)) {
     const w = surfaceWarp(l);
@@ -979,6 +1000,8 @@ function drawExtrude(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Forma
 
 export function drawLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: DrawOptions) {
   const minSide = Math.min(f.width, f.height);
+  // les formes qui suivent la lumière la lisent ici (la page entière seulement : une vignette garde sa lumière par défaut)
+  if (!depth) setLitScene(doc, f);
   // mouvement général : sur une page entière et au premier niveau seulement, chaque objet prend sa pose de l'instant (frise + consigne du sticker)
   if (o.posed && !depth && !flattening.size) {
     const layers = posed(doc.layers, f);

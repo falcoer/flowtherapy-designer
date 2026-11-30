@@ -35,7 +35,7 @@ interface Morph {
   span: number;
 }
 
-const DEF = { count: 4, height: 0.65, sharp: 0.8, plateau: 0, rough: 0.45, snow: 0.45, shade: 0.5, depth: 0.2, chaos: 0.55, seed: 1, mirror: 0 } as const;
+const DEF = { count: 4, height: 0.65, sharp: 0.8, plateau: 0, rough: 0.45, snow: 0.45, shade: 0.5, depth: 0.2, chaos: 0.55, seed: 1 } as const;
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const unit = (a: Anim, k: string, d: number) => clamp01(numOf(a, k, d));
@@ -52,7 +52,7 @@ function morphOf(a: Anim): Morph {
     depth: unit(a, 'depth', DEF.depth),
     chaos: unit(a, 'chaos', DEF.chaos),
     seed: Math.max(1, Math.round(numOf(a, 'seed', DEF.seed))),
-    mirror: numOf(a, 'mirror', DEF.mirror) ? 1 : 0,
+    mirror: 0,
     crest: typeof a.crest === 'string' ? a.crest : '',
     deep: Math.max(0, numOf(a, 'deep', 0)),
     span: Math.max(0, numOf(a, 'span', 0)),
@@ -288,7 +288,11 @@ function built(m: Morph, mo: Motion): Built {
   const key = `${keyOf(m)}|${mo.rise}|${mo.snow}`;
   let b = builds.get(key);
   if (!b) {
-    b = build(m, mo);
+    // lumière à droite : la roche et la neige sont celles de la chaîne à l'endroit (mêmes tracés), seule l'ombre vient de la chaîne retournée
+    if (m.mirror) {
+      const b0 = built({ ...m, mirror: 0 }, mo);
+      b = { ...b0, shade: build(m, mo).shade };
+    } else b = build(m, mo);
     if (builds.size > 200) builds.clear();
     builds.set(key, b);
   }
@@ -326,8 +330,20 @@ function motionOf(g: Progress, ctx: Context): Motion {
 
 const rings = (g: MultiPolygon): Pt[][] => g.flatMap((pg) => pg.map((R) => R.slice(0, -1).map(([x, y]) => ({ x, y }))));
 
+/**
+ * Côté de la lumière : la lampe de la Scène (vue depuis la montagne), ou un côté choisi. Lampe à droite = la chaîne
+ * se construit retournée et l'ombre passe sur le flanc gauche. Les montagnes d'avant (case « Lumière à droite ») gardent leur côté.
+ */
+function sideOf(a: Anim, ctx: Context): number {
+  const v = a.lightFrom;
+  if (v === 'left') return 0;
+  if (v === 'right') return 1;
+  if (v === undefined && numOf(a, 'mirror', 0)) return 1;
+  return ctx.light && ctx.light.x > 0.05 ? 1 : 0;
+}
+
 function cut(a: Anim, _phase: number, g: Progress, ctx: Context): string {
-  const m = morphOf(a);
+  const m = { ...morphOf(a), mirror: sideOf(a, ctx) };
   const mo = motionOf(g, ctx);
   const part = typeof a.part === 'string' ? a.part : '';
   return cached(`mt|${part}|${keyOf(m)}|${mo.rise}|${mo.snow}`, () => {
@@ -388,7 +404,18 @@ export const mountain: Generator = {
     shape('depth', 'Sol', 'Épaisseur du sol sous les sommets', DEF.depth),
     shape('chaos', 'Aléatoire', 'Écarts de largeur, de hauteur et de place d’un sommet à l’autre (sans effet sur les sommets d’un tracé)', DEF.chaos),
     { key: 'seed', name: 'Graine', title: 'Autre tirage de la chaîne et de ses arêtes', type: 'steps', min: 1, max: 30, def: DEF.seed, reshape: true },
-    { key: 'mirror', name: 'Lumière à droite', title: 'L’ombre passe sur le flanc gauche', type: 'check', on: 1, off: 0, def: DEF.mirror },
+    {
+      key: 'lightFrom',
+      name: 'Lumière',
+      title: 'D’où vient la lumière : la lampe de la Scène (elle suit la lampe quand on la déplace), ou un côté fixe',
+      type: 'choice',
+      def: 'lamp',
+      options: [
+        { id: 'lamp', name: 'Lampe de la scène' },
+        { id: 'left', name: 'Gauche' },
+        { id: 'right', name: 'Droite' },
+      ],
+    },
   ],
   gestures: () => [
     { id: 'rise', name: 'Surgissement', note: 'les sommets sortent du sol', len: 0.5, start: false },
@@ -406,6 +433,7 @@ export const mountain: Generator = {
   },
   // un trait ouvert, à peu près horizontal, à pointes ; la roche va du trait jusqu'à la marge basse
   gesture: { input: 'open', extent: 'down', rules: ['horizontal', 'peaky'] },
+  lit: true,
   fromGesture,
   hint: 'style, nombre de sommets, pointe, arêtes, neige et ombre se règlent ensuite ; superposez plusieurs chaînes pour la profondeur',
   size: 0.8,

@@ -31,4 +31,15 @@ describe('nuage', () => {
     expect(cutOf({}, 'body', on('form'), 1)).toBe(rest);
     expect(cutOf({}, 'body', on('form'), 0)).toBe('');
   });
+
+  it('lumière de la scène : l’ombre et le reflet tournent avec la lampe', () => {
+    const lamp = (x: number, y: number) => ({ each: () => [], light: { x, y } });
+    const def = cutOf({}, 'shade');
+    expect(cutOf({}, 'shade', lamp(-0.4472, -0.8944))).toBe(def);
+    expect(cutOf({}, 'shade', lamp(0.7071, -0.7071))).not.toBe(def);
+    expect(cutOf({}, 'light', lamp(0, 1))).not.toBe(cutOf({}, 'light'));
+    expect(cutOf({ lightFrom: 'left' }, 'shade', lamp(1, 0))).toBe(def);
+    // la forme du nuage ne change pas
+    expect(cutOf({}, 'body', lamp(1, 0))).toBe(cutOf({}, 'body'));
+  });
 });
