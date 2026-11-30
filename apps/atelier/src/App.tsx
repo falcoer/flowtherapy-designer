@@ -130,6 +130,7 @@ import {
   plateCarrier,
   plateFor,
   paintTarget,
+  setLitScene,
   tracePath,
 } from './scene';
 
@@ -2222,6 +2223,8 @@ export function App() {
     const hit = lookCache.current;
     const lookS = Math.min(scale * dpr, 2400 / Math.max(f.width, f.height));
     lookWanted.current = look;
+    // la page ouverte : sa lampe reste celle que lisent les découpes faites hors du dessin (incision, contours…)
+    setLitScene(doc, f);
     if (look && !busy && hit?.doc === doc && hit.s === lookS && hit.t === textEpoch())
       ctx.drawImage(hit.c, 0, 0, f.width, f.height);
     else if (look && !busy && hit && hit.doc.layers === doc.layers && hit.doc.guides === doc.guides && hit.doc.formatId === doc.formatId) {

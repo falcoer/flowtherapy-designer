@@ -22,12 +22,17 @@ interface Morph {
   light: number;
   chaos: number;
   seed: number;
-  mirror: number;
+  /** Direction vers la lumière (unitaire, y vers le bas) : l'ombre est du côté opposé, le reflet de son côté. */
+  lx: number;
+  ly: number;
   /** Contour lu dans un tracé : points « x,y » (unités : hauteur du contour = 1) ; vide = le dôme par défaut. */
   outline: string;
 }
 
-const DEF = { puffs: 11, size: 0.5, tower: 0.6, flat: 0.9, shade: 0.45, light: 0.35, chaos: 0.5, seed: 1, mirror: 0 } as const;
+const DEF = { puffs: 11, size: 0.5, tower: 0.6, flat: 0.9, shade: 0.45, light: 0.35, chaos: 0.5, seed: 1 } as const;
+
+/** Lumière par défaut : en haut à gauche. */
+const UP_LEFT = { lx: -0.4472, ly: -0.8944 };
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const unit = (a: Anim, k: string, d: number) => clamp01(numOf(a, k, d));
@@ -42,7 +47,7 @@ function morphOf(a: Anim): Morph {
     light: unit(a, 'light', DEF.light),
     chaos: unit(a, 'chaos', DEF.chaos),
     seed: Math.max(1, Math.round(numOf(a, 'seed', DEF.seed))),
-    mirror: numOf(a, 'mirror', DEF.mirror) ? 1 : 0,
+    ...UP_LEFT,
     outline: typeof a.outline === 'string' ? a.outline : '',
   };
 }
@@ -211,11 +216,11 @@ function build(m: Morph, mo: Motion): Built {
     body = inter(body, [ring([{ x: x0 - 5, y: y0 - 5 }, { x: x1 + 5, y: y0 - 5 }, { x: x1 + 5, y: cut }, { x: x0 - 5, y: cut }])]);
   }
   // lumière en haut à gauche (à droite en miroir) : l'ombre est ce qui dépasse en bas à l'opposé, le reflet en haut
-  const s = m.mirror ? -1 : 1;
+  // l'ombre : ce qui dépasse quand on pousse le nuage vers la lumière ; le reflet : quand on le pousse à l'opposé
   const ds = (0.04 + 0.22 * m.shade) * R0 * 1.6;
   const dl = (0.03 + 0.15 * m.light) * R0 * 1.6;
-  const shade = m.shade > 0.01 ? minus(body, shift(body, -0.45 * s * ds, -ds)) : NONE;
-  const light = m.light > 0.01 ? minus(body, shift(body, 0.4 * s * dl, dl)) : NONE;
+  const shade = m.shade > 0.01 ? minus(body, shift(body, m.lx * ds, m.ly * ds)) : NONE;
+  const light = m.light > 0.01 ? minus(body, shift(body, -m.lx * dl, -m.ly * dl)) : NONE;
   return { body, shade, light };
 }
 
@@ -260,8 +265,16 @@ function motionOf(g: Progress, ctx: Context): Motion {
 
 const rings = (g: MultiPolygon): Pt[][] => g.flatMap((pg) => pg.map((R) => R.slice(0, -1).map(([x, y]) => ({ x, y }))));
 
+/** Direction vers la lumière : la lampe de la Scène vue depuis le nuage, ou un côté choisi (en haut à gauche, en haut à droite). */
+function lightOf(a: Anim, ctx: Context): { lx: number; ly: number } {
+  const v = a.lightFrom;
+  if (v === 'left') return UP_LEFT;
+  if (v === 'right' || (v === undefined && numOf(a, 'mirror', 0))) return { lx: -UP_LEFT.lx, ly: UP_LEFT.ly };
+  return ctx.light ? { lx: ctx.light.x, ly: ctx.light.y } : UP_LEFT;
+}
+
 function cut(a: Anim, _phase: number, g: Progress, ctx: Context): string {
-  const m = morphOf(a);
+  const m = { ...morphOf(a), ...lightOf(a, ctx) };
   const mo = motionOf(g, ctx);
   const part = typeof a.part === 'string' ? a.part : '';
   return cached(`cl|${part}|${keyOf(m)}|${mo.breathe}|${mo.form}`, () => {
@@ -323,7 +336,20 @@ export const cloud: Generator = {
     { key: 'light', name: 'Reflet', title: 'Épaisseur du reflet sur le haut des bouffées (pièce « Reflet »)', type: 'range', min: 0, max: 1, def: DEF.light },
     shape('chaos', 'Aléatoire', 'Écarts de taille et de place d’une bouffée à l’autre', DEF.chaos),
     { key: 'seed', name: 'Graine', title: 'Autre tirage des bouffées', type: 'steps', min: 1, max: 30, def: DEF.seed, reshape: true },
-    { key: 'mirror', name: 'Lumière à droite', title: 'Le reflet passe à droite, l’ombre à gauche', type: 'check', on: 1, off: 0, def: DEF.mirror },
+    {
+      key: 'lightFrom',
+      name: 'Lumière',
+      title: 'D’où vient la lumière : la lampe de la Scène (elle suit la lampe quand on la déplace), ou un côté fixe',
+      type: 'choice',
+      def: 'lamp',
+      // un ancien document « miroir » sans ce choix garde sa lumière à droite : le réglage l'affiche ainsi
+      read: (a) => (typeof a.lightFrom === 'string' ? a.lightFrom : numOf(a, 'mirror', 0) ? 'right' : 'lamp'),
+      options: [
+        { id: 'lamp', name: 'Lampe de la scène' },
+        { id: 'left', name: 'Gauche' },
+        { id: 'right', name: 'Droite' },
+      ],
+    },
   ],
   gestures: () => [
     { id: 'breathe', name: 'Respiration', note: 'les bouffées gonflent tour à tour', loop: true, cycle: 1, start: false },
@@ -341,6 +367,7 @@ export const cloud: Generator = {
   },
   // une surface fermée, bouffante de préférence ; le nuage épouse le contour tracé
   gesture: { input: 'closed', extent: 'inside', rules: ['puffy'] },
+  lit: true,
   fromGesture,
   hint: 'style, nombre et taille des bouffées, base plate, ombre et reflet se règlent ensuite',
   size: 0.6,

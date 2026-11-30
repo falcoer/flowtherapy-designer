@@ -535,6 +535,28 @@ describe('dans le navigateur', () => {
       expect(r.after.y1).toBeCloseTo(r.e2.bottom, 0);
     });
   });
+
+  describe('formes qui suivent la lampe', () => {
+    t('montagne et nuage : l’ombre change de côté avec la lampe de la scène, la forme reste', async () => {
+      const r = await run<Record<string, boolean[]>>(`
+        const anim = await import('/src/anim.ts');
+        const out = {};
+        for (const kind of ['mountain', 'cloud']) {
+          const g = anim.SHAPE_GENERATORS[kind];
+          const base = { id: kind, name: kind, kind: 'shape', anchor: { frame: 'repartition', point: 'h1/2 v1/2' }, dx: 0, dy: 0, w: 0.8, h: 0.4, guide: 0, height: 0, visible: true, strokes: [] };
+          const shade = { ...base, anim: { ...anim.newAnim(g), part: 'shade' } };
+          const body = { ...base, anim: { ...anim.newAnim(g), part: kind === 'cloud' ? 'body' : 'rock' } };
+          const at = (x) => { scene.setLitScene({ ...doc, lamp: { x, y: 0.1, z: 0.5, color: '#ffffff' } }, f); return [scene.cutOf(shade), scene.cutOf(body)]; };
+          const [sl, bl] = at(0.05);
+          const [sr, br] = at(0.95);
+          scene.setLitScene(null);
+          out[kind] = [sl !== sr, bl === br, sl.length > 20];
+        }
+        return out;`);
+      expect(r.mountain).toEqual([true, true, true]);
+      expect(r.cloud).toEqual([true, true, true]);
+    });
+  });
 });
 type Box = { x0: number; y0: number; x1: number; y1: number };
 type Side = { left: number; right: number; top: number; bottom: number };

@@ -192,11 +192,11 @@ const frac = (x: number) => x - Math.floor(x);
 const SQUARE = 'M0 0H1V1H0Z';
 
 /** Découpe de la forme animée à l'instant t (coordonnées 0..1 de sa boîte). */
-export function animCut(a: Anim, t = now, host?: Context['host']): string {
+export function animCut(a: Anim, t = now, host?: Context['host'], light?: Context['light']): string {
   const g = generatorOf(a);
   if (!g) return SQUARE;
   const s = stateAt(g, a, t);
-  return g.cut(s.a, s.phase, s.progress, { each: s.each, host });
+  return g.cut(s.a, s.phase, s.progress, { each: s.each, host, ...(light && g.lit ? { light } : {}) });
 }
 /** Déformation de la surface de la forme animée à l'instant t, si son générateur en a une (voir Generator.warp). */
 export function animWarp(a: Anim, t = now, host?: Context['host']): Warp | null {

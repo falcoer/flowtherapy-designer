@@ -147,6 +147,11 @@ export interface Context {
   each: (gesture: string) => ActState[];
   /** L'objet qui porte l'animation : son texte, ou sa découpe au repos (une silhouette que la peau suit). */
   host?: { text?: import('../text').TextStyle; cut?: string };
+  /**
+   * Lumière de la scène vue depuis l'objet (générateurs `lit`) : direction vers la lampe dans le repère de la boîte
+   * (unitaire, y vers le bas). Absente hors de la page (vignettes, réglages) : la forme prend sa lumière par défaut.
+   */
+  light?: { x: number; y: number };
 }
 
 /** Plage d'un geste dans le cycle : celle réglée sur la frise (clés « geste.at », « geste.len »), sinon celle de départ. */
@@ -236,6 +241,8 @@ export interface Generator {
   migrate?: (a: Anim) => Partial<Anim>;
   /** Ligne d'information sous les réglages (durée d'un cycle en secondes). */
   note?: (a: Anim, cycleSeconds: number) => string;
+  /** L'ombre et les reflets suivent la lampe de la Scène (Context.light). */
+  lit?: boolean;
   /** Bulle d'aide du bouton du rayon Formes : ce qui se règle ensuite. */
   hint?: string;
   /** Taille de la boîte à la pose, en fraction du petit côté (0,55 par défaut). */
