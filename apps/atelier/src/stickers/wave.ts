@@ -15,9 +15,9 @@ import { cached, frac, numOf, type Anim, type Context, type Generator, type Para
  * Unité : une vague moyenne mesure 1 de large ; y vers le bas, le niveau des creux à y = 0.
  */
 
-type Foam = 'none' | 'round' | 'diffuse' | 'claw' | 'froth';
+type Foam = 'none' | 'round' | 'volute' | 'diffuse' | 'claw' | 'froth';
 type Lines = 'none' | 'print' | 'contour' | 'glint';
-const FOAMS = ['none', 'round', 'diffuse', 'claw', 'froth'] as const;
+const FOAMS = ['none', 'round', 'volute', 'diffuse', 'claw', 'froth'] as const;
 const LINES = ['none', 'print', 'contour', 'glint'] as const;
 
 interface Morph {
@@ -29,6 +29,8 @@ interface Morph {
   curl: number;
   sharp: number;
   foamS: number;
+  volT: number;
+  volN: number;
   shade: number;
   chaos: number;
   seed: number;
@@ -37,7 +39,7 @@ interface Morph {
 
 /** Réglages de départ : la grande vague de Kanagawa. */
 const DEF = {
-  foam: 'claw',
+  foam: 'volute',
   lines: 'print',
   count: 3,
   height: 0.8,
@@ -45,6 +47,8 @@ const DEF = {
   curl: 0.85,
   sharp: 0.3,
   foamS: 0.5,
+  volT: 2,
+  volN: 0.5,
   shade: 0.35,
   chaos: 0.6,
   seed: 1,
@@ -65,6 +69,8 @@ function morphOf(a: Anim): Morph {
     curl: unit(a, 'curl', DEF.curl),
     sharp: unit(a, 'sharp', DEF.sharp),
     foamS: unit(a, 'foamS', DEF.foamS),
+    volT: Math.max(1, Math.min(8, Math.round(numOf(a, 'volT', DEF.volT)))),
+    volN: unit(a, 'volN', DEF.volN),
     shade: unit(a, 'shade', DEF.shade),
     chaos: unit(a, 'chaos', DEF.chaos),
     seed: Math.max(1, Math.min(30, Math.round(numOf(a, 'seed', DEF.seed)))),
@@ -460,6 +466,55 @@ function foamOf(m: Morph, G: Guide[], h: number, r: () => number): MultiPolygon 
       const rr = Math.max(0.004, F * 0.2 * (1 - 0.8 * far) * (0.4 + 0.8 * r()) * (0.4 + 0.6 * g.w));
       pieces.push(poly(circle(g.p.x + g.n.x * dist + g.d.x * fwd, g.p.y + g.n.y * dist + g.d.y * fwd, rr, 10)));
     }
+  } else if (m.foam === 'volute') {
+    // volutes (estampe japonaise) : des boucles qui montent du dos, passent par-dessus et s'enroulent vers l'avant,
+    // de plus en plus grosses vers le bout de la lèvre, chevauchées ; des gouttes rondes jaillissent devant
+    // chaque volute est un crochet qui monte du dos, passe par-dessus et s'enroule vers l'avant ;
+    // sa longueur se règle en quarts de tour (½ tour : un simple crochet, 2 tours : une spirale)
+    const volute = (g: Guide, rr: number, turns: number) => {
+      const c = { x: g.p.x + g.n.x * rr * 0.45, y: g.p.y + g.n.y * rr * 0.45 };
+      // départ en arrière et un peu en bas, puis par-dessus vers l'avant
+      const back = Math.atan2(-g.d.y, -g.d.x);
+      const up = Math.atan2(g.n.y, g.n.x);
+      const dir = Math.sin(up - back) >= 0 ? 1 : -1;
+      const th0 = back - dir * 0.35;
+      const T = turns + 0.35;
+      const pts: Pt[] = [];
+      const N = Math.max(10, Math.round(14 * T));
+      for (let k = 0; k <= N; k++) {
+        const t = k / N;
+        const th = th0 + dir * t * T;
+        const rho = rr * (1 - 0.8 * t * Math.min(1, T / (2 * Math.PI)));
+        pts.push({ x: c.x + Math.cos(th) * rho, y: c.y + Math.sin(th) * rho });
+      }
+      const ring = strand(pts, (t) => rr * (0.55 * Math.pow(1 - t, 0.7) + 0.08));
+      if (ring.length) pieces.push(poly(ring));
+      // le pied, pour que le crochet tienne à la vague
+      pieces.push(poly(circle(g.p.x, g.p.y, rr * 0.45, 14)));
+    };
+    // tours (en quarts) et nombre de volutes, réglables
+    const turns = (m.volT / 4) * 2 * Math.PI;
+    const gap = 1.45 - 0.85 * m.volN;
+    let s = s0;
+    while (s < tot) {
+      const g = at(G, L, s);
+      const rr = F * (0.45 + 0.35 * r()) * (0.45 + 0.75 * g.w);
+      volute(g, rr, turns * (0.85 + 0.3 * r()));
+      s += rr * gap * (0.85 + 0.3 * r());
+    }
+    // au bout : une grosse volute et une plus petite qui retombe
+    const tip = at(G, L, tot);
+    volute(tip, F * 0.95, turns * 1.1);
+    const drop = at(G, L, tot * 0.93);
+    volute({ ...drop, n: { x: drop.d.x * 0.7 + drop.n.x * 0.3, y: drop.d.y * 0.7 + drop.n.y * 0.3 }, d: drop.d }, F * 0.55, turns);
+    // gouttes
+    const nd = Math.round(6 + 16 * m.foamS);
+    for (let k = 0; k < nd; k++) {
+      const g = at(G, L, s0 + (tot - s0) * Math.pow(r(), 0.4));
+      const dist = F * (1.3 + 1.6 * r());
+      const fwd = (r() - 0.2) * F * 1.5;
+      pieces.push(poly(circle(g.p.x + g.n.x * dist + g.d.x * fwd, g.p.y + g.n.y * dist + g.d.y * fwd, F * (0.06 + 0.1 * r()), 10)));
+    }
   } else if (m.foam === 'claw') {
     // ciselée : des griffes qui partent de la lèvre et se recourbent vers l'avant, parfois fourchues (Kanagawa)
     let s = s0;
@@ -547,12 +602,15 @@ function linesOf(m: Morph, G: Guide[], o: One, D: number, r: () => number): Poly
   };
   if (m.lines === 'print') {
     // estampe : des traits fins qui suivent le dos et la lèvre, de plus en plus longs vers la crête
-    const n = 3 + Math.round(6 * Math.min(1, h));
+    // estampe : des bandes parallèles qui suivent le dos jusqu'à la lèvre, serrées près de la surface ;
+    // les plus profondes s'arrêtent plus tôt, comme les couches d'eau d'une gravure
+    const n = 5 + Math.round(7 * Math.min(1, h));
     for (let j = 0; j < n; j++) {
-      const depth = h * (0.05 + 0.11 * j) * (0.8 + 0.4 * r());
-      const s1 = tot * (0.75 + 0.25 * r());
-      const s0 = s1 - tot * (0.25 + 0.45 * r());
-      trace(Math.max(0, s0), s1, depth, 0.008 + 0.012 * Math.min(1, h));
+      const f = j / n;
+      const depth = h * (0.05 + 0.45 * Math.pow(f, 1.2)) * (0.9 + 0.2 * r());
+      const s1 = tot * (0.97 - 0.45 * f - 0.08 * r());
+      const s0 = tot * (0.12 + 0.3 * f + 0.15 * r());
+      if (s1 > s0 + tot * 0.1) trace(s0, s1, depth, (0.012 + 0.016 * Math.min(1, h)) * (1 - 0.4 * f));
     }
   } else if (m.lines === 'contour') {
     // un liseré qui suit tout le dessus, juste sous la surface (une frise)
@@ -717,7 +775,7 @@ function cut(a: Anim, _phase: number, g: Progress, ctx: Context): string {
 }
 
 /** Les bulles de l'écume, de l'enroulement, de la crête et des lignes zooment sur la crête de la plus grande vague. */
-const FOCUS = new Set(['foam', 'foamS', 'curl', 'sharp', 'lines', 'shade']);
+const FOCUS = new Set(['foam', 'foamS', 'volT', 'volN', 'curl', 'sharp', 'lines', 'shade']);
 function focus(a: Anim, key: string) {
   if (!FOCUS.has(key)) return undefined;
   const m = morphOf(a);
@@ -730,7 +788,7 @@ function focus(a: Anim, key: string) {
 const shape = (key: string, name: string, title: string, def: number): Param => ({ key, name, title, type: 'range', min: 0, max: 1, def, reshape: true });
 
 const PRESETS: Preset[] = [
-  { id: 'kanagawa', name: 'Kanagawa', set: { foam: 'claw', lines: 'print', count: 3, height: 0.8, depth: 0.3, curl: 0.85, sharp: 0.3, foamS: 0.5, shade: 0.35, chaos: 0.6 } },
+  { id: 'kanagawa', name: 'Kanagawa', set: { foam: 'volute', lines: 'print', count: 3, height: 0.8, depth: 0.3, curl: 0.85, sharp: 0.3, foamS: 0.55, shade: 0.35, chaos: 0.6 } },
   { id: 'frieze', name: 'Frise', set: { foam: 'none', lines: 'contour', count: 4, height: 0.4, depth: 0.35, curl: 0.6, sharp: 0, foamS: 0.3, shade: 0.5, chaos: 0.25 } },
   { id: 'cartoon', name: 'Dessin animé', set: { foam: 'round', lines: 'contour', count: 2, height: 0.75, depth: 0.3, curl: 0.7, sharp: 0.1, foamS: 0.65, shade: 0.45, chaos: 0.5 } },
   { id: 'real', name: 'Mer réaliste', set: { foam: 'diffuse', lines: 'glint', count: 7, height: 0.22, depth: 0.45, curl: 0.12, sharp: 0.75, foamS: 0.35, shade: 0.4, chaos: 0.7 } },
@@ -757,6 +815,7 @@ export const wave: Generator = {
         { id: 'none', name: 'Sans' },
         { id: 'round', name: 'Arrondie' },
         { id: 'diffuse', name: 'Diffuse' },
+        { id: 'volute', name: 'Volutes' },
         { id: 'claw', name: 'Ciselée' },
         { id: 'froth', name: 'Mousseuse' },
       ],
@@ -779,6 +838,8 @@ export const wave: Generator = {
     shape('curl', 'Enroulement', 'De la houle ronde à la lèvre qui s’enroule en tube', DEF.curl),
     shape('sharp', 'Crête', 'Crête ronde ou pointue (creux plats)', DEF.sharp),
     shape('foamS', 'Taille écume', 'Taille de l’écume sur les crêtes', DEF.foamS),
+    { key: 'volT', name: 'Tours volutes', title: 'Écume en volutes : longueur de chaque crochet, en quarts de tour (2 = ½ tour, 4 = 1 tour, 8 = 2 tours)', type: 'steps', min: 1, max: 8, def: DEF.volT, reshape: true },
+    shape('volN', 'Nb volutes', 'Écume en volutes : nombre de boucles le long de la crête (serrées ou espacées)', DEF.volN),
     { key: 'shade', name: 'Creux', title: 'Largeur de la face ombrée et du dessous de la lèvre (pièce « Creux »)', type: 'range', min: 0, max: 1, def: DEF.shade },
     shape('chaos', 'Aléatoire', 'Écarts de largeur, de hauteur et d’enroulement d’une vague à l’autre', DEF.chaos),
     { key: 'seed', name: 'Graine', title: 'Autre tirage de la suite de vagues et de leur écume', type: 'steps', min: 1, max: 30, def: DEF.seed, reshape: true },
