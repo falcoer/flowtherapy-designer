@@ -74,3 +74,35 @@ export const spreadPatch = (main: Layer, other: Layer, patch: Partial<Layer>): P
   }
   return out as Partial<Layer>;
 };
+
+/**
+ * Lasso : un tracé qui fait le tour d'éléments (un cercle, même pas fermé) les choisit.
+ * C'est un lasso s'il tourne d'au moins trois quarts de tour autour de son centre ; on le referme par la corde, et
+ * chaque élément dont le centre tombe dedans est pris. Rien si le tracé ne fait pas le tour.
+ */
+export function lassoed(pts: ReadonlyArray<{ x: number; y: number }>, items: ReadonlyArray<{ id: string; x: number; y: number }>): string[] {
+  if (pts.length < 8) return [];
+  const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+  const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+  let turn = 0;
+  let prev = Math.atan2(pts[0]!.y - cy, pts[0]!.x - cx);
+  for (let i = 1; i < pts.length; i++) {
+    const a = Math.atan2(pts[i]!.y - cy, pts[i]!.x - cx);
+    let d = a - prev;
+    if (d > Math.PI) d -= 2 * Math.PI;
+    if (d < -Math.PI) d += 2 * Math.PI;
+    turn += d;
+    prev = a;
+  }
+  if (Math.abs(turn) < 1.5 * Math.PI) return [];
+  // pair-impair sur le contour refermé
+  const inside = (x: number, y: number) => {
+    let n = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [a, b] = [pts[i]!, pts[j]!];
+      if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) n = !n;
+    }
+    return n;
+  };
+  return items.filter((it) => inside(it.x, it.y)).map((it) => it.id);
+}

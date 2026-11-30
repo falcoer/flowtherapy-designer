@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Layer } from '../src/model';
-import { pickStep, spreadPatch } from '../src/pick';
+import { lassoed, pickStep, spreadPatch } from '../src/pick';
 
 describe('choisir des éléments', () => {
   const whole = { main: 'a', picks: null };
@@ -53,5 +53,22 @@ describe('réglage appliqué à chaque élément choisi', () => {
 
   it('la place, la taille et la découpe restent à chacun', () => {
     expect(spreadPatch(main, other, { dx: 0.5, w: 2, cut: 'M0 0', name: 'Z' })).toEqual({});
+  });
+});
+
+describe('lasso', () => {
+  const arc = (cx: number, cy: number, r: number, turns: number, n = 40) => Array.from({ length: n + 1 }, (_, i) => ({ x: cx + r * Math.cos(0.3 + 2 * Math.PI * turns * (i / n)), y: cy + r * Math.sin(0.3 + 2 * Math.PI * turns * (i / n)) }));
+  const items = [
+    { id: 'a', x: 0.4, y: 0.5 },
+    { id: 'b', x: 0.6, y: 0.5 },
+    { id: 'c', x: 2, y: 2 },
+  ];
+  it('un cercle non fermé choisit ce qu’il entoure', () => {
+    expect(lassoed(arc(0.5, 0.5, 0.3, 0.85), items)).toEqual(['a', 'b']);
+    expect(lassoed(arc(0.5, 0.5, 0.3, 1), items)).toEqual(['a', 'b']);
+  });
+  it('un trait qui ne fait pas le tour ne choisit rien', () => {
+    expect(lassoed(arc(0.5, 0.5, 0.3, 0.5), items)).toEqual([]);
+    expect(lassoed(Array.from({ length: 20 }, (_, i) => ({ x: i / 20, y: 0.5 + 0.01 * (i % 2) })), items)).toEqual([]);
   });
 });
