@@ -1967,7 +1967,7 @@ export function App() {
     }, 220);
   };
   const live = useRef<{
-    kind: 'paint' | 'cut' | 'subject' | 'move' | 'resize' | 'rotate' | 'pivot' | 'view' | 'swash' | 'mold' | 'bump' | null;
+    kind: 'paint' | 'cut' | 'subject' | 'move' | 'resize' | 'rotate' | 'pivot' | 'view' | 'swash' | 'mold' | 'bump' | 'sketch' | null;
     /** Relief en cours de sculpture : hauteurs de travail et dernière touche (pixels de la carte). */
     bump?: { w: number; h: number; H: Float32Array; at: [number, number]; level?: number };
     /** Outil Modeler : découpe de départ et découpe d'origine, en pixels de travail. */
@@ -2017,7 +2017,7 @@ export function App() {
     lineAt?: number;
     /** Forme reconnue (rond, carré…) : le contour est figé jusqu'au lâcher. */
     shaped?: boolean;
-    /** Trait de pinceau : ses points dans la page (pour le reconnaître), et le tracé lu quand la pointe s'est arrêtée au bout. */
+    /** Tracé de geste (sans outil, glissé sur le fond) : ses points dans la page, et le tracé lu quand la pointe s'est arrêtée au bout. */
     page?: Pt[];
     gest?: GestureRead;
   }>({ kind: null });
@@ -2073,11 +2073,26 @@ export function App() {
     if (cutStill.current) clearTimeout(cutStill.current.timer);
     cutStill.current = null;
   };
-  // pointe arrêtée au bout d'un trait de pinceau : on lit le tracé et on propose les formes qui peuvent en naître
+  // Sans outil, la trajectoire appuyée sur le fond est soumise à la reconnaissance de forme : un arrêt de la pointe lance la
+  // recherche, et sans relâcher, on glisse de côté pour choisir dans le menu défilant des formes compatibles (aperçu posé en direct).
+  // Relâcher garde le choix ; relevée sans arrêt, le tracé s'efface : rien n'est peint, pas de confusion avec un trait de pinceau.
+  const sketch = useRef<Pt[] | null>(null);
   const paintStill = useRef<{ timer: number; x: number; y: number } | null>(null);
   const stopPaintStill = () => {
     if (paintStill.current) clearTimeout(paintStill.current.timer);
     paintStill.current = null;
+  };
+  /** Menu des formes proposées pour un tracé reconnu : ce qui est posé à sa place, et où la pointe s'est arrêtée (abscisse écran). */
+  const [gestMenu, setGestMenuState] = useState<{ read: GestureRead; kinds: string[]; placed: string[]; picked: string | null; x0: number } | null>(null);
+  const gestMenuRef = useRef(gestMenu);
+  const setGestMenu = (M: typeof gestMenu) => {
+    gestMenuRef.current = M;
+    setGestMenuState(M);
+  };
+  const closeGestMenu = () => {
+    setGestMenu(null);
+    sketch.current = null;
+    redraw();
   };
   const armPaintStill = (x: number, y: number) => {
     stopPaintStill();
@@ -2087,23 +2102,27 @@ export function App() {
       y,
       timer: window.setTimeout(() => {
         const L = live.current;
-        if (L.kind !== 'paint' || !L.page || L.page.length < 6) return;
+        if (L.kind !== 'sketch' || !L.page || L.page.length < 6) return;
         const g = readGesture(L.page);
-        const ranked = rankGenerators(GESTURE_GENS, g);
-        if (!ranked.length) return;
+        const kinds = rankGenerators(GESTURE_GENS, g).map((c) => c.gen.kind);
+        if (!kinds.length) {
+          setToast('Tracé non reconnu');
+          setToastUndo(false);
+          return;
+        }
         L.gest = g;
         navigator.vibrate?.(10);
-        setToast(`${ranked.map((c) => c.gen.name).join(', ')} : levez la pointe pour choisir`);
-        setToastUndo(false);
+        // la plus pertinente est posée tout de suite ; glisser de côté sans relâcher en choisit une autre
+        pickGesture(kinds[0]!, { read: g, kinds, placed: [], picked: null, x0: x });
       }, gesturePause),
     };
   };
-  /** Menu des formes proposées pour un trait reconnu : le trait d'origine, et ce qui a été posé à sa place. */
-  const [gestMenu, setGestMenu] = useState<{ read: GestureRead; kinds: string[]; layer: string; strokes: Stroke[]; placed: string[]; picked: string | null } | null>(null);
-  /** Remplace le trait par la forme choisie (ou la remet en trait : `kind` nul). Chaque choix s'annule. */
-  const pickGesture = (kind: string | null) => {
-    const M = gestMenu;
-    if (!M) return;
+  /** Pas (pixels d'écran) d'une case du menu à l'autre quand on glisse sans relâcher. */
+  const GEST_STEP = 70;
+  /** Pose la forme choisie à la place du tracé (ou rien : `kind` nul). Chaque choix s'annule. */
+  const pickGesture = (kind: string | null, M0?: NonNullable<typeof gestMenu>) => {
+    const M = M0 ?? gestMenuRef.current;
+    if (!M || (M0 === undefined && M.picked === kind)) return;
     const gen = kind ? GESTURE_GENS.find((g) => g.kind === kind) : undefined;
     let parts: Layer[] = [];
     if (gen?.fromGesture && gen.gesture) {
@@ -2122,22 +2141,15 @@ export function App() {
         : [layer];
     }
     const gone = new Set(M.placed);
-    const seeds = new Set(M.strokes.map((x) => x.seed));
-    update((d) => ({
-      ...d,
-      layers: [
-        ...d.layers
-          .filter((l) => !gone.has(l.id))
-          .map((l) => {
-            if (l.id !== M.layer) return l;
-            const rest = l.strokes.filter((x) => !seeds.has(x.seed));
-            return { ...l, strokes: kind ? rest : [...rest, ...M.strokes] };
-          }),
-        ...parts,
-      ],
-    }));
+    // un seul pas d'annulation pour tout le choix : la première pose l'inscrit, les changements suivants le complètent
+    const apply = (d: Doc) => ({ ...d, layers: [...d.layers.filter((l) => !gone.has(l.id)), ...parts] });
+    if (M0) update(apply);
+    else setDoc(apply);
     setGestMenu({ ...M, placed: parts.map((x) => x.id), picked: kind });
-    if (parts[0]) setSelected(parts[0].id);
+    // le tracé reste visible tant que rien n'est posé à sa place
+    sketch.current = kind ? null : M.read.pts;
+    setSelected(parts[0]?.id ?? null);
+    redraw();
   };
   const pointers = useRef(new Map<number, { x: number; y: number; type: string }>());
   const gesture = useRef<{ view: View; c: { x: number; y: number }; d: number; a: number; next?: View; c3?: { x: number; y: number } } | null>(null);
@@ -2548,6 +2560,19 @@ export function App() {
         }
         ctx.restore();
       }
+    }
+    // tracé de geste (sans outil) : un fil léger, qui ne laisse rien sur la page
+    if (sketch.current && sketch.current.length > 1) {
+      ctx.save();
+      ctx.lineWidth = 2.5 * px;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.setLineDash([8 * px, 6 * px]);
+      ctx.strokeStyle = L.gest || gestMenuRef.current ? 'rgba(122,92,255,0.95)' : 'rgba(29,27,34,0.55)';
+      ctx.beginPath();
+      sketch.current.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+      ctx.stroke();
+      ctx.restore();
     }
     if (L.kind === 'subject' && L.lasso) {
       ctx.save();
@@ -3340,6 +3365,13 @@ export function App() {
       if (!l || l.kind === 'surface') {
         // avec Maj, toucher le fond garde le choix en cours
         if (!withShift) setSelected(l?.id ?? null);
+        // glisser sur le fond : un tracé de geste, lu si la pointe s'arrête au bout
+        if (gesturePause > 0 && !withShift) {
+          closeGestMenu();
+          sketch.current = [p];
+          live.current = { kind: 'sketch', page: sketch.current };
+          armPaintStill(e.clientX, e.clientY);
+        }
         return;
       }
       // le choix : toucher prend l'ensemble, Maj prend la pièce seule et ajoute ou retire des éléments
@@ -3429,12 +3461,6 @@ export function App() {
               pts: [{ ...q, p: pr, ...(tipOn(brushKind) ? { r: tipAngle(e, geo) } : {}), ...(leanOn(brushKind) ? brushLean(e, geo) : {}) }],
             },
     };
-    // pinceau : la pointe arrêtée au bout du trait le fait reconnaître (pas pour les ramures et particules, qui poussent sous la pointe tenue)
-    setGestMenu(null);
-    if (t !== 'stamp' && brushKind !== 'branch' && brushKind !== 'burn' && brushKind !== 'glitter' && !invertOf(target)) {
-      live.current.page = [p];
-      armPaintStill(e.clientX, e.clientY);
-    }
     // ramures, particules : tant que la pointe reste posée, les ramifications poussent, les grains voyagent
     if (t !== 'stamp' && (brushKind === 'branch' || brushKind === 'burn' || (brushKind === 'glitter' && elDef.matter !== 'hair'))) {
       const L0 = live.current;
@@ -3745,14 +3771,6 @@ export function App() {
         const q = toPage(ev.clientX, ev.clientY);
         const pr = pressure(ev as unknown as React.PointerEvent, L.last!);
         L.last = { x: ev.clientX, y: ev.clientY, t: performance.now(), p: pr };
-        if (L.page) {
-          L.page.push(q);
-          // la pointe repart : le tracé n'est plus reconnu tant qu'elle ne s'arrête pas de nouveau
-          if (paintStill.current && Math.hypot(ev.clientX - paintStill.current.x, ev.clientY - paintStill.current.y) > 4) {
-            L.gest = undefined;
-            armPaintStill(ev.clientX, ev.clientY);
-          }
-        }
         const loc = toSurface(l, q.x, q.y);
         const prev = L.stroke.pts[L.stroke.pts.length - 1]!;
         const dist = Math.hypot((loc.x - prev.x) * l.w, (loc.y - prev.y) * l.h);
@@ -3782,6 +3800,25 @@ export function App() {
         } else L.drawn = previewStamps(L.wet!.getContext('2d')!, ws, doc.guides, tg, L.drawn ?? 0);
         redraw();
       }
+    } else if (L.kind === 'sketch' && L.gest) {
+      // menu ouvert, pointe toujours posée : glisser de côté passe d'une forme à l'autre (« Aucune » à gauche de la première)
+      const M = gestMenuRef.current;
+      if (M) {
+        const i = Math.max(0, Math.min(M.kinds.length, 1 + Math.round((e.clientX - M.x0) / GEST_STEP)));
+        pickGesture(i ? M.kinds[i - 1]! : null);
+      }
+    } else if (L.kind === 'sketch' && L.page) {
+      const events = (e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent]) as PointerEvent[];
+      for (const ev of events) {
+        if (ev.pointerType === 'pen' && ev.buttons === 0) continue;
+        L.page.push(toPage(ev.clientX, ev.clientY));
+        // la pointe repart : le tracé n'est plus reconnu tant qu'elle ne s'arrête pas de nouveau
+        if (paintStill.current && Math.hypot(ev.clientX - paintStill.current.x, ev.clientY - paintStill.current.y) > 4) {
+          L.gest = undefined;
+          armPaintStill(ev.clientX, ev.clientY);
+        }
+      }
+      redraw();
     } else if (L.kind === 'subject' && L.lasso) {
       const events = (e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent]) as PointerEvent[];
       for (const ev of events) L.lasso.push(toPage(ev.clientX, ev.clientY));
@@ -4086,17 +4123,18 @@ export function App() {
       // second moteur de la fiche : le même geste pose aussi son trait (étincelles d'un feu…)
       const extra = s.brush === 'stamp' ? [] : extraStrokes(elDef, s, elP);
       update((d) => ({ ...d, layers: d.layers.map((l) => (l.id !== id ? l : onPlate ? { ...l, platePaint: [...(l.platePaint ?? []), s, ...extra] } : { ...l, strokes: [...l.strokes, s, ...extra], ...grown })) }));
-      stopPaintStill();
-      // pointe restée posée au bout : le trait est posé, les formes qui peuvent en naître sont proposées
-      if (L.gest && !onPlate) {
-        const kinds = rankGenerators(GESTURE_GENS, L.gest).map((c) => c.gen.kind);
-        if (kinds.length) setGestMenu({ read: L.gest, kinds, layer: id, strokes: [s, ...extra], placed: [], picked: null });
-      }
       return;
     }
     if (L.kind === 'subject' && L.lasso) {
       live.current = { kind: null };
       subjectGesture(L.lasso);
+      return;
+    }
+    if (L.kind === 'sketch') {
+      live.current = { kind: null };
+      stopPaintStill();
+      // relâcher garde le choix ; sans arrêt reconnu, le tracé s'efface
+      closeGestMenu();
       return;
     }
     if (L.kind === 'cut' && L.lasso) {
@@ -7503,23 +7541,23 @@ export function App() {
         </div>
       )}
       {gestMenu && (
-        <div className="gest-menu" role="menu" aria-label="Formes proposées pour ce trait">
+        <div className="gest-menu" role="listbox" aria-label="Formes compatibles avec le tracé : glisser de côté sans relâcher pour choisir">
           <div className="gest-list">
-            <button className={gestMenu.picked === null ? 'on' : ''} onClick={() => pickGesture(null)} title="Garder le trait tel quel">
-              <Icon name="brush" /> Trait
-            </button>
-            {gestMenu.kinds.map((k) => {
-              const g = GESTURE_GENS.find((x) => x.kind === k)!;
-              return (
-                <button key={k} className={gestMenu.picked === k ? 'on' : ''} onClick={() => pickGesture(k)} title={`Le trait devient : ${g.name}`}>
-                  {g.name}
-                </button>
-              );
-            })}
+            {[null, ...gestMenu.kinds].map((k) => (
+              <button
+                key={k ?? '-'}
+                role="option"
+                aria-selected={gestMenu.picked === k}
+                className={gestMenu.picked === k ? 'on' : ''}
+                ref={(el) => {
+                  if (el && gestMenu.picked === k) el.scrollIntoView({ block: 'nearest', inline: 'center' });
+                }}
+                onClick={() => pickGesture(k)}
+              >
+                {k ? GESTURE_GENS.find((x) => x.kind === k)!.name : 'Aucune'}
+              </button>
+            ))}
           </div>
-          <button className="gest-ok" onClick={() => setGestMenu(null)} title="Garder ce choix">
-            OK
-          </button>
         </div>
       )}
       {toast && (
