@@ -5,6 +5,11 @@ import type { ShapeDef } from './tree';
  * Elles servent de maquette : une vague d'estampe et une plume, deux familles sans rapport, le même moteur.
  */
 
+/** Le profil de la vague d'estampe : de combien elle a tourné à la position `y` de sa longueur (dos creusé, puis lèvre qui déferle). */
+const profil = (y: string) => `-50*smooth(${y}/0.45) + (110 + 120*enroulement + 12*sin(2*pi*t))*pow(max(0, (${y} - 0.35)/0.65), 1.5)`;
+/** Part de la lame que longe une vague emboîtée partie de `s`. */
+const PORTEE = '(0.84 - 0.95*s)';
+
 /**
  * Vague d'estampe, façon Kanagawa : une grande lame qui domine et s'enroule (sa racine descend sous la ligne d'eau :
  * la réunion avec la nappe absorbe son pied) et soulève le niveau de l'eau sous elle, des lobes sur son dos, des vagues
@@ -24,18 +29,10 @@ export const vagueEstampe: ShapeDef = {
   ground: { depth: 0.22, piece: 'eau' },
   outline: { width: 0.011, piece: 'encre' },
   forms: {
-    lame: {
-      width: 0.6,
-      bend: '80 + 170*enroulement + 12*sin(2*pi*t)',
-      bendPow: 1.5,
-      taper: 0.8,
-      fillet: 0,
-      filletSide: 'out',
-      root: 0.5,
-      piece: 'eau',
-    },
-    // les « bandes » de l'estampe sont elles-mêmes des vagues : des lames plus fines, emboîtées dans la grande, qui suivent sa courbe
-    veine: { width: '0.15 - 0.015*i', bend: '(80 + 170*enroulement + 12*sin(2*pi*t))*(0.8 - 0.25*s) + 6*i', bendPow: 1.35, taper: 0.9, foot: 0, piece: 'bandes' },
+    // le profil d'une vague : un dos creusé qui se redresse (le cap monte), puis la lèvre qui bascule et s'enroule
+    lame: { width: 0.42, turn: profil('x'), taper: 0.8, foot: 0.25, root: 0.3, piece: 'eau' },
+    // les « bandes » de l'estampe sont elles-mêmes des vagues : chacune suit le profil de la grande sur la portion qu'elle longe
+    veine: { width: '0.12 - 0.01*i', turn: `${profil(`(s + x*${PORTEE})`)} - (${profil('s')})`, taper: 0.9, foot: 0, piece: 'bandes' },
     langue: { width: 0.5, bend: '110 + 60*rnd', bendPow: 1.6, taper: 0.9, fillet: 0.6, piece: 'eau' },
     // une petite griffe d'écume : un crochet court, large au pied
     crochet: { width: 0.42, bend: '110 + 30*rnd2', bendPow: 1.2, taper: 0.8, root: 0.1, piece: 'ecume' },
@@ -51,16 +48,16 @@ export const vagueEstampe: ShapeDef = {
     { on: 'base', pose: 'crochet', together: true, level: 2, from: 0.02, to: 0.98, count: 30, size: '(0.07 + 0.03*rnd)*(0.5 + ecume)', angle: 70, lift: -0.1, jitter: 0.3 },
     { on: 'base', pose: 'crochet', together: true, level: 4, from: 0.01, to: 0.99, count: 44, size: '(0.045 + 0.02*rnd)*(0.5 + ecume)', angle: 65, lift: -0.1, jitter: 0.4 },
     // la lame soulève le niveau de l'eau : une houle sous elle, un creux devant sa face
-    { on: 'base', pose: 'lame', anchored: true, anchorSize: 'a', from: 0.3, to: 0.8, count: 'vagues', size: 'hauteur*(0.9 + 0.5*rnd + 0.9*max(0, 1 - i))', angle: '93 + 10*rnd2', jitter: 0.2, swell: { rise: 0.2, dig: 0.1, width: 0.85 } },
+    { on: 'base', pose: 'lame', anchored: true, anchorSize: 'a', from: 0.3, to: 0.8, count: 'vagues', size: 'hauteur*(0.9 + 0.5*rnd + 0.9*max(0, 1 - i))', angle: '28 + 8*rnd2', jitter: 0.2, swell: { rise: 0.1, dig: 0.08, width: 0.6 } },
     // les vagues emboîtées : chacune sa couche, de la plus proche du dos (derrière) à la plus proche de la face (devant) ;
     // plus une vague est proche de la face, plus elle est courte (elle tourne plus serré)
-    { on: 'lame', pose: 'veine', layer: '1 + i', from: 0.02, to: 0.3, count: '2 + min(detail, 3)', size: 'L*(0.84 - 1.1*s)', angle: 0, side: 'out', lift: '-(0.14 + 0.7*u)*W/(L*(0.84 - 1.1*s))' },
+    { on: 'lame', pose: 'veine', layer: '1 + i', from: 0.02, to: 0.3, count: '2 + min(detail, 3)', size: `L*${PORTEE}`, angle: 0, side: 'out', lift: `-(0.14 + 0.7*u)*W/(L*${PORTEE})` },
     { on: 'lame', pose: 'langue', level: 2, from: 0.3, to: 0.72, count: 3, size: 'L*(0.28 + 0.14*rnd)', angle: 50, side: 'out', lift: -0.4, jitter: 0.6 },
     // rang d'écume à l'avant de la lame (couche 8), sous la crête : un liseré fin et une rangée régulière de petites griffes
-    { on: 'lame', pose: 'ourlet', level: 2, layer: 8, from: 0.7, to: 1, count: 22, size: 'L*0.016*(0.5 + ecume)', side: 'out', lift: -0.5 },
-    { on: 'lame', pose: 'crochet', level: 2, layer: 8, from: 0.72, to: 0.99, count: '4 + 5*ecume', size: 'L*0.08*(0.85 + 0.3*rnd)*(0.5 + ecume)', angle: 62, side: 'out', lift: -0.1, jitter: 0.2 },
+    { on: 'lame', pose: 'ourlet', level: 2, layer: 8, from: 0.8, to: 1, count: 14, size: 'L*0.016*(0.5 + ecume)', side: 'out', lift: -0.5 },
+    { on: 'lame', pose: 'crochet', level: 2, layer: 8, from: 0.82, to: 0.99, count: '3 + 3*ecume', size: 'L*0.08*(0.85 + 0.3*rnd)*(0.5 + ecume)', angle: 62, side: 'out', lift: -0.1, jitter: 0.2 },
     // les arêtes : le bout avant de chaque vague emboîtée porte ses petites griffes, dans sa couche
-    { on: 'veine', pose: 'crochet', level: 2, from: 0.72, to: 0.98, count: '2 + 2*ecume', size: 'L*0.075*(0.85 + 0.3*rnd)*(0.5 + ecume)', angle: 60, side: 'out', lift: -0.1, jitter: 0.2 },
+    { on: 'veine', pose: 'crochet', level: 2, from: 0.86, to: 0.98, count: 2, size: 'L*0.06*(0.85 + 0.3*rnd)*(0.5 + ecume)', angle: 60, side: 'out', lift: -0.1, jitter: 0.2 },
     // rang sous la lèvre (couche 9), avec les grandes griffes
     { on: 'lame', pose: 'ourlet', level: 3, layer: 9, from: 0.5, to: 1, count: 30, size: 'W*0.04 + L*0.01', side: 'in', lift: -0.5 },
     { on: 'lame', pose: 'griffe', level: 3, layer: 9, from: 0.62, to: 1, count: '2 + 4*ecume', size: 'L*(0.07 + 0.12*griffes)*(0.7 + 0.5*rnd)', angle: '40 + 20*rnd', side: 'in', jitter: 0.3 },

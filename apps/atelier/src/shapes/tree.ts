@@ -27,6 +27,11 @@ export interface FormDef {
   /** Épaisseur au pied, en part de `width` (0 = le membre part d'une pointe, comme une feuille ; > 1 = il s'évase, comme une vague qui sort de l'eau). */
   foot?: Expr;
   /** Raccord au pied : le membre s'élargit en rejoignant son porteur, presque tangent à lui (0 = angle vif, 1 = large raccord). */
+  /**
+   * Profil du membre : de combien il a tourné à la position `x` de sa longueur (0 au pied, 1 au bout), en degrés. Remplace
+   * `bend`/`bendPow` (un arc) : la courbure peut changer de sens en route, par exemple un dos creusé puis une lèvre qui déferle.
+   */
+  turn?: Expr;
   fillet?: Expr;
   /** Côté du raccord : les deux (par défaut), ou seulement l'extérieur de la courbe (le dos d'une vague ; sa face rejoint l'eau à angle vif). */
   filletSide?: 'out' | 'both';
@@ -209,7 +214,8 @@ function build(name: string, f: FormDef, at: Frame, size: number, angle: number,
   const foot = Math.max(0, Math.min(4, val('foot', 1)));
   const fillet = Math.max(0, Math.min(2, val('fillet', 0)));
   const a0 = rad(angle);
-  const N = Math.max(6, Math.min(56, Math.round((8 + Math.abs(bend) * 6) * fine)));
+  const along: Env = { ...env, x: 0 };
+  const N = Math.max(6, Math.min(56, Math.round((8 + (f.turn === undefined ? Math.abs(bend) : 4) * 6) * fine)));
   const spine: Frame[] = [];
   const half: number[] = [];
   // le raccord n'élargit que le contour : les sous-formes se posent sur l'épaisseur vraie
@@ -217,7 +223,7 @@ function build(name: string, f: FormDef, at: Frame, size: number, angle: number,
   let p = at.p;
   for (let k = 0; k <= N; k++) {
     const u = k / N;
-    const a = a0 - bend * Math.pow(u, bp);
+    const a = a0 - (f.turn === undefined ? bend * Math.pow(u, bp) : rad(evalExpr(f.turn, ((along.x = u), along), 0)));
     const d = { x: at.d.x * Math.cos(a) + at.n.x * Math.sin(a), y: at.d.y * Math.cos(a) + at.n.y * Math.sin(a) };
     const n = { x: -at.d.x * Math.sin(a) + at.n.x * Math.cos(a), y: -at.d.y * Math.sin(a) + at.n.y * Math.cos(a) };
     if (k) p = { x: p.x + (d.x * size) / N, y: p.y + (d.y * size) / N };
