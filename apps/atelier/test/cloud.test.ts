@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newAnim, SHAPE_GENERATORS } from '../src/anim';
+import { newAnim, SHAPE_GENERATORS, valueOf } from '../src/anim';
 
 const g = SHAPE_GENERATORS.cloud!;
 const none = { each: () => [] };
@@ -41,5 +41,12 @@ describe('nuage', () => {
     expect(cutOf({ lightFrom: 'left' }, 'shade', lamp(1, 0))).toBe(def);
     // la forme du nuage ne change pas
     expect(cutOf({}, 'body', lamp(1, 0))).toBe(cutOf({}, 'body'));
+  });
+  it('un ancien document en miroir affiche « Droite » dans le choix de la lumière', () => {
+    const g = SHAPE_GENERATORS.cloud;
+    const p = g.params.find((x) => x.key === 'lightFrom')!;
+    expect(valueOf(p, { kind: g.kind, mirror: 1 } as never)).toBe('right');
+    expect(valueOf(p, newAnim(g))).toBe('lamp');
+    expect(valueOf(p, { ...newAnim(g), mirror: 1, lightFrom: 'lamp' })).toBe('lamp');
   });
 });

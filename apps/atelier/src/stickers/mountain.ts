@@ -410,6 +410,8 @@ export const mountain: Generator = {
       title: 'D’où vient la lumière : la lampe de la Scène (elle suit la lampe quand on la déplace), ou un côté fixe',
       type: 'choice',
       def: 'lamp',
+      // un ancien document « miroir » sans ce choix garde sa lumière à droite : le réglage l'affiche ainsi
+      read: (a) => (typeof a.lightFrom === 'string' ? a.lightFrom : numOf(a, 'mirror', 0) ? 'right' : 'lamp'),
       options: [
         { id: 'lamp', name: 'Lampe de la scène' },
         { id: 'left', name: 'Gauche' },

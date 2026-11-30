@@ -49,7 +49,7 @@ export function shapeCut(k: ShapeKind): string {
 
 /**
  * La scène qu'on dessine (sa lampe, son format) : les formes qui suivent la lumière (Generator.lit) y lisent d'où elle vient.
- * Posée à chaque dessin de la page ; absente, ces formes prennent leur lumière par défaut.
+ * Posée par l'atelier pour la page ouverte (setLitScene), et le temps de chaque dessin (drawLayers) ; absente, ces formes prennent leur lumière par défaut.
  */
 let litScene: { doc: Doc; f: Format } | null = null;
 export function setLitScene(doc: Doc | null, f?: Format) {
@@ -999,9 +999,20 @@ function drawExtrude(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Forma
 }
 
 export function drawLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: DrawOptions) {
+  // les formes qui suivent la lumière la lisent ici, le temps de ce dessin : un rendu hors de la page (vignette, export)
+  // rend ensuite la main à la page ouverte (posée par l'atelier avec setLitScene)
+  if (depth) return paintLayers(ctx, doc, f, o);
+  const before = litScene;
+  setLitScene(doc, f);
+  try {
+    paintLayers(ctx, doc, f, o);
+  } finally {
+    litScene = before;
+  }
+}
+
+function paintLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: DrawOptions) {
   const minSide = Math.min(f.width, f.height);
-  // les formes qui suivent la lumière la lisent ici (la page entière seulement : une vignette garde sa lumière par défaut)
-  if (!depth) setLitScene(doc, f);
   // mouvement général : sur une page entière et au premier niveau seulement, chaque objet prend sa pose de l'instant (frise + consigne du sticker)
   if (o.posed && !depth && !flattening.size) {
     const layers = posed(doc.layers, f);

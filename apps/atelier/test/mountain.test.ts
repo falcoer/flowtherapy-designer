@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newAnim, SHAPE_GENERATORS } from '../src/anim';
+import { newAnim, SHAPE_GENERATORS, valueOf } from '../src/anim';
 
 const g = SHAPE_GENERATORS.mountain!;
 const none = { each: () => [] };
@@ -93,5 +93,12 @@ describe('montagne', () => {
     expect(right).toBe(cutOf({ lightFrom: 'right' }, 'shade'));
     expect(cutOf({ lightFrom: 'left' }, 'shade', lamp(0.86))).toBe(left);
     expect(cutOf({ lightFrom: undefined, mirror: 1 }, 'shade', lamp(-0.86))).toBe(right);
+  });
+  it('un ancien document en miroir affiche « Droite » dans le choix de la lumière', () => {
+    const g = SHAPE_GENERATORS.mountain;
+    const p = g.params.find((x) => x.key === 'lightFrom')!;
+    expect(valueOf(p, { kind: g.kind, mirror: 1 } as never)).toBe('right');
+    expect(valueOf(p, newAnim(g))).toBe('lamp');
+    expect(valueOf(p, { ...newAnim(g), mirror: 1, lightFrom: 'lamp' })).toBe('lamp');
   });
 });
