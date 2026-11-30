@@ -10,8 +10,9 @@ import { cached, frac, numOf, type Anim, type Context, type Generator, type Para
  * ou un polygone régulier (une étoile quand ses sommets rentrants se creusent), étiré à ses proportions puis arrondi à
  * chaque coin d'un vrai congé (arc tangent aux deux côtés). Chaque forme n'est qu'une configuration de ce moteur
  * (ellipse ou polygone, nombre de côtés, rotation de départ) avec les réglages qu'elle montre.
- * Quatre pièces solidaires : le fond, l'ombre et le reflet (bords opposés, tournés selon la lampe de la Scène), le bord
- * (un liseré et des perles posées le long du contour par la répartition commune).
+ * Une seule pièce : on est en 2.5D, le relief (biseau, volume éclairés par la lampe) et le bord se calculent dans
+ * l'atelier comme pour toute forme ; le générateur ne dessine que la silhouette, percée de perles le long du contour
+ * si on en veut (répartition commune).
  * Unité : rayon 1 ; y vers le bas, la forme centrée sur l'origine.
  */
 
@@ -23,15 +24,9 @@ interface Morph {
   stretch: number;
   tilt: number;
   round: number;
-  shade: number;
-  light: number;
-  border: number;
   dots: number;
   dotSize: number;
   seed: number;
-  /** Direction vers la lumière (unitaire, y vers le bas). */
-  lx: number;
-  ly: number;
 }
 
 /** Ce qui distingue une forme d'une autre : ellipse ou polygone, et ses valeurs de départ. */
@@ -46,8 +41,7 @@ interface Kind {
   show: Array<'n' | 'inner' | 'turn' | 'stretch' | 'tilt' | 'round'>;
 }
 
-const STYLE = { shade: 0.35, light: 0.25, border: 0, dots: 0, dotSize: 0.5, seed: 1 } as const;
-const UP_LEFT = { lx: -0.4472, ly: -0.8944 };
+const STYLE = { dots: 0, dotSize: 0.5, seed: 1 } as const;
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
@@ -63,13 +57,9 @@ function morphOf(a: Anim, K: Kind): Morph {
     stretch: has('stretch') ? clamp(numOf(a, 'stretch', K.stretch), -1, 1) : K.stretch,
     tilt: has('tilt') ? clamp(numOf(a, 'tilt', 0), -90, 90) : 0,
     round: has('round') ? unit(a, 'round', K.round) : K.round,
-    shade: unit(a, 'shade', STYLE.shade),
-    light: unit(a, 'light', STYLE.light),
-    border: unit(a, 'border', STYLE.border),
     dots: clamp(Math.round(numOf(a, 'dots', STYLE.dots)), 0, 60),
     dotSize: unit(a, 'dotSize', STYLE.dotSize),
     seed: Math.max(1, Math.round(numOf(a, 'seed', STYLE.seed))),
-    ...UP_LEFT,
   };
 }
 const keyOf = (m: Morph) => Object.values(m).join('|');
@@ -101,7 +91,6 @@ const uni = (gs: MultiPolygon[]): MultiPolygon => {
 };
 const inter = (a: MultiPolygon, b: MultiPolygon): MultiPolygon => (a.length && b.length ? safe((k) => polygonClipping.intersection(snap(a, k), snap(b, k)), () => NONE) : NONE);
 const minus = (a: MultiPolygon, b: MultiPolygon): MultiPolygon => (a.length && b.length ? safe((k) => polygonClipping.difference(snap(a, k), snap(b, k)), () => a) : a);
-const shift = (g: MultiPolygon, dx: number, dy: number): MultiPolygon => g.map((pg) => pg.map((R) => R.map(([x, y]) => [x + dx, y + dy] as [number, number])));
 const scaled = (g: MultiPolygon, k: number): MultiPolygon => (k === 1 ? g : g.map((pg) => pg.map((R) => R.map(([x, y]) => [x * k, y * k] as [number, number]))));
 function disc(cx: number, cy: number, r: number, n = 18): Pt[] {
   return Array.from({ length: n }, (_, i) => ({ x: cx + r * Math.cos((2 * Math.PI * i) / n), y: cy + r * Math.sin((2 * Math.PI * i) / n) }));
@@ -235,26 +224,17 @@ interface Motion {
 }
 const REST: Motion = { scale: 1, round: 0 };
 
-interface Built {
-  body: MultiPolygon;
-  shade: MultiPolygon;
-  light: MultiPolygon;
-  trim: MultiPolygon;
-}
-
-function build(m: Morph, mo: Motion): Built {
+function build(m: Morph, mo: Motion): MultiPolygon {
   const body0: MultiPolygon = [ring(outline(m))];
-  // le bord : un liseré le long du contour, et des perles sur sa ligne médiane (ou juste en dedans du contour) ;
-  // sur le liseré, les perles sont percées (on y voit le fond) ; ailleurs, elles sont de la couleur du bord
-  const bw = 0.03 + 0.22 * m.border;
-  const band = m.border > 0.01 ? minus(body0, [ring(inset(m, bw))]) : NONE;
-  let dots: MultiPolygon = NONE;
+  if (mo.scale <= 0.001) return NONE;
+  let body = body0;
   if (m.dots > 0) {
-    const mid = inset(m, m.border > 0.01 ? bw / 2 : 0.14);
+    // des perles percées juste en dedans du contour
+    const mid = inset(m, 0.14);
     const g = polyline([...mid, ...mid, mid[0]!]);
     const L = g.length / 2;
     const step = L / m.dots;
-    const r = m.border > 0.01 ? Math.min(0.015 + 0.075 * m.dotSize, bw * 0.42) : 0.015 + 0.075 * m.dotSize;
+    const r = 0.015 + 0.075 * m.dotSize;
     const placed = scatterAlong(g, {
       from: frac(mo.round) * step,
       to: frac(mo.round) * step + L - 1e-6,
@@ -263,22 +243,13 @@ function build(m: Morph, mo: Motion): Built {
       max: 80,
       make: (f, d) => [ring(disc(f.p.x, f.p.y, r * (0.9 + 0.2 * d.shape())))] as MultiPolygon,
     });
-    dots = inter(uni(placed.map((x) => x.item)), body0);
+    body = minus(body0, inter(uni(placed.map((x) => x.item)), body0));
   }
-  const parts = [minus(band, dots), minus(dots, band)];
-  const trim0 = uni(parts);
-  // ombre et reflet : ce qui dépasse quand on pousse la forme vers la lumière (l'ombre) ou à l'opposé (le reflet)
-  const ds = 0.03 + 0.2 * m.shade;
-  const dl = 0.02 + 0.12 * m.light;
-  const shade0 = m.shade > 0.01 ? minus(body0, shift(body0, m.lx * ds, m.ly * ds)) : NONE;
-  const light0 = m.light > 0.01 ? minus(body0, shift(body0, -m.lx * dl, -m.ly * dl)) : NONE;
-  const k = mo.scale;
-  if (k <= 0.001) return { body: NONE, shade: NONE, light: NONE, trim: NONE };
-  return { body: scaled(body0, k), shade: scaled(shade0, k), light: scaled(light0, k), trim: scaled(trim0, k) };
+  return scaled(body, mo.scale);
 }
 
-const builds = new Map<string, Built>();
-function built(m: Morph, mo: Motion): Built {
+const builds = new Map<string, MultiPolygon>();
+function built(m: Morph, mo: Motion): MultiPolygon {
   const key = `${keyOf(m)}|${mo.scale}|${mo.round}`;
   let b = builds.get(key);
   if (!b) {
@@ -292,7 +263,7 @@ function built(m: Morph, mo: Motion): Built {
 /** Cadre : la forme au repos ; il ne bouge ni avec la lumière ni pendant les gestes (la forme rétrécit vers son centre). */
 const frames = new Map<string, { x0: number; y0: number; w: number; h: number }>();
 function frameOf(m: Morph) {
-  const key = keyOf({ ...m, ...UP_LEFT });
+  const key = keyOf(m);
   let f = frames.get(key);
   if (!f) {
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -321,23 +292,12 @@ function motionOf(g: Progress, ctx: Context): Motion {
 
 const rings = (g: MultiPolygon): Pt[][] => g.flatMap((pg) => pg.map((R) => R.slice(0, -1).map(([x, y]) => ({ x, y }))));
 
-/** Direction vers la lumière : la lampe de la Scène vue depuis la forme, ou un côté choisi (en haut à gauche, en haut à droite). */
-function lightOf(a: Anim, ctx: Context): { lx: number; ly: number } {
-  const v = a.lightFrom;
-  if (v === 'left') return UP_LEFT;
-  if (v === 'right') return { lx: -UP_LEFT.lx, ly: UP_LEFT.ly };
-  return ctx.light ? { lx: ctx.light.x, ly: ctx.light.y } : UP_LEFT;
-}
-
 const range = (key: string, name: string, title: string, def: number, min = 0, max = 1, reshape = true): Param => ({ key, name, title, type: 'range', min, max, def, reshape });
 
 const STYLES: Preset[] = [
-  { id: 'flat', name: 'Plat', set: { shade: 0, light: 0, border: 0, dots: 0 } },
-  { id: 'relief', name: 'Relief', set: { shade: 0.35, light: 0.25, border: 0, dots: 0 } },
-  { id: 'button', name: 'Bouton', set: { shade: 0.7, light: 0.5, border: 0.25, dots: 0 } },
-  { id: 'badge', name: 'Badge', set: { shade: 0.2, light: 0, border: 0.35, dots: 0 } },
-  { id: 'pearls', name: 'Perles', set: { shade: 0.2, light: 0.2, border: 0.45, dots: 18, dotSize: 0.55 } },
-];
+  { id: 'plain', name: 'Plein', set: { dots: 0 } },
+  { id: 'pearls', name: 'Perlé', set: { dots: 18, dotSize: 0.55 } },
+]
 
 /** Les réglages de forme, puis ceux du style, communs à toutes. */
 function paramsOf(K: Kind): Param[] {
@@ -351,24 +311,9 @@ function paramsOf(K: Kind): Param[] {
   };
   return [
     ...K.show.map((k) => shapeParams[k]),
-    { key: 'shade', name: 'Ombre', title: 'Largeur du bord à l’ombre (pièce « Ombre »)', type: 'range', min: 0, max: 1, def: 0 },
-    { key: 'light', name: 'Reflet', title: 'Largeur du bord éclairé (pièce « Reflet »)', type: 'range', min: 0, max: 1, def: 0 },
-    range('border', 'Liseré', 'Largeur du liseré le long du bord (pièce « Bord ») ; 0 = sans', STYLE.border),
-    { key: 'dots', name: 'Perles', title: 'Nombre de perles le long du bord (pièce « Bord ») ; 0 = sans', type: 'steps', min: 0, max: 60, def: STYLE.dots, reshape: true },
+    { key: 'dots', name: 'Perles', title: 'Nombre de perles percées le long du bord ; 0 = sans', type: 'steps', min: 0, max: 60, def: STYLE.dots, reshape: true },
     range('dotSize', 'Taille des perles', 'Taille des perles', STYLE.dotSize),
     { key: 'seed', name: 'Graine', title: 'Autre tirage des perles', type: 'steps', min: 1, max: 30, def: STYLE.seed, reshape: true },
-    {
-      key: 'lightFrom',
-      name: 'Lumière',
-      title: 'D’où vient la lumière : la lampe de la Scène (elle suit la lampe quand on la déplace), ou un côté fixe',
-      type: 'choice',
-      def: 'lamp',
-      options: [
-        { id: 'lamp', name: 'Lampe de la scène' },
-        { id: 'left', name: 'Gauche' },
-        { id: 'right', name: 'Droite' },
-      ],
-    },
   ];
 }
 
@@ -449,13 +394,14 @@ function readerFor(K: Kind) {
 
 function make(kind: string, name: string, K: Kind, sig: GestureSig, hint: string, size: number): Generator {
   const cut = (a: Anim, _phase: number, g: Progress, ctx: Context): string => {
-    const m = { ...morphOf(a, K), ...lightOf(a, ctx) };
+    const m = morphOf(a, K);
     const mo = motionOf(g, ctx);
+    // pièces des premières versions (ombre, reflet, bord dessinés à part) : vides, la forme est d'une seule pièce
     const part = typeof a.part === 'string' ? a.part : '';
-    return cached(`bs|${kind}|${part}|${keyOf(m)}|${mo.scale}|${mo.round}`, () => {
+    if (part && part !== 'body') return '';
+    return cached(`bs|${kind}|${keyOf(m)}|${mo.scale}|${mo.round}`, () => {
       const f = frameOf(m);
-      const b = built(m, mo);
-      const geom = part === 'shade' ? b.shade : part === 'light' ? b.light : part === 'trim' ? b.trim : b.body;
+      const geom = built(m, mo);
       const rs = rings(geom).map((R) => R.map((p) => ({ x: (p.x - f.x0) / f.w, y: (p.y - f.y0) / f.h })));
       return ringsToPath(rs, 0.0003, 30, false);
     });
@@ -474,26 +420,19 @@ function make(kind: string, name: string, K: Kind, sig: GestureSig, hint: string
       { id: 'pulse', name: 'Battement', note: 'la forme bat doucement', loop: true, cycle: 1, start: false },
       { id: 'ronde', name: 'Ronde', note: 'les perles tournent le long du bord', loop: true, cycle: 2, start: false },
     ],
-    parts: [
-      { id: 'body', name: 'Fond', tint: 0 },
-      { id: 'shade', name: 'Ombre', tint: 0, blend: 'multiply' },
-      { id: 'light', name: 'Reflet', tint: 0, blend: 'screen' },
-      { id: 'trim', name: 'Bord', tint: 3 },
-    ],
     cut,
     ratio: (a) => {
       const f = frameOf(morphOf(a, K));
       return f.w / f.h;
     },
     gesture: sig,
-    lit: true,
     fromGesture: readerFor(K),
     hint,
     size,
   };
 }
 
-const STYLE_HINT = 'ombre, reflet, liseré et perles se règlent ensuite';
+const STYLE_HINT = 'perles ensuite ; relief et bord dans les attributs, comme toute forme';
 
 export const circle = make('circle', 'Rond', { ellipse: true, n: 0, turn: 0, round: 0, inner: 0, stretch: 0, show: [] }, { input: 'closed', extent: 'inside', rules: ['smooth', 'even'] }, `style, ${STYLE_HINT}`, 0.4);
 export const oval = make('oval', 'Ovale', { ellipse: true, n: 0, turn: 0, round: 0, inner: 0, stretch: 0.35, show: ['stretch', 'tilt'] }, { input: 'closed', extent: 'inside', rules: ['smooth', 'long'] }, `proportions, inclinaison, ${STYLE_HINT}`, 0.45);

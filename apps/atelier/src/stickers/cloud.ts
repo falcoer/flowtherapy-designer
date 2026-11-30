@@ -8,8 +8,8 @@ import { cached, frac, numOf, type Anim, type Context, type Generator, type Para
 /*
  * Nuage paramétrique : un contour (dessiné, ou un dôme par défaut) bordé de bouffées rondes posées tout autour par la
  * répartition commune. Les bouffées grossissent vers le haut (cumulus) selon le réglage Tour, la base peut être coupée à
- * plat. Trois pièces solidaires : le nuage, l'ombre (le dessous de chaque bouffée, côté opposé à la lumière) et le reflet
- * (le haut éclairé). L'ombre et le reflet sont le nuage moins lui-même décalé : ils suivent chaque bouffée.
+ * plat. Une seule pièce : on est en 2.5D, le relief (biseau, volume éclairés par la lampe) et le bord se calculent dans
+ * l'atelier comme pour toute forme. (Les premières versions dessinaient à part une ombre et un reflet : ces pièces sont vides.)
  * Unité : la hauteur du contour vaut 1 ; y vers le bas.
  */
 
@@ -18,21 +18,14 @@ interface Morph {
   size: number;
   tower: number;
   flat: number;
-  shade: number;
-  light: number;
   chaos: number;
   seed: number;
-  /** Direction vers la lumière (unitaire, y vers le bas) : l'ombre est du côté opposé, le reflet de son côté. */
-  lx: number;
-  ly: number;
   /** Contour lu dans un tracé : points « x,y » (unités : hauteur du contour = 1) ; vide = le dôme par défaut. */
   outline: string;
 }
 
-const DEF = { puffs: 11, size: 0.5, tower: 0.6, flat: 0.9, shade: 0.45, light: 0.35, chaos: 0.5, seed: 1 } as const;
+const DEF = { puffs: 11, size: 0.5, tower: 0.6, flat: 0.9, chaos: 0.5, seed: 1 } as const;
 
-/** Lumière par défaut : en haut à gauche. */
-const UP_LEFT = { lx: -0.4472, ly: -0.8944 };
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const unit = (a: Anim, k: string, d: number) => clamp01(numOf(a, k, d));
@@ -43,11 +36,8 @@ function morphOf(a: Anim): Morph {
     size: unit(a, 'size', DEF.size),
     tower: unit(a, 'tower', DEF.tower),
     flat: unit(a, 'flat', DEF.flat),
-    shade: unit(a, 'shade', DEF.shade),
-    light: unit(a, 'light', DEF.light),
     chaos: unit(a, 'chaos', DEF.chaos),
     seed: Math.max(1, Math.round(numOf(a, 'seed', DEF.seed))),
-    ...UP_LEFT,
     outline: typeof a.outline === 'string' ? a.outline : '',
   };
 }
@@ -78,7 +68,6 @@ const uni = (gs: MultiPolygon[]): MultiPolygon => {
 };
 const inter = (a: MultiPolygon, b: MultiPolygon): MultiPolygon => (a.length && b.length ? safe((k) => polygonClipping.intersection(snap(a, k), snap(b, k)), () => NONE) : NONE);
 const minus = (a: MultiPolygon, b: MultiPolygon): MultiPolygon => (a.length && b.length ? safe((k) => polygonClipping.difference(snap(a, k), snap(b, k)), () => a) : a);
-const shift = (g: MultiPolygon, dx: number, dy: number): MultiPolygon => g.map((pg) => pg.map((R) => R.map(([x, y]) => [x + dx, y + dy] as [number, number])));
 function disc(cx: number, cy: number, r: number, n = 28): Pt[] {
   return Array.from({ length: n }, (_, i) => ({ x: cx + r * Math.cos((2 * Math.PI * i) / n), y: cy + r * Math.sin((2 * Math.PI * i) / n) }));
 }
@@ -154,13 +143,7 @@ const REST: Motion = { breathe: -1, form: 1 };
 /** Toutes les bouffées au plus gonflé de la respiration : l'enveloppe qui fixe le cadre. */
 const FULL = -2;
 
-interface Built {
-  body: MultiPolygon;
-  shade: MultiPolygon;
-  light: MultiPolygon;
-}
-
-function build(m: Morph, mo: Motion): Built {
+function build(m: Morph, mo: Motion): MultiPolygon {
   const C = outlineOf(m);
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const p of C) [x0, y0, x1, y1] = [Math.min(x0, p.x), Math.min(y0, p.y), Math.max(x1, p.x), Math.max(y1, p.y)];
@@ -215,17 +198,11 @@ function build(m: Morph, mo: Motion): Built {
     const cut = yFlat + (1 - m.flat) * (y1 - yFlat + R0 * 1.5);
     body = inter(body, [ring([{ x: x0 - 5, y: y0 - 5 }, { x: x1 + 5, y: y0 - 5 }, { x: x1 + 5, y: cut }, { x: x0 - 5, y: cut }])]);
   }
-  // lumière en haut à gauche (à droite en miroir) : l'ombre est ce qui dépasse en bas à l'opposé, le reflet en haut
-  // l'ombre : ce qui dépasse quand on pousse le nuage vers la lumière ; le reflet : quand on le pousse à l'opposé
-  const ds = (0.04 + 0.22 * m.shade) * R0 * 1.6;
-  const dl = (0.03 + 0.15 * m.light) * R0 * 1.6;
-  const shade = m.shade > 0.01 ? minus(body, shift(body, m.lx * ds, m.ly * ds)) : NONE;
-  const light = m.light > 0.01 ? minus(body, shift(body, -m.lx * dl, -m.ly * dl)) : NONE;
-  return { body, shade, light };
+  return body;
 }
 
-const builds = new Map<string, Built>();
-function built(m: Morph, mo: Motion): Built {
+const builds = new Map<string, MultiPolygon>();
+function built(m: Morph, mo: Motion): MultiPolygon {
   const key = `${keyOf(m)}|${mo.breathe}|${mo.form}`;
   let b = builds.get(key);
   if (!b) {
@@ -243,7 +220,7 @@ function frameOf(m: Morph) {
   let f = frames.get(key);
   if (!f) {
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const pg of built(m, { breathe: FULL, form: 1 }).body) for (const [x, y] of pg[0]!) [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+    for (const pg of built(m, { breathe: FULL, form: 1 })) for (const [x, y] of pg[0]!) [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
     if (!Number.isFinite(x0)) [x0, y0, x1, y1] = [0, 0, 1, 1];
     f = { x0, y0, w: x1 - x0, h: y1 - y0 };
     if (frames.size > 300) frames.clear();
@@ -265,22 +242,14 @@ function motionOf(g: Progress, ctx: Context): Motion {
 
 const rings = (g: MultiPolygon): Pt[][] => g.flatMap((pg) => pg.map((R) => R.slice(0, -1).map(([x, y]) => ({ x, y }))));
 
-/** Direction vers la lumière : la lampe de la Scène vue depuis le nuage, ou un côté choisi (en haut à gauche, en haut à droite). */
-function lightOf(a: Anim, ctx: Context): { lx: number; ly: number } {
-  const v = a.lightFrom;
-  if (v === 'left') return UP_LEFT;
-  if (v === 'right' || (v === undefined && numOf(a, 'mirror', 0))) return { lx: -UP_LEFT.lx, ly: UP_LEFT.ly };
-  return ctx.light ? { lx: ctx.light.x, ly: ctx.light.y } : UP_LEFT;
-}
-
 function cut(a: Anim, _phase: number, g: Progress, ctx: Context): string {
-  const m = { ...morphOf(a), ...lightOf(a, ctx) };
+  const m = morphOf(a);
   const mo = motionOf(g, ctx);
   const part = typeof a.part === 'string' ? a.part : '';
-  return cached(`cl|${part}|${keyOf(m)}|${mo.breathe}|${mo.form}`, () => {
+  if (part && part !== 'body') return '';
+  return cached(`cl|${keyOf(m)}|${mo.breathe}|${mo.form}`, () => {
     const f = frameOf(m);
-    const b = built(m, mo);
-    const geom = part === 'shade' ? b.shade : part === 'light' ? b.light : b.body;
+    const geom = built(m, mo);
     const rs = rings(geom).map((R) => R.map((p) => ({ x: (p.x - f.x0) / f.w, y: (p.y - f.y0) / f.h })));
     return ringsToPath(rs, 0.0003, 30, false);
   });
@@ -289,12 +258,12 @@ function cut(a: Anim, _phase: number, g: Progress, ctx: Context): string {
 const shape = (key: string, name: string, title: string, def: number): Param => ({ key, name, title, type: 'range', min: 0, max: 1, def, reshape: true });
 
 const PRESETS: Preset[] = [
-  { id: 'cumulus', name: 'Cumulus', set: { puffs: 11, size: 0.5, tower: 0.6, flat: 0.9, shade: 0.45, light: 0.35, chaos: 0.5 } },
-  { id: 'cartoon', name: 'Dessin animé', set: { puffs: 7, size: 0.75, tower: 0.2, flat: 0, shade: 0.3, light: 0.5, chaos: 0.15 } },
-  { id: 'sheep', name: 'Mouton', set: { puffs: 24, size: 0.18, tower: 0, flat: 0, shade: 0.25, light: 0.2, chaos: 0.6 } },
-  { id: 'storm', name: 'Orage', set: { puffs: 14, size: 0.6, tower: 1, flat: 1, shade: 0.9, light: 0.1, chaos: 0.7 } },
-  { id: 'stratus', name: 'Brume', set: { puffs: 18, size: 0.12, tower: 0.1, flat: 0.9, shade: 0.2, light: 0.15, chaos: 0.35 } },
-  { id: 'print', name: 'Estampe', set: { puffs: 9, size: 0.45, tower: 0.4, flat: 1, shade: 0, light: 0.6, chaos: 0 } },
+  { id: 'cumulus', name: 'Cumulus', set: { puffs: 11, size: 0.5, tower: 0.6, flat: 0.9, chaos: 0.5 } },
+  { id: 'cartoon', name: 'Dessin animé', set: { puffs: 7, size: 0.75, tower: 0.2, flat: 0, chaos: 0.15 } },
+  { id: 'sheep', name: 'Mouton', set: { puffs: 24, size: 0.18, tower: 0, flat: 0, chaos: 0.6 } },
+  { id: 'storm', name: 'Orage', set: { puffs: 14, size: 0.6, tower: 1, flat: 1, chaos: 0.7 } },
+  { id: 'stratus', name: 'Brume', set: { puffs: 18, size: 0.12, tower: 0.1, flat: 0.9, chaos: 0.35 } },
+  { id: 'print', name: 'Estampe', set: { puffs: 9, size: 0.45, tower: 0.4, flat: 1, chaos: 0 } },
 ];
 
 /**
@@ -332,33 +301,12 @@ export const cloud: Generator = {
     shape('size', 'Gonflement', 'Festons doux ou grosses bouffées qui débordent du contour', DEF.size),
     shape('tower', 'Tour', 'Bouffées égales, ou plus grosses vers le haut (cumulus, orage)', DEF.tower),
     shape('flat', 'Base plate', 'Dessous bouffant ou coupé à plat', DEF.flat),
-    { key: 'shade', name: 'Ombre', title: 'Épaisseur de l’ombre sous les bouffées (pièce « Ombre »)', type: 'range', min: 0, max: 1, def: DEF.shade },
-    { key: 'light', name: 'Reflet', title: 'Épaisseur du reflet sur le haut des bouffées (pièce « Reflet »)', type: 'range', min: 0, max: 1, def: DEF.light },
     shape('chaos', 'Aléatoire', 'Écarts de taille et de place d’une bouffée à l’autre', DEF.chaos),
     { key: 'seed', name: 'Graine', title: 'Autre tirage des bouffées', type: 'steps', min: 1, max: 30, def: DEF.seed, reshape: true },
-    {
-      key: 'lightFrom',
-      name: 'Lumière',
-      title: 'D’où vient la lumière : la lampe de la Scène (elle suit la lampe quand on la déplace), ou un côté fixe',
-      type: 'choice',
-      def: 'lamp',
-      // un ancien document « miroir » sans ce choix garde sa lumière à droite : le réglage l'affiche ainsi
-      read: (a) => (typeof a.lightFrom === 'string' ? a.lightFrom : numOf(a, 'mirror', 0) ? 'right' : 'lamp'),
-      options: [
-        { id: 'lamp', name: 'Lampe de la scène' },
-        { id: 'left', name: 'Gauche' },
-        { id: 'right', name: 'Droite' },
-      ],
-    },
   ],
   gestures: () => [
     { id: 'breathe', name: 'Respiration', note: 'les bouffées gonflent tour à tour', loop: true, cycle: 1, start: false },
     { id: 'form', name: 'Formation', note: 'les bouffées naissent en faisant le tour', len: 0.5, start: false },
-  ],
-  parts: [
-    { id: 'body', name: 'Nuage', tint: 0 },
-    { id: 'shade', name: 'Ombre', tint: 0, blend: 'multiply' },
-    { id: 'light', name: 'Reflet', tint: 0, blend: 'screen' },
   ],
   cut,
   ratio: (a) => {
@@ -367,8 +315,7 @@ export const cloud: Generator = {
   },
   // une surface fermée, bouffante de préférence ; le nuage épouse le contour tracé
   gesture: { input: 'closed', extent: 'inside', rules: ['puffy'] },
-  lit: true,
   fromGesture,
-  hint: 'style, nombre et taille des bouffées, base plate, ombre et reflet se règlent ensuite',
+  hint: 'style, nombre et taille des bouffées, base plate se règlent ensuite ; relief et bord dans les attributs',
   size: 0.6,
 };

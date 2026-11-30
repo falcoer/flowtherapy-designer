@@ -537,11 +537,11 @@ describe('dans le navigateur', () => {
   });
 
   describe('formes qui suivent la lampe', () => {
-    t('montagne et nuage : l’ombre change de côté avec la lampe de la scène, la forme reste', async () => {
+    t('montagne : l’ombre change de côté avec la lampe de la scène, la forme reste', async () => {
       const r = await run<Record<string, boolean[]>>(`
         const anim = await import('/src/anim.ts');
         const out = {};
-        for (const kind of ['mountain', 'cloud']) {
+        for (const kind of ['mountain']) {
           const g = anim.SHAPE_GENERATORS[kind];
           const base = { id: kind, name: kind, kind: 'shape', anchor: { frame: 'repartition', point: 'h1/2 v1/2' }, dx: 0, dy: 0, w: 0.8, h: 0.4, guide: 0, height: 0, visible: true, strokes: [] };
           const shade = { ...base, anim: { ...anim.newAnim(g), part: 'shade' } };
@@ -554,7 +554,6 @@ describe('dans le navigateur', () => {
         }
         return out;`);
       expect(r.mountain).toEqual([true, true, true]);
-      expect(r.cloud).toEqual([true, true, true]);
     });
   });
 });
