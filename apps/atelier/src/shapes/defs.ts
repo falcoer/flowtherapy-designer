@@ -5,45 +5,53 @@ import type { ShapeDef } from './tree';
  * Elles servent de maquette : une vague d'estampe et une plume, deux familles sans rapport, le même moteur.
  */
 
-/** Vague d'estampe : des lames qui s'enroulent, des langues sur leur dos, des doigts d'écume, des volutes, des gouttes. */
+/**
+ * Vague d'estampe, façon Kanagawa : une grande lame qui domine et s'enroule, des lobes sur son dos, des bandes claires
+ * qui suivent sa courbe, un ourlet d'écume le long de la lèvre d'où partent des griffes qui se ramifient (la règle
+ * « griffe sur griffe » se rappelle elle-même jusqu'à la taille minimale), et des gouttes au bout.
+ */
 export const vagueEstampe: ShapeDef = {
   name: "Vague d'estampe",
   params: [
     { key: 'vagues', name: 'Vagues', min: 1, max: 6, def: 2, step: 1 },
     { key: 'hauteur', name: 'Hauteur', min: 0.2, max: 1, def: 0.7 },
-    { key: 'enroulement', name: 'Enroulement', min: 0, max: 1, def: 0.6 },
+    { key: 'enroulement', name: 'Enroulement', min: 0, max: 1, def: 0.65 },
     { key: 'ecume', name: 'Écume', min: 0, max: 1, def: 0.6 },
-    { key: 'tours', name: 'Volutes', title: "Longueur d'une volute, en tours", min: 0.25, max: 1.5, def: 0.5, step: 0.25 },
+    { key: 'griffes', name: 'Griffes', title: 'Longueur des griffes d’écume', min: 0, max: 1, def: 0.5 },
   ],
   base: { length: 2.4 },
   ground: { depth: 0.22, piece: 'eau' },
-  outline: { width: 0.011, piece: 'encre', smooth: 0.03 },
+  outline: { width: 0.011, piece: 'encre', smooth: 0.018 },
   forms: {
-    vague: {
-      width: 0.62,
-      bend: '60 + 170*enroulement + 14*sin(2*pi*t)',
-      bendPow: 1.45,
-      taper: 0.85,
+    lame: {
+      width: 0.6,
+      bend: '80 + 170*enroulement + 12*sin(2*pi*t)',
+      bendPow: 1.5,
+      taper: 0.8,
       foot: 1.3,
       piece: 'eau',
-      ribs: 7,
-      ribWidth: 0.009,
+      ribs: 5,
+      ribWidth: 0.05,
+      ribPiece: 'bandes',
     },
-    langue: { width: 0.5, bend: '110 + 60*rnd', bendPow: 1.6, taper: 0.9, piece: 'eau', contour: 0.05, ribs: 3, ribWidth: 0.022 },
-    doigt: { width: 0.5, bend: '50 + 60*rnd2', bendPow: 1.4, taper: 0.6, piece: 'ecume' },
-    volute: { width: 0.55, bend: '360*tours', bendPow: 0.9, taper: 0.7, piece: 'ecume' },
+    langue: { width: 0.5, bend: '110 + 60*rnd', bendPow: 1.6, taper: 0.9, piece: 'eau', contour: 0.05, ribs: 2, ribWidth: 0.07, ribPiece: 'bandes' },
+    ourlet: { disc: true, width: 1, piece: 'ecume' },
+    griffe: { width: 0.36, bend: '60 + 80*rnd2', bendPow: 1.3, taper: 0.55, piece: 'ecume' },
     goutte: { disc: true, width: 1, piece: 'ecume' },
   },
   rules: [
-    { on: 'base', pose: 'vague', from: 0.14, to: 0.8, count: 'vagues', size: 'hauteur*(1.1 + 0.7*rnd)', angle: '93 + 10*rnd2', jitter: 0.5 },
-    { on: 'vague', pose: 'langue', level: 2, from: 0.3, to: 0.72, count: 3, size: 'L*(0.28 + 0.14*rnd)', angle: 50, side: 'out', lift: -0.4, jitter: 0.6 },
-    { on: 'vague', pose: 'doigt', level: 2, from: 0.5, to: 1, count: '5 + 9*ecume', size: 'L*(0.05 + 0.06*rnd)*(0.5 + ecume)', angle: '35 + 30*rnd', side: 'in', jitter: 0.4 },
-    { on: 'langue', pose: 'doigt', level: 3, from: 0.5, to: 1, count: '2 + 3*ecume', size: 'L*(0.16 + 0.1*rnd)', angle: 45, side: 'in' },
-    { on: 'doigt', pose: 'volute', level: 3, from: 1, to: 1, count: 1, size: 'L*0.6', angle: 0, side: 'axis' },
-    { on: 'doigt', pose: 'goutte', level: 4, from: 0.7, to: 1, count: 2, size: 'L*(0.1 + 0.12*rnd)', lift: '1 + 3*rnd2', side: 'in' },
-    { on: 'vague', pose: 'goutte', level: 4, from: 0.55, to: 0.95, count: '10*ecume', size: 'L*(0.012 + 0.02*rnd)', lift: '2 + 9*rnd2', side: 'out', jitter: 1 },
+    { on: 'base', pose: 'lame', from: 0.22, to: 0.8, count: 'vagues', size: 'hauteur*(0.9 + 0.5*rnd + 0.9*max(0, 1 - i))', angle: '93 + 10*rnd2', jitter: 0.4 },
+    { on: 'lame', pose: 'langue', level: 2, from: 0.3, to: 0.72, count: 3, size: 'L*(0.28 + 0.14*rnd)', angle: 50, side: 'out', lift: -0.4, jitter: 0.6 },
+    { on: 'lame', pose: 'ourlet', level: 2, from: 0.42, to: 1, count: 24, size: 'W*0.12 + L*0.035*(0.6 + 0.8*rnd)', side: 'in', lift: -0.5 },
+    { on: 'lame', pose: 'griffe', level: 2, from: 0.45, to: 1, count: '4 + 7*ecume', size: 'L*(0.07 + 0.12*griffes)*(0.6 + 0.8*rnd)', angle: '40 + 30*rnd', side: 'in', jitter: 0.4 },
+    { on: 'langue', pose: 'ourlet', level: 3, from: 0.5, to: 1, count: 8, size: 'W*0.25 + L*0.05', side: 'in', lift: -0.5 },
+    { on: 'langue', pose: 'griffe', level: 3, from: 0.55, to: 1, count: '2 + 3*ecume', size: 'L*(0.1 + 0.16*griffes)', angle: 45, side: 'in' },
+    { on: 'griffe', pose: 'griffe', level: 3, from: 0.35, to: 0.9, count: 2, size: 'L*0.5', angle: '50 + 30*rnd', side: 'both' },
+    { on: 'griffe', pose: 'goutte', level: 4, from: 1, to: 1, count: 1, size: 'L*0.2', lift: '0.4 + 1.2*rnd2', side: 'axis', angle: 0 },
+    { on: 'lame', pose: 'goutte', level: 4, from: 0.55, to: 0.95, count: '10*ecume', size: 'L*(0.012 + 0.02*rnd)', lift: '2 + 9*rnd2', side: 'out', jitter: 1 },
   ],
-  pieces: ['eau', 'ecume', 'stries', 'encre'],
+  minSize: 0.02,
+  pieces: ['eau', 'bandes', 'ecume', 'encre'],
 };
 
 /** Plume : une tige, des barbes des deux côtés, un duvet au pied, des barbules au détail le plus fin. */

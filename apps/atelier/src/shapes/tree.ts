@@ -490,3 +490,10 @@ function assembled(def: ShapeDef, g: Grown): Pieces {
   }
   return { rings: out, box: { x0, y0, x1, y1 } };
 }
+
+/** La silhouette entière (tous les aplats réunis, nappe comprise) : la forme vue comme une seule pièce. */
+export function silhouette(def: ShapeDef, g: Grown): Pt[][] {
+  const list = g.nodes.filter((n) => n.piece && n.ring.length > 2).map((n) => [poly(n.ring)] as MultiPolygon);
+  if (def.ground && g.depth > 0) list.push([poly([{ x: 0, y: 0 }, { x: g.width, y: 0 }, { x: g.width, y: g.depth }, { x: 0, y: g.depth }])]);
+  return unionAll(list).flatMap((pg) => pg.map((R) => open(R).map(([x, y]) => ({ x, y }))));
+}
