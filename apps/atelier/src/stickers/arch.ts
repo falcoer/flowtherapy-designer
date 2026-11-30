@@ -238,7 +238,7 @@ function build(m: Morph, mo: Motion): Built {
   // la clé
   const nEff = Math.max(m.stones, 7);
   const kw = m.key > 0.01 ? (0.5 / nEff) * (1 + 0.6 * m.key) : 0;
-  const key = kw && (solid || bt >= 0.999) ? ringPart(I, 0.5 - kw, 0.5 + kw, -0.08 * t * m.key, t * (1 + 0.45 * m.key)) : NONE;
+  let key = kw && (solid || bt >= 0.999) ? ringPart(I, 0.5 - kw, 0.5 + kw, -0.08 * t * m.key, t * (1 + 0.45 * m.key)) : NONE;
 
   // la pierre : anneau et piliers, ou mur percé ; pleine, l'ouverture est bouchée
   let body: MultiPolygon;
@@ -258,7 +258,11 @@ function build(m: Morph, mo: Motion): Built {
   if (plug.length) body = uni([body, plug]);
   body = uni([body, key]);
   // un mur ou une stèle montent du sol pendant la construction
-  if (solid && bt < 0.999) body = inter(body, rect(-10, (top - t) * bt, 10, 0.01));
+  if (solid && bt < 0.999) {
+    const rising = rect(-10, (top - t) * bt, 10, 0.01);
+    body = inter(body, rising);
+    key = inter(key, rising);
+  }
 
   // les claveaux : la voûte découpée en pierres égales (bougées par l'usure), séparées par des joints
   let stones = NONE;

@@ -37,6 +37,9 @@ describe('arche', () => {
     expect(cutOf({}, 'stone', on('build'), 0.6)).not.toBe(rest);
     expect(cutOf({}, 'stone', on('build'), 1)).toBe(rest);
     expect(cutOf({}, 'key', on('build'), 0.6)).toBe('');
+    // un mur monte du sol : sa clé n'apparaît qu'une fois le mur arrivé là-haut
+    expect(cutOf({ wall: 1 }, 'key', on('build'), 0.3)).toBe('');
+    expect(cutOf({ wall: 1 }, 'key', on('build'), 1)).not.toBe('');
     expect(cutOf({}, 'stone', on('open'), 0.3)).not.toBe(rest);
     expect(cutOf({}, 'stone', on('open'), 1)).toBe(rest);
   });
