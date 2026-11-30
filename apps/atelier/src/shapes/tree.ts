@@ -41,6 +41,8 @@ export interface FormDef {
   ribs?: Expr;
   ribWidth?: Expr;
   ribPiece?: string;
+  /** Longueur des traits intérieurs : part du membre que chacun couvre au moins (0,6 par défaut ; près de 1 = d'un bout à l'autre, racine comprise). */
+  ribSpan?: Expr;
 }
 
 /** Une règle de pose : sur chaque forme `on` (« base » = le chemin de départ), poser des `pose`. */
@@ -99,6 +101,12 @@ export interface ShapeDef {
    * Absent : chaque forme garde son aplat et ses traits, superposés.
    */
   outline?: { width: Expr; piece: string; /** Rayon de lissage du chemin après la réunion (les jonctions s'arrondissent). */ smooth?: Expr };
+  /**
+   * Plans : la description est déployée plusieurs fois, du premier plan (0) vers le fond. Chaque plan est uni (ses formes et
+   * sa nappe) et cerné de son contour ; un plan masque ceux qui sont derrière lui. D'un plan au suivant, le chemin de départ
+   * monte de `rise` et les formes posées sur lui rapetissent de `scale`. Les expressions lisent `plan` (0 = premier plan).
+   */
+  plans?: { count: Expr; rise: Expr; scale: Expr };
   /** Garde-fous : taille minimale d'une sous-forme et nombre maximal de formes. */
   minSize?: number;
   maxForms?: number;
@@ -117,6 +125,8 @@ export interface Node {
   form: string;
   /** Rang de l'ensemble (la forme posée sur la base dont celle-ci descend). */
   root: number;
+  /** Plan (0 = premier plan). */
+  plan?: number;
   depth: number;
   size: number;
   piece?: string;
@@ -213,14 +223,17 @@ function build(name: string, f: FormDef, at: Frame, size: number, angle: number,
     strokes.push({ piece, ring: strand([...inner].reverse(), (u) => cw * 0.6 * (0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, u * 1.15)))) });
   }
   const ribs = Math.round(val('ribs', 0));
+  const span = Math.max(0, Math.min(1, evalExpr(f.ribSpan, env, 0.6)));
   if (ribs > 0) {
     const rw = evalExpr(f.ribWidth, env, 0.012) * size;
     for (let j = 0; j < ribs; j++) {
       // chaque strie court à une part fixe de l'épaisseur, sur une portion du membre tirée au hasard
       const off = ((j + 1) / (ribs + 1)) * 2 - 1;
       const [r1, r2] = [hash(env.seed ?? 1, depth, j, env.i ?? 0, 11), hash(env.seed ?? 1, depth, j, env.i ?? 0, 23)];
-      const [k0, k1] = [Math.round(N * 0.05 * (1 + 3 * r1)), Math.round(N * (0.6 + 0.35 * r2))];
-      const pts = spine.slice(k0, k1 + 1).map((s, k) => ({ x: s.p.x + s.n.x * half[k0 + k]! * off * 0.92, y: s.p.y + s.n.y * half[k0 + k]! * off * 0.92 }));
+      const [k0, k1] = [Math.round(N * 0.125 * (1 - span) * (1 + 3 * r1)), Math.round(N * (span + (1 - span) * 0.875 * r2))];
+      const run = spine.slice(k0, k1 + 1).map((s, k) => ({ x: s.p.x + s.n.x * half[k0 + k]! * off * 0.92, y: s.p.y + s.n.y * half[k0 + k]! * off * 0.92 }));
+      // un trait long part de la racine : il se prolonge sous le pied avec le membre
+      const pts = tail > 0 && k0 === 0 && run.length ? [back(run[0]!), ...run] : run;
       const ringR = strand(pts, (u) => rw * Math.sin(Math.PI * u));
       if (ringR.length) strokes.push({ piece: f.ribPiece ?? 'stries', ring: ringR });
     }
@@ -254,8 +267,9 @@ export interface Start {
 
 export interface Grown {
   nodes: Node[];
-  /** Le chemin de départ, de gauche à droite. */
+  /** Le chemin de départ, de gauche à droite, et celui de chaque plan (le premier plan d'abord). */
   base: Pt[];
+  bases: Pt[][];
   width: number;
   depth: number;
   /** Vrai si le plafond de formes a coupé le déploiement. */
@@ -268,7 +282,7 @@ export interface Grown {
  * `t` est le temps (0..1, une boucle) ; `seed` la graine.
  */
 export function grow(def: ShapeDef, values: Record<string, number> = {}, t = 0, start: Start = {}): Grown {
-  const P: Env = { t, seed: 1, detail: 3 };
+  const P: Env = { t, seed: 1, detail: 3, plan: 0 };
   for (const p of def.params) P[p.key] = values[p.key] ?? p.def;
   if (values.seed !== undefined) P.seed = values.seed;
   if (values.detail !== undefined) P.detail = values.detail;
@@ -280,12 +294,14 @@ export function grow(def: ShapeDef, values: Record<string, number> = {}, t = 0, 
   // le chemin de départ : celui du geste, ou une ligne horizontale ; son côté extérieur est le dessus
   const flat = Math.max(0.1, evalExpr(def.base.length, P, 1));
   const line: Pt[] = start.base && start.base.length > 1 ? start.base : Array.from({ length: 33 }, (_, k) => ({ x: (flat * k) / 32, y: 0 }));
-  const base: Frame[] = line.map((p, k) => {
-    const [a, b] = [line[Math.max(0, k - 1)]!, line[Math.min(line.length - 1, k + 1)]!];
-    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    const d = { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
-    return { p, d, n: { x: d.y, y: -d.x } };
-  });
+  const framesOf = (pts: Pt[]): Frame[] =>
+    pts.map((p, k) => {
+      const [a, b] = [pts[Math.max(0, k - 1)]!, pts[Math.min(pts.length - 1, k + 1)]!];
+      const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const d = { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+      return { p, d, n: { x: d.y, y: -d.x } };
+    });
+  const base = framesOf(line);
   const W = line.reduce((sum, p, k) => (k ? sum + Math.hypot(p.x - line[k - 1]!.x, p.y - line[k - 1]!.y) : 0), 0);
   P.L = W;
   if (def.base.stroke) {
@@ -293,6 +309,8 @@ export function grow(def: ShapeDef, values: Record<string, number> = {}, t = 0, 
     nodes.push({ form: 'base', root: 0, depth: 0, size: W, piece: def.base.stroke.piece, ring: strand(line, (u) => w * Math.pow(1 - u, 0.9)), spine: base, half: base.map(() => 0), strokes: [] });
   }
   let roots = 0;
+  let plan = 0;
+  let shrink = 1;
   const visit = (on: string, spine: Frame[], half: number[], L: number, d: number, path: number, root = -1) => {
     def.rules.forEach((r, ri) => {
       if (r.on !== on || (r.level ?? 1) > P.detail! || d > 8) return;
@@ -312,25 +330,37 @@ export function grow(def: ShapeDef, values: Record<string, number> = {}, t = 0, 
         const rnd = hash(P.seed!, d, ri, i, path, 1);
         const env: Env = { ...env0, i, n, u, rnd, rnd2: hash(P.seed!, d, ri, i, path, 2), rnd3: hash(P.seed!, d, ri, i, path, 3) };
         const jit = evalExpr(r.jitter, env, 0) * (n > 1 ? (s1 - s0) / (n - 1) : 0) * (env.rnd3! - 0.5);
-        const s = anchors ? anchors[i]!.s : Math.max(0, Math.min(1, s0 + (s1 - s0) * (n > 1 ? u : 1) + jit));
+        // les ancres du geste sont celles du premier plan ; derrière, les formes se décalent
+        const s = anchors ? (plan ? 0.04 + 0.92 * ((anchors[i]!.s + 0.37 * plan) % 1) : anchors[i]!.s) : Math.max(0, Math.min(1, s0 + (s1 - s0) * (n > 1 ? u : 1) + jit));
         if (anchors) env.a = anchors[i]!.size;
         env.s = s;
         const side: 1 | -1 | 0 = r.side === 'axis' ? 0 : r.side === 'in' ? -1 : r.side === 'both' ? (i % 2 ? -1 : 1) : 1;
         const at = frameAt(spine, half, s, side);
         env.W = at.w;
-        const size = evalExpr(anchors ? (r.anchorSize ?? r.size) : r.size, env, 0.1);
+        const size = evalExpr(anchors ? (r.anchorSize ?? r.size) : r.size, env, 0.1) * (d === 1 ? shrink : 1);
         if (size < minSize) continue;
         const lift = evalExpr(r.lift, env, 0) * size;
         const fr: Frame = lift ? { ...at.f, p: { x: at.f.p.x + at.f.n.x * lift, y: at.f.p.y + at.f.n.y * lift } } : at.f;
         const g = root < 0 ? roots++ : root;
         const node = build(r.pose, f, fr, size, evalExpr(r.angle, env, 90), d, env, r.set, g);
+        node.plan = plan;
         nodes.push(node);
         visit(r.pose, node.spine, node.half, size, d + 1, id, g);
       }
     });
   };
-  visit('base', base, base.map(() => 0), W, 1, 0);
-  return { nodes, base: line, width: W, depth, capped };
+  const count = def.plans ? Math.max(1, Math.min(6, Math.round(evalExpr(def.plans.count, P, 1)))) : 1;
+  const rise = def.plans ? evalExpr(def.plans.rise, P, 0) : 0;
+  const scale = def.plans ? evalExpr(def.plans.scale, P, 1) : 1;
+  const bases: Pt[][] = [];
+  for (plan = 0; plan < count; plan++) {
+    const pts = plan ? line.map((q) => ({ x: q.x, y: q.y - rise * plan })) : line;
+    bases.push(pts);
+    P.plan = plan;
+    shrink = Math.pow(scale, plan);
+    visit('base', plan ? framesOf(pts) : base, pts.map(() => 0), W, 1, plan * 977);
+  }
+  return { nodes, base: line, bases, width: W, depth, capped };
 }
 
 // --- rendu en pièces (aplats réunis + traits), pour l'atelier ---
@@ -380,16 +410,17 @@ function unionAll(list: MultiPolygon[]): MultiPolygon {
 const open = (R: [number, number][]) => (R.length > 1 && R[0]![0] === R[R.length - 1]![0] && R[0]![1] === R[R.length - 1]![1] ? R.slice(0, -1) : R);
 
 /** La nappe sous le chemin de départ : du chemin jusqu'à `depth` sous son point le plus bas. */
-function groundOf(def: ShapeDef, g: Grown): MultiPolygon {
-  if (!def.ground || !(g.depth > 0)) return [];
-  const [a, b] = [g.base[0]!, g.base[g.base.length - 1]!];
+function groundOf(def: ShapeDef, g: Grown, plan = 0): MultiPolygon {
+  const base = g.bases[plan];
+  if (!def.ground || !(g.depth > 0) || !base) return [];
+  const [a, b] = [base[0]!, base[base.length - 1]!];
   const bottom = Math.max(...g.base.map((p) => p.y)) + g.depth;
-  return [poly([...g.base, { x: b.x, y: bottom }, { x: a.x, y: bottom }])];
+  return [poly([...base, { x: b.x, y: bottom }, { x: a.x, y: bottom }])];
 }
 function boxOf(g: Grown): [number, number, number, number] {
-  const xs = g.base.map((p) => p.x);
-  const ys = g.base.map((p) => p.y);
-  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys) + g.depth];
+  const xs = g.bases.flatMap((b) => b.map((p) => p.x));
+  const ys = g.bases.flatMap((b) => b.map((p) => p.y));
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...g.base.map((p) => p.y)) + g.depth];
 }
 
 /** Un trait laissé à l'écran : sa pièce, son épaisseur, ses points, fermé ou non. */
@@ -528,64 +559,72 @@ function soften(mp: MultiPolygon, r: number, pin?: (x: number, y: number) => boo
 function assembled(def: ShapeDef, g: Grown): Pieces {
   const order = def.pieces;
   const ink = def.outline!;
-  const groups: Node[][] = [];
-  for (const n of g.nodes) (groups[n.root] ??= []).push(n);
-  const ground = groundOf(def, g);
   const frame = boxOf(g);
+  const bounded = !!def.ground && g.depth > 0;
   const w = Math.max(0, evalExpr(ink.width, { L: g.width }, 0.01));
   const r = Math.max(0, evalExpr(ink.smooth, { L: g.width }, 0));
   const zones: Record<string, MultiPolygon[]> = {};
   const inks: MultiPolygon[] = [];
   const lines: Line[] = [];
-  const off = (x: number, y: number) => ground.length > 0 && (x < frame[0] - 1e-6 || x > frame[2] + 1e-6 || y > frame[3] - 1e-6);
-  let cover = ground;
-  for (let gi = groups.length - 1; gi >= 0; gi--) {
-    const nodes = groups[gi] ?? [];
-    const fill: Record<string, MultiPolygon> = {};
-    const marks: Record<string, MultiPolygon[]> = {};
-    for (const k of order) {
-      const list = nodes.filter((n) => n.piece === k && n.ring.length > 2).map((n) => [poly(n.ring)] as MultiPolygon);
-      if (list.length) fill[k] = unionAll(list);
-    }
-    for (const n of nodes) for (const st of n.strokes) if (st.ring.length > 2) (marks[st.piece] ??= []).push([poly(st.ring)]);
-    const whole = soften(unionAll(Object.values(fill)), r);
-    // les zones : la première pièce est le corps du chemin ; les suivantes s'y incluent, la dernière l'emporte
-    const first = order.find((k) => fill[k]);
-    const kept: Record<string, MultiPolygon> = {};
-    order.forEach((k, i) => {
-      if (!fill[k] || k === first) return;
-      const above = unionAll(order.slice(i + 1).flatMap((q) => (fill[q] ? [fill[q]!] : [])));
-      kept[k] = bool('intersection', minus(fill[k]!, above), whole, []);
-    });
-    const body = minus(whole, unionAll(Object.values(kept)));
-    if (first) (zones[first] ??= []).push(minus(body, cover));
-    for (const [k, z] of Object.entries(kept)) (zones[k] ??= []).push(minus(z, cover));
-    for (const [k, list] of Object.entries(marks)) {
-      // les stries restent dans le corps, sous l'écume ; les coutures (traits à l'encre) dans tout le chemin
-      const inside = bool('intersection', unionAll(list), k === ink.piece ? whole : body, []);
-      if (k === ink.piece) inks.push(minus(inside, cover));
-      else (zones[k] ??= []).push(minus(inside, cover));
-    }
-    if (w > 0) {
-      const front = cover;
-      const hidden = (x: number, y: number) => off(x, y) || inside(front, x, y);
-      lines.push(...edgesOf(whole, ink.piece, w, hidden), ...Object.values(kept).flatMap((z) => edgesOf(z, ink.piece, w * 0.7, hidden)));
-    }
-    cover = unionAll([cover, whole]);
-  }
-  // le chemin résultant : tout réuni (et lissé si la description le demande : la nappe garde ses côtés et son fond droits)
-  const result = r > 0 ? soften(cover, r, (x, y) => x < frame[0] + 1e-4 || x > frame[2] - 1e-4 || y > frame[3] - 1e-4) : cover;
-  const fillet = r > 0 ? minus(result, cover) : [];
-  if (def.ground && (ground.length || fillet.length)) (zones[def.ground.piece] ??= []).push(ground, fillet);
-  if (inks.length) zones[ink.piece] = inks;
+  const off = (x: number, y: number) => bounded && (x < frame[0] - 1e-6 || x > frame[2] + 1e-6 || y > frame[3] - 1e-6);
   // une nappe de base borne la forme : rien ne dépasse de ses côtés (un pied de vague au bord du dessin)
   const side: MultiPolygon = [poly([{ x: frame[0], y: frame[1] - 1e3 }, { x: frame[2], y: frame[1] - 1e3 }, { x: frame[2], y: frame[3] }, { x: frame[0], y: frame[3] }])];
-  if (w > 0) lines.push(...edgesOf(ground.length ? bool('intersection', result, side, result) : result, ink.piece, w, () => false));
+  // du premier plan vers le fond : `front` est tout ce qui passe devant le plan en cours
+  let front: MultiPolygon = [];
+  for (let plan = 0; plan < g.bases.length; plan++) {
+    const groups: Node[][] = [];
+    for (const n of g.nodes) if ((n.plan ?? 0) === plan) (groups[n.root] ??= []).push(n);
+    const ground = groundOf(def, g, plan);
+    // dans un plan, la nappe passe devant ses formes, et chaque ensemble devant ceux posés avant lui
+    let cover = unionAll([front, ground]);
+    for (let gi = groups.length - 1; gi >= 0; gi--) {
+      const nodes = groups[gi];
+      if (!nodes) continue;
+      const fill: Record<string, MultiPolygon> = {};
+      const marks: Record<string, MultiPolygon[]> = {};
+      for (const k of order) {
+        const list = nodes.filter((n) => n.piece === k && n.ring.length > 2).map((n) => [poly(n.ring)] as MultiPolygon);
+        if (list.length) fill[k] = unionAll(list);
+      }
+      for (const n of nodes) for (const st of n.strokes) if (st.ring.length > 2) (marks[st.piece] ??= []).push([poly(st.ring)]);
+      const whole = soften(unionAll(Object.values(fill)), r);
+      // les zones : la première pièce est le corps du chemin ; les suivantes s'y incluent, la dernière l'emporte
+      const first = order.find((k) => fill[k]);
+      const kept: Record<string, MultiPolygon> = {};
+      order.forEach((k, i) => {
+        if (!fill[k] || k === first) return;
+        const above = unionAll(order.slice(i + 1).flatMap((q) => (fill[q] ? [fill[q]!] : [])));
+        kept[k] = bool('intersection', minus(fill[k]!, above), whole, []);
+      });
+      const body = minus(whole, unionAll(Object.values(kept)));
+      if (first) (zones[first] ??= []).push(minus(body, cover));
+      for (const [k, z] of Object.entries(kept)) (zones[k] ??= []).push(minus(z, cover));
+      for (const [k, list] of Object.entries(marks)) {
+        // les stries restent dans le corps, sous l'écume ; les coutures (traits à l'encre) dans tout le chemin
+        const within = bool('intersection', unionAll(list), k === ink.piece ? whole : body, []);
+        if (k === ink.piece) inks.push(minus(within, cover));
+        else (zones[k] ??= []).push(minus(within, cover));
+      }
+      if (w > 0) {
+        const before = cover;
+        const hidden = (x: number, y: number) => off(x, y) || inside(before, x, y);
+        lines.push(...edgesOf(whole, ink.piece, w, hidden), ...Object.values(kept).flatMap((z) => edgesOf(z, ink.piece, w * 0.7, hidden)));
+      }
+      cover = unionAll([cover, whole]);
+    }
+    // le chemin résultant du plan : tout réuni (et lissé si la description le demande : la nappe garde ses côtés et son fond droits)
+    const result = r > 0 ? soften(cover, r, (x, y) => x < frame[0] + 1e-4 || x > frame[2] - 1e-4 || y > frame[3] - 1e-4) : cover;
+    if (def.ground) (zones[def.ground.piece] ??= []).push(minus(ground, front), r > 0 ? minus(result, cover) : []);
+    // le contour du plan : là où il n'est pas derrière un plan plus proche, il cerne tout ce qui est uni jusqu'ici
+    if (w > 0) lines.push(...edgesOf(bounded ? bool('intersection', result, side, result) : result, ink.piece, w, () => false));
+    front = result;
+  }
+  if (inks.length) zones[ink.piece] = inks;
   const out: Pieces['rings'] = {};
   let [x0, y0, x1, y1] = boxOf(g);
   for (const [k, list] of Object.entries(zones)) {
     const whole = unionAll(list);
-    const rs = (ground.length ? bool('intersection', whole, side, whole) : whole).flatMap((pg) => pg.map((R) => open(R).map(([x, y]) => ({ x, y }))));
+    const rs = (bounded ? bool('intersection', whole, side, whole) : whole).flatMap((pg) => pg.map((R) => open(R).map(([x, y]) => ({ x, y }))));
     if (!rs.length) continue;
     out[k] = rs;
     for (const R of rs)
@@ -602,7 +641,9 @@ function assembled(def: ShapeDef, g: Grown): Pieces {
 /** La silhouette entière (tous les aplats réunis, nappe comprise) : la forme vue comme une seule pièce. */
 export function silhouette(def: ShapeDef, g: Grown): Pt[][] {
   const list = g.nodes.filter((n) => n.piece && n.ring.length > 2).map((n) => [poly(n.ring)] as MultiPolygon);
-  const ground = groundOf(def, g);
-  if (ground.length) list.push(ground);
+  for (let p = 0; p < g.bases.length; p++) {
+    const ground = groundOf(def, g, p);
+    if (ground.length) list.push(ground);
+  }
   return unionAll(list).flatMap((pg) => pg.map((R) => open(R).map(([x, y]) => ({ x, y }))));
 }

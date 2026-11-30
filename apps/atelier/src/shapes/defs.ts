@@ -15,6 +15,7 @@ export const vagueEstampe: ShapeDef = {
   name: "Vague d'estampe",
   params: [
     { key: 'vagues', name: 'Vagues', min: 1, max: 6, def: 2, step: 1 },
+    { key: 'plans', name: 'Plans', title: 'Nombre de plans empilés : le premier masque les suivants', min: 1, max: 4, def: 3, step: 1 },
     { key: 'hauteur', name: 'Hauteur', min: 0.2, max: 1, def: 0.7 },
     { key: 'enroulement', name: 'Enroulement', min: 0, max: 1, def: 0.65 },
     { key: 'ecume', name: 'Écume', min: 0, max: 1, def: 0.6 },
@@ -23,6 +24,7 @@ export const vagueEstampe: ShapeDef = {
   base: { length: 2.4 },
   ground: { depth: 0.22, piece: 'eau' },
   outline: { width: 0.011, piece: 'encre' },
+  plans: { count: 'plans', rise: 0.2, scale: 0.78 },
   forms: {
     lame: {
       width: 0.6,
@@ -36,10 +38,11 @@ export const vagueEstampe: ShapeDef = {
       ribs: 5,
       ribWidth: 0.05,
       ribPiece: 'bandes',
+      ribSpan: 0.92,
     },
-    langue: { width: 0.5, bend: '110 + 60*rnd', bendPow: 1.6, taper: 0.9, fillet: 0.6, piece: 'eau', contour: 0.05, ribs: 2, ribWidth: 0.07, ribPiece: 'bandes' },
+    langue: { width: 0.5, bend: '110 + 60*rnd', bendPow: 1.6, taper: 0.9, fillet: 0.6, piece: 'eau', root: 0.35, contour: 0.05, ribs: 2, ribWidth: 0.07, ribPiece: 'bandes', ribSpan: 0.9 },
     ourlet: { disc: true, width: 1, piece: 'ecume' },
-    griffe: { width: 0.36, bend: '60 + 80*rnd2', bendPow: 1.3, taper: 0.55, fillet: 0.5, piece: 'ecume' },
+    griffe: { width: 0.36, bend: '60 + 80*rnd2', bendPow: 1.3, taper: 0.55, fillet: 0.5, root: 0.3, piece: 'ecume' },
     goutte: { disc: true, width: 1, piece: 'ecume' },
   },
   rules: [

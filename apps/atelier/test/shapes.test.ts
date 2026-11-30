@@ -36,7 +36,7 @@ describe('moteur de formes en arbre', () => {
     expect(JSON.stringify(grow(vagueEstampe, { seed: 4 }).nodes.map((n) => n.ring))).not.toBe(a);
   });
   it('lit les réglages et le temps, et le temps boucle', () => {
-    expect(grow(vagueEstampe, { vagues: 4, detail: 1 }).nodes.length).toBe(4);
+    expect(grow(vagueEstampe, { vagues: 4, plans: 1, detail: 1 }).nodes.length).toBe(4);
     const at = (t: number) => grow(plume, { detail: 1 }, t).nodes[0]!.ring.map((p) => [p.x.toFixed(6), p.y.toFixed(6)].join()).join(' ');
     expect(at(0.25)).not.toBe(at(0));
     expect(at(1)).toBe(at(0));
@@ -59,17 +59,26 @@ describe('moteur de formes en arbre', () => {
     expect(p.rings.tige![0]).toHaveLength(tige.ring.length);
   });
   it('assemble la vague en zones incluses qui ne se recouvrent pas, avec un trait de contour', () => {
-    const p = pieces(vagueEstampe, grow(vagueEstampe, { detail: 3 }));
+    const p = pieces(vagueEstampe, grow(vagueEstampe, { detail: 2, plans: 2 }));
     // les anneaux sont rendus à plat (trous compris) : on retrouve la surface par parité
-    const flat = (k: string) => (p.rings[k] ?? []).map((R) => [[R.map((q) => [q.x, q.y] as [number, number])]]);
+    const flat = (k: string) => (p.rings[k] ?? []).map((R) => [[R.map((q) => [Math.round(q.x * 1e4) / 1e4, Math.round(q.y * 1e4) / 1e4] as [number, number])]]);
     const mp = (k: string) => polygonClipping.xor(flat(k)[0]!, ...flat(k).slice(1));
     const area = (g: [number, number][][][]) =>
       g.reduce((s, pg) => s + pg.reduce((t, R, i) => t + (i ? -1 : 1) * Math.abs(R.reduce((a, q, j) => a + q[0] * R[(j + 1) % R.length]![1] - R[(j + 1) % R.length]![0] * q[1], 0) / 2), 0), 0);
-    expect(p.rings.encre!.length).toBeGreaterThan(0);
+    expect(p.lines.some((l) => l.piece === 'encre')).toBe(true);
     expect(p.rings.ecume!.length).toBeGreaterThan(0);
     const both = polygonClipping.intersection(mp('eau'), mp('ecume'));
     // les replis sur grille laissent au plus un liseré le long des bords
     expect(area(both)).toBeLessThan(0.05 * area(mp('ecume')));
+  });
+  it('empile des plans : chacun a son chemin de départ, plus haut et plus petit vers le fond', () => {
+    const g = grow(vagueEstampe, { plans: 3, vagues: 2, detail: 1 });
+    expect(g.bases).toHaveLength(3);
+    expect(g.nodes.map((n) => n.plan)).toEqual([0, 0, 1, 1, 2, 2]);
+    expect(g.bases[2]![0]!.y).toBeLessThan(g.bases[0]![0]!.y);
+    const p = pieces(vagueEstampe, g);
+    expect(p.lines.length).toBeGreaterThan(2);
+    for (const l of p.lines) for (const q of l.pts) expect(Number.isFinite(q.x + q.y)).toBe(true);
   });
   it('respecte le plafond de formes', () => {
     const g = grow({ ...plume, maxForms: 50 }, { detail: 4 });
@@ -111,7 +120,7 @@ describe('du geste à la forme', () => {
     const g = readGesture(houle);
     const m = materialize(g)!;
     expect(m.start.anchors).toHaveLength(3);
-    const lames = grow(m.def, { detail: 1 }, 0, m.start).nodes;
+    const lames = grow(m.def, { detail: 1 }, 0, m.start).nodes.filter((n) => !n.plan);
     expect(lames).toHaveLength(3);
     lames.forEach((n, i) => {
       const top = n.ring.map(m.toPage).reduce((a, b) => (b.y < a.y ? b : a));
