@@ -7322,7 +7322,7 @@ export function App() {
                               sh === 'polystar'
                                 ? 'Polygone ou étoile : côtés et creux se règlent ensuite'
                                 : SHAPE_GENERATORS[sh]
-                                  ? `${name} : style, nombre de vagues, hauteur, enroulement, écume se règlent ensuite ; un plan par forme, superposez-en pour la perspective`
+                                  ? `${name} : ${SHAPE_GENERATORS[sh].hint ?? 'se règle ensuite'}`
                                   : KITS[sh]
                                     ? `${name} : en pièces à colorer séparément`
                                     : name

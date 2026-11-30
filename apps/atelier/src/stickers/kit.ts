@@ -236,6 +236,8 @@ export interface Generator {
   migrate?: (a: Anim) => Partial<Anim>;
   /** Ligne d'information sous les réglages (durée d'un cycle en secondes). */
   note?: (a: Anim, cycleSeconds: number) => string;
+  /** Bulle d'aide du bouton du rayon Formes : ce qui se règle ensuite. */
+  hint?: string;
   /** Taille de la boîte à la pose, en fraction du petit côté (0,55 par défaut). */
   size?: number;
   /** Vignette : un texte, ou la découpe à cette avancée du cycle. */

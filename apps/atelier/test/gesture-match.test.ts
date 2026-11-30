@@ -4,6 +4,7 @@ import { extentOf, rankGenerators, readGesture, type EdgeSet } from '../src/gest
 import { GENERATORS } from '../src/stickers';
 
 const wave = SHAPE_GENERATORS.wave!;
+const mountain = SHAPE_GENERATORS.mountain!;
 const ALL = [...GENERATORS, ...Object.values(SHAPE_GENERATORS)];
 /** Trait ondulé : n bosses entre x0 et x1, autour de y, amplitude amp (y vers le bas). */
 const wavy = (n: number, x0 = 100, x1 = 900, y = 500, amp = 80) =>
@@ -11,6 +12,22 @@ const wavy = (n: number, x0 = 100, x1 = 900, y = 500, amp = 80) =>
     const t = i / 199;
     return { x: x0 + (x1 - x0) * t, y: y - amp * Math.abs(Math.sin(Math.PI * n * t)) + (i % 3) * 0.7 };
   });
+/** Trait en dents de scie : des pointes vives aux points donnés, reliées en ligne droite. */
+const zigzag = (pts: Array<[number, number]>) =>
+  pts.flatMap(([x, y], i) => {
+    if (!i) return [{ x, y }];
+    const [x0, y0] = pts[i - 1]!;
+    return Array.from({ length: 24 }, (_, k) => ({ x: x0 + ((x - x0) * (k + 1)) / 24, y: y0 + ((y - y0) * (k + 1)) / 24 }));
+  });
+const SAW: Array<[number, number]> = [
+  [60, 520],
+  [200, 380],
+  [300, 470],
+  [450, 250],
+  [560, 440],
+  [700, 330],
+  [940, 520],
+];
 const circle = Array.from({ length: 80 }, (_, i) => ({ x: 500 + 200 * Math.cos((i / 80) * 2 * Math.PI), y: 500 + 200 * Math.sin((i / 80) * 2 * Math.PI) }));
 const edges: EdgeSet = { page: { left: 0, right: 1000, top: 0, bottom: 800 }, margin: { left: 60, right: 940, top: 60, bottom: 740 }, zone: null };
 
@@ -74,5 +91,35 @@ describe('reconnaissance du tracé', () => {
     const m = wave.fromGesture!(newAnim(wave), back, extentOf(wave.gesture!, back, edges, 30));
     expect(m.set.mirror).toBe(1);
     expect(m.box.x + m.box.w).toBeCloseTo(940, 3);
+  });
+
+  it('des pointes vives : la montagne en tête, la vague ensuite ; des bosses rondes : l’inverse', () => {
+    const z = readGesture(zigzag(SAW));
+    expect(z.bumps.length).toBe(3);
+    expect(z.peaky).toBeGreaterThan(0.8);
+    const rz = rankGenerators(ALL, z).map((c) => c.gen);
+    expect(rz.slice(0, 2)).toEqual([mountain, wave]);
+    const w = readGesture(wavy(3));
+    expect(w.peaky).toBeLessThan(0.45);
+    const rw = rankGenerators(ALL, w).map((c) => c.gen);
+    expect(rw.slice(0, 2)).toEqual([wave, mountain]);
+  });
+
+  it('la montagne tirée du trait : un sommet par pointe, à sa place, sol jusqu’à la marge, pointe lue', () => {
+    const g = readGesture(zigzag(SAW));
+    const ext = extentOf(mountain.gesture!, g, edges, 30);
+    const { set, box } = mountain.fromGesture!(newAnim(mountain), g, ext);
+    expect(set.count).toBe(3);
+    expect(Number(set.sharp)).toBeGreaterThan(0.8);
+    expect(box.x).toBeCloseTo(60, 6);
+    expect(box.w).toBeCloseTo(880, 3);
+    expect(box.y + box.h).toBeCloseTo(740, 3);
+    expect(box.w / box.h).toBeCloseTo(mountain.ratio(newAnim(mountain, set)), 6);
+    // le plus haut sommet (450, 250) est au haut de la boîte, à sa place en x
+    expect(box.y).toBeGreaterThan(250 - 40);
+    expect(box.y).toBeLessThan(250 + 5);
+    const crest = String(set.crest).split(';').map((c) => c.split(',').map(Number));
+    const unit = box.w / Number(set.span);
+    expect(60 + crest[1]![2]! * unit).toBeCloseTo(450, 0);
   });
 });

@@ -19,7 +19,7 @@ export interface GestureSig {
   /** Règle d'étendue : `down` = du trait jusqu'à la marge basse (ou au bord de la page) ; `inside` = la surface fermée. */
   extent: 'down' | 'inside';
   /** Règles de pertinence (chacune note le tracé de 0 à 1 ; la note finale est leur produit). */
-  rules: ReadonlyArray<'horizontal' | 'wavy' | 'round' | 'puffy'>;
+  rules: ReadonlyArray<'horizontal' | 'wavy' | 'peaky' | 'round' | 'puffy'>;
 }
 
 /** Une bosse d'un trait ouvert : du creux de gauche (x0) au creux de droite (x1), crête en (xc, yc). */
@@ -28,6 +28,8 @@ export interface Bump {
   x1: number;
   xc: number;
   yc: number;
+  /** Vivacité de la pointe : 1 = pointe en V (flancs droits jusqu'au sommet), vers 0 = sommet arrondi. */
+  sharp: number;
 }
 
 export interface GestureRead {
@@ -46,6 +48,8 @@ export interface GestureRead {
   /** Bosses (trait ouvert), et niveau moyen des creux. */
   bumps: Bump[];
   base: number;
+  /** Vivacité moyenne des pointes (0..1) : des bosses arrondies (vagues, collines) aux pointes vives (montagnes). */
+  peaky: number;
   /** Bosses d'un contour fermé : nombre de renflements (nuage). */
   lobes: number;
   /** Rondeur d'un contour fermé : 4π·aire / périmètre² (1 = cercle). */
@@ -111,6 +115,36 @@ function turns(ys: number[], th: number): Array<{ i: number; up: boolean }> {
   return out;
 }
 
+/**
+ * Vivacité d'une pointe : on descend d'un quart de la demi-largeur de part et d'autre du sommet et on compare la chute
+ * à celle d'un V (flancs droits). Un V donne 1, une parabole 0,25, le dos d'une sinusoïde 0,3 environ.
+ */
+function sharpness(pts: Pt[], ic: number, low: number): number {
+  const top = pts[ic]!;
+  const h = low - top.y;
+  if (h <= 1e-9) return 0;
+  const half = (side: -1 | 1) => {
+    let i = ic;
+    while (i + side >= 0 && i + side < pts.length && pts[i + side]!.y <= low - 0.02 * h) i += side;
+    return Math.abs(pts[i]!.x - top.x);
+  };
+  const d = 0.25 * Math.min(half(-1), half(1));
+  if (d <= 1e-9) return 1;
+  const yAt = (side: -1 | 1) => {
+    for (let i = ic; i + side >= 0 && i + side < pts.length; i += side) {
+      const [a, b] = [pts[i]!, pts[i + side]!];
+      if (Math.abs(b.x - top.x) >= d) {
+        const t = (d - Math.abs(a.x - top.x)) / Math.max(1e-9, Math.abs(b.x - a.x));
+        return a.y + (b.y - a.y) * clamp01(t);
+      }
+    }
+    return low;
+  };
+  // flancs supposés droits du sommet jusqu'au bas, sur la demi-largeur : la chute attendue est h × (d / demi-largeur) = h / 4
+  const drop = (yAt(-1) + yAt(1)) / 2 - top.y;
+  return clamp01(drop / (h * 0.25));
+}
+
 /** Lit un tracé (coordonnées de la page, y vers le bas). */
 export function readGesture(raw: Pt[]): GestureRead {
   const closed = closedPath(raw);
@@ -149,7 +183,7 @@ export function readGesture(raw: Pt[]): GestureRead {
     for (let k = 1; k < seq.length - 1; k++) {
       if (!seq[k]!.up) continue;
       const [i0, ic, i1] = [seq[k - 1]!.i, seq[k]!.i, seq[k + 1]!.i];
-      bumps.push({ x0: pts[i0]!.x, x1: pts[i1]!.x, xc: pts[ic]!.x, yc: pts[ic]!.y });
+      bumps.push({ x0: pts[i0]!.x, x1: pts[i1]!.x, xc: pts[ic]!.x, yc: pts[ic]!.y, sharp: sharpness(pts, ic, Math.max(pts[i0]!.y, pts[i1]!.y)) });
     }
     const troughs = seq.filter((t) => !t.up).map((t) => t.i);
     const tys = troughs.map((i) => pts[i]!.y);
@@ -164,7 +198,8 @@ export function readGesture(raw: Pt[]): GestureRead {
     const rs = sm.map((p) => -Math.hypot(p.x - cx, p.y - cy));
     lobes = turns(rs, 0.04 * diag).filter((t) => t.up).length;
   }
-  return { pts, reversed, closed, bounds: b0, length, tilt, back, bumps, base, lobes, roundness };
+  const peaky = bumps.length ? bumps.reduce((s, b) => s + b.sharp, 0) / bumps.length : 0;
+  return { pts, reversed, closed, bounds: b0, length, tilt, back, bumps, base, peaky, lobes, roundness };
 }
 
 /** Note d'un tracé pour une signature, de 0 (incompatible) à 1. */
@@ -175,7 +210,10 @@ export function scoreGesture(sig: GestureSig, g: GestureRead): number {
   const h = g.bounds.y1 - g.bounds.y0;
   for (const r of sig.rules) {
     if (r === 'horizontal') s *= clamp01(1 - g.tilt / 0.7) * clamp01(1 - g.back * 3) * clamp01(w / Math.max(1e-9, h) / 1.5);
-    else if (r === 'wavy') s *= g.bumps.length ? clamp01(0.55 + 0.15 * g.bumps.length) : 0;
+    // une vague a des crêtes arrondies : des pointes vives la font passer derrière la montagne
+    else if (r === 'wavy') s *= g.bumps.length ? clamp01(0.55 + 0.15 * g.bumps.length) * (1 - 0.6 * clamp01((g.peaky - 0.45) / 0.4)) : 0;
+    // des pointes : toujours proposée (des collines aussi), en tête quand les pointes sont vives
+    else if (r === 'peaky') s *= g.bumps.length ? 0.45 + 0.55 * clamp01((g.peaky - 0.3) / 0.5) : 0;
     else if (r === 'round') s *= clamp01((g.roundness - 0.35) / 0.45);
     else if (r === 'puffy') s *= g.lobes >= 3 ? 1 : 0.4;
   }
