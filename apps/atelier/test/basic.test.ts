@@ -61,13 +61,24 @@ describe('surfaces simples', () => {
     expect(cutOf('polystar', { dots: 12, border: 0.3 }, 'trim', on('ronde'), 1)).toBe(trim);
   });
 
+  it('posée par défaut en aplat ; ombre et reflet dans la teinte du fond, fondus dessus', () => {
+    for (const k of KINDS) {
+      const g = SHAPE_GENERATORS[k]!;
+      expect(cutOf(k, {}, 'shade'), k).toBe(cutOf(k, { shade: 0 }, 'shade'));
+      expect(cutOf(k, {}, 'light'), k).toBe(cutOf(k, { light: 0 }, 'light'));
+      expect(g.parts!.find((p) => p.id === 'shade'), k).toMatchObject({ tint: 0, blend: 'multiply' });
+      expect(g.parts!.find((p) => p.id === 'light'), k).toMatchObject({ tint: 0, blend: 'screen' });
+    }
+  });
+
   it('lumière de la scène : ombre et reflet tournent avec la lampe, la forme ne bouge pas', () => {
     const lamp = (x: number, y: number) => ({ each: () => [] as never[], light: { x, y } });
+    const R = { shade: 0.35, light: 0.25 };
     for (const k of KINDS) {
-      const def = cutOf(k, {}, 'shade');
-      expect(cutOf(k, {}, 'shade', lamp(-0.4472, -0.8944)), k).toBe(def);
-      expect(cutOf(k, {}, 'shade', lamp(0.7071, 0.7071)), k).not.toBe(def);
-      expect(cutOf(k, { lightFrom: 'left' }, 'shade', lamp(1, 0)), k).toBe(def);
+      const def = cutOf(k, R, 'shade');
+      expect(cutOf(k, R, 'shade', lamp(-0.4472, -0.8944)), k).toBe(def);
+      expect(cutOf(k, R, 'shade', lamp(0.7071, 0.7071)), k).not.toBe(def);
+      expect(cutOf(k, { ...R, lightFrom: 'left' }, 'shade', lamp(1, 0)), k).toBe(def);
       expect(cutOf(k, {}, 'body', lamp(1, 0)), k).toBe(cutOf(k, {}, 'body'));
     }
   });

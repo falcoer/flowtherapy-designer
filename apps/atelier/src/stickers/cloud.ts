@@ -357,8 +357,8 @@ export const cloud: Generator = {
   ],
   parts: [
     { id: 'body', name: 'Nuage', tint: 0 },
-    { id: 'shade', name: 'Ombre', tint: 1 },
-    { id: 'light', name: 'Reflet', tint: 2 },
+    { id: 'shade', name: 'Ombre', tint: 0, blend: 'multiply' },
+    { id: 'light', name: 'Reflet', tint: 0, blend: 'screen' },
   ],
   cut,
   ratio: (a) => {

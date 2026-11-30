@@ -425,7 +425,7 @@ export const mountain: Generator = {
   ],
   parts: [
     { id: 'rock', name: 'Roche', tint: 0 },
-    { id: 'shade', name: 'Ombre', tint: 1 },
+    { id: 'shade', name: 'Ombre', tint: 0, blend: 'multiply' },
     { id: 'snow', name: 'Neige', tint: 2 },
   ],
   cut,

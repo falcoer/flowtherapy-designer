@@ -351,8 +351,8 @@ function paramsOf(K: Kind): Param[] {
   };
   return [
     ...K.show.map((k) => shapeParams[k]),
-    { key: 'shade', name: 'Ombre', title: 'Largeur du bord à l’ombre (pièce « Ombre »)', type: 'range', min: 0, max: 1, def: STYLE.shade },
-    { key: 'light', name: 'Reflet', title: 'Largeur du bord éclairé (pièce « Reflet »)', type: 'range', min: 0, max: 1, def: STYLE.light },
+    { key: 'shade', name: 'Ombre', title: 'Largeur du bord à l’ombre (pièce « Ombre »)', type: 'range', min: 0, max: 1, def: 0 },
+    { key: 'light', name: 'Reflet', title: 'Largeur du bord éclairé (pièce « Reflet »)', type: 'range', min: 0, max: 1, def: 0 },
     range('border', 'Liseré', 'Largeur du liseré le long du bord (pièce « Bord ») ; 0 = sans', STYLE.border),
     { key: 'dots', name: 'Perles', title: 'Nombre de perles le long du bord (pièce « Bord ») ; 0 = sans', type: 'steps', min: 0, max: 60, def: STYLE.dots, reshape: true },
     range('dotSize', 'Taille des perles', 'Taille des perles', STYLE.dotSize),
@@ -476,8 +476,8 @@ function make(kind: string, name: string, K: Kind, sig: GestureSig, hint: string
     ],
     parts: [
       { id: 'body', name: 'Fond', tint: 0 },
-      { id: 'shade', name: 'Ombre', tint: 1 },
-      { id: 'light', name: 'Reflet', tint: 2 },
+      { id: 'shade', name: 'Ombre', tint: 0, blend: 'multiply' },
+      { id: 'light', name: 'Reflet', tint: 0, blend: 'screen' },
       { id: 'trim', name: 'Bord', tint: 3 },
     ],
     cut,

@@ -192,8 +192,10 @@ export interface Generator {
   /**
    * Pièces du sticker : posé, il devient une couche par pièce, dans la même boîte, solidaires (chacune sa teinte, son bord).
    * La pièce d'une couche est dans ses données (`part`), avec l'identifiant du sticker posé (`set`) ; les autres réglages restent communs. `tint` décale la teinte de départ.
+   * `blend` : la pièce se fond dans celles du dessous au lieu de les couvrir. Une ombre en Produit (`multiply`) ou un reflet
+   * en Lumière (`screen`), sur la teinte du fond (`tint` 0), assombrit ou éclaircit la couleur de la forme au lieu d'en poser une autre.
    */
-  parts?: { id: string; name: string; tint?: number }[];
+  parts?: { id: string; name: string; tint?: number; blend?: import('../model').LayerBlend }[];
   /**
    * Partie de la forme qu'un réglage change (coordonnées 0..1 de la boîte, à la pose de la vignette) :
    * les bulles de ce réglage zooment dessus au lieu de montrer toute la forme. Absent : la forme entière.
