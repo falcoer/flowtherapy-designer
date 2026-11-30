@@ -3195,6 +3195,17 @@ export function App() {
         setDoc((d) => ({ ...d, layers: d.layers.map((l) => back.get(l.id) ?? l) }));
         past.current.pop();
       }
+      // tracé de geste en cours : il s'efface, et la forme posée en aperçu est retirée (avec son pas d'annulation)
+      if (L0.kind === 'sketch') {
+        stopPaintStill();
+        const M = gestMenuRef.current;
+        if (M?.placed.length) {
+          const gone = new Set(M.placed);
+          setDoc((d) => ({ ...d, layers: d.layers.filter((l) => !gone.has(l.id)) }));
+          past.current.pop();
+        }
+        closeGestMenu();
+      }
       live.current = { kind: 'view' };
       if (L0.kind === 'paint' || L0.kind === 'cut') redraw();
       const [a, b] = touches;
@@ -3366,7 +3377,8 @@ export function App() {
         // avec Maj, toucher le fond garde le choix en cours
         if (!withShift) setSelected(l?.id ?? null);
         // glisser sur le fond : un tracé de geste, lu si la pointe s'arrête au bout
-        if (gesturePause > 0 && !withShift) {
+        // seulement sans outil choisi : un doigt qui déplace pendant qu'un outil est actif ne trace pas de geste
+        if (gesturePause > 0 && !withShift && tool === 'move') {
           closeGestMenu();
           sketch.current = [p];
           live.current = { kind: 'sketch', page: sketch.current };
