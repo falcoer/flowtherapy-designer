@@ -22,7 +22,7 @@ export interface GestureSig {
    */
   extent: 'down' | 'ground' | 'inside';
   /** Règles de pertinence (chacune note le tracé de 0 à 1 ; la note finale est leur produit). */
-  rules: ReadonlyArray<'horizontal' | 'wavy' | 'peaky' | 'arched' | 'round' | 'puffy'>;
+  rules: ReadonlyArray<'horizontal' | 'wavy' | 'peaky' | 'arched' | 'round' | 'puffy' | 'smooth' | 'even' | 'long' | 'square' | 'diagonal' | 'cornered'>;
 }
 
 /** Une bosse d'un trait ouvert : du creux de gauche (x0) au creux de droite (x1), crête en (xc, yc). */
@@ -57,6 +57,14 @@ export interface GestureRead {
   lobes: number;
   /** Rondeur d'un contour fermé : 4π·aire / périmètre² (1 = cercle). */
   roundness: number;
+  /** Contour fermé : l'ellipse des moments (centre, demi-axes a ≥ b, angle du grand axe en radians, y vers le bas). */
+  ellipse: { cx: number; cy: number; a: number; b: number; angle: number };
+  /** Écart moyen du contour à cette ellipse (0 = une ellipse ; un carré ≈ 0,1). */
+  ellipseErr: number;
+  /** Coins d'un contour fermé (là où il tourne d'un coup de plus de 40°) : saillants ou rentrants. */
+  corners: Array<{ x: number; y: number; turn: number; convex: boolean }>;
+  /** Part de la boîte du contour qu'il remplit (carré 1, rond π/4, losange 1/2). */
+  fill: number;
 }
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
@@ -148,6 +156,82 @@ function sharpness(pts: Pt[], ic: number, low: number): number {
   return clamp01(drop / (h * 0.25));
 }
 
+/** Contour fermé repris à pas égal (n points). */
+function resample(pts: Pt[], n: number): Pt[] {
+  const ring = [...pts, pts[0]!];
+  const acc = [0];
+  for (let i = 1; i < ring.length; i++) acc.push(acc[i - 1]! + Math.hypot(ring[i]!.x - ring[i - 1]!.x, ring[i]!.y - ring[i - 1]!.y));
+  const L = acc[acc.length - 1]!;
+  if (!(L > 0)) return pts.slice(0, n);
+  const out: Pt[] = [];
+  let j = 1;
+  for (let k = 0; k < n; k++) {
+    const d = (L * k) / n;
+    while (j < ring.length - 1 && acc[j]! < d) j++;
+    const t = (d - acc[j - 1]!) / Math.max(1e-9, acc[j]! - acc[j - 1]!);
+    out.push({ x: ring[j - 1]!.x + (ring[j]!.x - ring[j - 1]!.x) * t, y: ring[j - 1]!.y + (ring[j]!.y - ring[j - 1]!.y) * t });
+  }
+  return out;
+}
+/**
+ * Ce qu'un contour fermé montre de lui : l'ellipse de ses moments et l'écart à elle, ses coins (saillants ou rentrants
+ * selon le sens du tour) et sa part de boîte.
+ */
+function closedShape(raw: Pt[], b: { x0: number; y0: number; x1: number; y1: number }) {
+  const P = resample(raw, 128);
+  const n = P.length;
+  let [cx, cy] = [0, 0];
+  for (const p of P) [cx, cy] = [cx + p.x / n, cy + p.y / n];
+  let [sxx, syy, sxy] = [0, 0, 0];
+  for (const p of P) [sxx, syy, sxy] = [sxx + ((p.x - cx) ** 2) / n, syy + ((p.y - cy) ** 2) / n, sxy + ((p.x - cx) * (p.y - cy)) / n];
+  const tr = sxx + syy;
+  const disc = Math.sqrt(Math.max(0, ((sxx - syy) / 2) ** 2 + sxy * sxy));
+  const l1 = tr / 2 + disc;
+  const l2 = Math.max(1e-9, tr / 2 - disc);
+  const angle = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  const ellipse = { cx, cy, a: Math.sqrt(2 * l1), b: Math.sqrt(2 * l2), angle };
+  const [ca, sa] = [Math.cos(angle), Math.sin(angle)];
+  let err = 0;
+  for (const p of P) {
+    const [dx, dy] = [p.x - cx, p.y - cy];
+    const u = dx * ca + dy * sa;
+    const v = -dx * sa + dy * ca;
+    err += Math.abs(Math.hypot(u / ellipse.a, v / ellipse.b) - 1) / n;
+  }
+  // demi-axes rendus : l'étendue du contour le long des axes de l'ellipse (les moments sous-estiment un ovale tracé)
+  let [u0, u1, v0, v1] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const p of P) {
+    const [dx, dy] = [p.x - cx, p.y - cy];
+    const u = dx * ca + dy * sa;
+    const v = -dx * sa + dy * ca;
+    [u0, u1, v0, v1] = [Math.min(u0, u), Math.max(u1, u), Math.min(v0, v), Math.max(v1, v)];
+  }
+  const shown = { cx: cx + ((u0 + u1) / 2) * ca - ((v0 + v1) / 2) * sa, cy: cy + ((u0 + u1) / 2) * sa + ((v0 + v1) / 2) * ca, a: (u1 - u0) / 2, b: (v1 - v0) / 2, angle };
+  // coins : là où le contour tourne d'un coup (à petite échelle presque autant qu'à grande) ; un arc, une bouffée ou le bout
+  // d'un ovale tournent peu à peu et n'en sont pas
+  let area = 0;
+  for (let i = 0, j = n - 1; i < n; j = i++) area += (P[j]!.x + P[i]!.x) * (P[j]!.y - P[i]!.y);
+  const orient = area > 0 ? 1 : -1;
+  const turnAt = (i: number, k: number) => {
+    const [a, p, c] = [P[(i - k + n) % n]!, P[i]!, P[(i + k) % n]!];
+    const [ux, uy, vx, vy] = [p.x - a.x, p.y - a.y, c.x - p.x, c.y - p.y];
+    return Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+  };
+  const T2 = P.map((_, i) => turnAt(i, 2));
+  const T6 = P.map((_, i) => turnAt(i, 6));
+  const corners: GestureRead['corners'] = [];
+  for (let i = 0; i < n; i++) {
+    const t = Math.abs(T2[i]!);
+    if (t < (40 * Math.PI) / 180) continue;
+    if (Math.sign(T2[i]!) !== Math.sign(T6[i]!) || t / Math.max(1e-9, Math.abs(T6[i]!)) < 0.55) continue;
+    let top = true;
+    for (let d = 1; d <= 4 && top; d++) if (Math.abs(T2[(i + d) % n]!) > t || Math.abs(T2[(i - d + n) % n]!) >= t) top = false;
+    if (top) corners.push({ x: P[i]!.x, y: P[i]!.y, turn: t, convex: T2[i]! * orient < 0 });
+  }
+  const fill = Math.abs(area / 2) / Math.max(1e-9, (b.x1 - b.x0) * (b.y1 - b.y0));
+  return { ellipse: shown, ellipseErr: err, corners, fill };
+}
+
 /** Lit un tracé (coordonnées de la page, y vers le bas). */
 export function readGesture(raw: Pt[]): GestureRead {
   const closed = closedPath(raw);
@@ -202,7 +286,26 @@ export function readGesture(raw: Pt[]): GestureRead {
     lobes = turns(rs, 0.04 * diag).filter((t) => t.up).length;
   }
   const peaky = bumps.length ? bumps.reduce((s, b) => s + b.sharp, 0) / bumps.length : 0;
-  return { pts, reversed, closed, bounds: b0, length, tilt, back, bumps, base, peaky, lobes, roundness };
+  const shape = closed ? closedShape(raw, b0) : { ellipse: { cx: 0, cy: 0, a: 0, b: 0, angle: 0 }, ellipseErr: 1, corners: [], fill: 0 };
+  return { pts, reversed, closed, bounds: b0, length, tilt, back, bumps, base, peaky, lobes, roundness, ...shape };
+}
+
+const convexOf = (g: GestureRead) => g.corners.filter((c) => c.convex).length;
+/** Le contour suit-il son ellipse (1) ou s'en écarte-t-il (0, à partir de l'écart d'un carré) ? */
+const smoothOf = (g: GestureRead) => clamp01(1 - (g.ellipseErr - 0.035) / 0.06) * (convexOf(g) >= 3 ? 0.3 : 1);
+const aspectOf = (g: GestureRead) => g.ellipse.a / Math.max(1e-9, g.ellipse.b);
+/** Biais moyen des côtés entre coins, de 0° (côtés droits) à 45° (côtés en diagonale). */
+function sideSlant(g: GestureRead): number {
+  const c = g.corners;
+  if (c.length < 2) return 0;
+  let s = 0;
+  for (let i = 0; i < c.length; i++) {
+    const [a, b] = [c[i]!, c[(i + 1) % c.length]!];
+    const deg = (Math.abs(Math.atan2(b.y - a.y, b.x - a.x)) * 180) / Math.PI;
+    const m = deg % 90;
+    s += Math.min(m, 90 - m);
+  }
+  return s / c.length;
 }
 
 /** Note d'un tracé pour une signature, de 0 (incompatible) à 1. */
@@ -223,7 +326,23 @@ export function scoreGesture(sig: GestureSig, g: GestureRead): number {
       const rise = b ? (g.base - b.yc) / Math.max(1e-9, w) : 0;
       s *= g.bumps.length === 1 ? (0.35 + 0.6 * clamp01((rise - 0.15) / 0.35)) * clamp01(1 - g.back * 3) : g.bumps.length === 2 ? 0.2 : 0;
     } else if (r === 'round') s *= clamp01((g.roundness - 0.35) / 0.45);
-    else if (r === 'puffy') s *= g.lobes >= 3 ? 1 : 0.4;
+    // des renflements sans coin saillant : les bouffées se rejoignent par des creux (coins rentrants)
+    else if (r === 'puffy') s *= (g.lobes >= 3 ? 1 : 0.4) * (convexOf(g) >= 3 ? 0.3 : 1);
+    // une ellipse : le contour la suit de près
+    else if (r === 'smooth') s *= 0.1 + 0.9 * smoothOf(g);
+    else if (r === 'even') s *= Math.max(0.15, clamp01(1 - (aspectOf(g) - 1.15) / 0.3));
+    else if (r === 'long') s *= Math.max(0.15, clamp01((aspectOf(g) - 1.1) / 0.3));
+    // quatre coins saillants, côtés en biais (losange)
+    // un contour qui remplit presque sa boîte (≥ 0,9) : un rectangle, à coins vifs ou arrondis (un ovale en remplit 0,79)
+    else if (r === 'square') s *= clamp01((g.fill - 0.82) / 0.1) * (convexOf(g) <= 4 && g.corners.length === convexOf(g) ? 1 : 0.3);
+    else if (r === 'diagonal') {
+      const four = convexOf(g) === 4 && g.corners.length === 4;
+      const dev = sideSlant(g);
+      const al = clamp01(1 - (45 - dev) / 25);
+      s *= four ? (1 - 0.85 * smoothOf(g)) * (0.2 + 0.8 * al) : 0.05;
+    }
+    // des coins saillants, trois ou plus (polygones, étoiles) ; quatre coins droits vont d'abord au rectangle et au losange
+    else if (r === 'cornered') s *= convexOf(g) >= 3 ? (1 - 0.85 * smoothOf(g)) * (convexOf(g) === 4 && g.corners.length === 4 ? 0.5 : 1) : 0.05;
   }
   return s;
 }
