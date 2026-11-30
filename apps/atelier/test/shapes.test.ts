@@ -1,3 +1,4 @@
+import polygonClipping from 'polygon-clipping';
 import { describe, expect, it } from 'vitest';
 import { compile, evalExpr } from '../src/shapes/expr';
 import { plume, vagueEstampe } from '../src/shapes/defs';
@@ -55,6 +56,18 @@ describe('moteur de formes en arbre', () => {
     const tige = grow(plume, { detail: 1 }).nodes[0]!;
     expect(p.rings.tige).toHaveLength(1);
     expect(p.rings.tige![0]).toHaveLength(tige.ring.length);
+  });
+  it('assemble la vague en zones incluses qui ne se recouvrent pas, avec un trait de contour', () => {
+    const p = pieces(vagueEstampe, grow(vagueEstampe, { detail: 3 }));
+    // les anneaux sont rendus à plat (trous compris) : on retrouve la surface par parité
+    const mp = (k: string) => (p.rings[k] ?? []).map((R) => [R.map((q) => [q.x, q.y] as [number, number])]);
+    const area = (g: [number, number][][][]) =>
+      g.reduce((s, pg) => s + pg.reduce((t, R, i) => t + (i ? -1 : 1) * Math.abs(R.reduce((a, q, j) => a + q[0] * R[(j + 1) % R.length]![1] - R[(j + 1) % R.length]![0] * q[1], 0) / 2), 0), 0);
+    expect(p.rings.encre!.length).toBeGreaterThan(0);
+    expect(p.rings.ecume!.length).toBeGreaterThan(0);
+    const both = polygonClipping.intersection(polygonClipping.xor(mp('eau')), polygonClipping.xor(mp('ecume')));
+    // les replis sur grille laissent au plus un liseré le long des bords
+    expect(area(both)).toBeLessThan(0.05 * area(polygonClipping.xor(mp('ecume'))));
   });
   it('respecte le plafond de formes', () => {
     const g = grow({ ...plume, maxForms: 50 }, { detail: 4 });

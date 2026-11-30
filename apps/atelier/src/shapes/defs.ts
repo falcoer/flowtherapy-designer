@@ -17,14 +17,15 @@ export const vagueEstampe: ShapeDef = {
   ],
   base: { length: 2.4 },
   ground: { depth: 0.22, piece: 'eau' },
+  outline: { width: 0.011, piece: 'encre' },
   forms: {
     vague: {
       width: 0.62,
       bend: '60 + 170*enroulement + 14*sin(2*pi*t)',
       bendPow: 1.45,
       taper: 0.85,
+      foot: 1.3,
       piece: 'eau',
-      contour: 0.012,
       ribs: 7,
       ribWidth: 0.009,
     },
@@ -34,7 +35,7 @@ export const vagueEstampe: ShapeDef = {
     goutte: { disc: true, width: 1, piece: 'ecume', contour: 0.12 },
   },
   rules: [
-    { on: 'base', pose: 'vague', from: 0.14, to: 0.8, count: 'vagues', size: 'hauteur*(1.1 + 0.7*rnd)', angle: '108 + 16*rnd2', jitter: 0.5 },
+    { on: 'base', pose: 'vague', from: 0.14, to: 0.8, count: 'vagues', size: 'hauteur*(1.1 + 0.7*rnd)', angle: '93 + 10*rnd2', jitter: 0.5 },
     { on: 'vague', pose: 'langue', level: 2, from: 0.3, to: 0.72, count: 3, size: 'L*(0.2 + 0.14*rnd)', angle: 50, side: 'out', jitter: 0.6 },
     { on: 'vague', pose: 'doigt', level: 2, from: 0.5, to: 1, count: '5 + 9*ecume', size: 'L*(0.05 + 0.06*rnd)*(0.5 + ecume)', angle: '35 + 30*rnd', side: 'in', jitter: 0.4 },
     { on: 'langue', pose: 'doigt', level: 3, from: 0.5, to: 1, count: '2 + 3*ecume', size: 'L*(0.16 + 0.1*rnd)', angle: 45, side: 'in' },
