@@ -29,7 +29,7 @@ interface Morph {
   curl: number;
   sharp: number;
   foamS: number;
-  volL: number;
+  volT: number;
   volN: number;
   shade: number;
   chaos: number;
@@ -47,7 +47,7 @@ const DEF = {
   curl: 0.85,
   sharp: 0.3,
   foamS: 0.5,
-  volL: 0.45,
+  volT: 2,
   volN: 0.5,
   shade: 0.35,
   chaos: 0.6,
@@ -69,7 +69,7 @@ function morphOf(a: Anim): Morph {
     curl: unit(a, 'curl', DEF.curl),
     sharp: unit(a, 'sharp', DEF.sharp),
     foamS: unit(a, 'foamS', DEF.foamS),
-    volL: unit(a, 'volL', DEF.volL),
+    volT: Math.max(1, Math.min(8, Math.round(numOf(a, 'volT', DEF.volT)))),
     volN: unit(a, 'volN', DEF.volN),
     shade: unit(a, 'shade', DEF.shade),
     chaos: unit(a, 'chaos', DEF.chaos),
@@ -469,28 +469,31 @@ function foamOf(m: Morph, G: Guide[], h: number, r: () => number): MultiPolygon 
   } else if (m.foam === 'volute') {
     // volutes (estampe japonaise) : des boucles qui montent du dos, passent par-dessus et s'enroulent vers l'avant,
     // de plus en plus grosses vers le bout de la lèvre, chevauchées ; des gouttes rondes jaillissent devant
-    // chaque volute est une boucle pleine, gravée d'une spirale qui part du bord avant et s'enroule vers le cœur
+    // chaque volute est un crochet qui monte du dos, passe par-dessus et s'enroule vers l'avant ;
+    // sa longueur se règle en quarts de tour (½ tour : un simple crochet, 2 tours : une spirale)
     const volute = (g: Guide, rr: number, turns: number) => {
-      const c = { x: g.p.x + g.n.x * rr * 0.5, y: g.p.y + g.n.y * rr * 0.5 };
-      pieces.push(poly(circle(c.x, c.y, rr, 26)));
-      // le pied, pour que la boucle tienne à la vague
-      pieces.push(poly(circle(g.p.x, g.p.y, rr * 0.6, 14)));
-      if (turns <= 0) return;
-      // la spirale gravée : du bord, côté avant et bas, vers le centre, dans le sens où la vague s'enroule
-      const th0 = Math.atan2(g.d.y + g.n.y * -0.6, g.d.x + g.n.x * -0.6);
+      const c = { x: g.p.x + g.n.x * rr * 0.45, y: g.p.y + g.n.y * rr * 0.45 };
+      // départ en arrière et un peu en bas, puis par-dessus vers l'avant
+      const back = Math.atan2(-g.d.y, -g.d.x);
+      const up = Math.atan2(g.n.y, g.n.x);
+      const dir = Math.sin(up - back) >= 0 ? 1 : -1;
+      const th0 = back - dir * 0.35;
+      const T = turns + 0.35;
       const pts: Pt[] = [];
-      const N = 30;
+      const N = Math.max(10, Math.round(14 * T));
       for (let k = 0; k <= N; k++) {
         const t = k / N;
-        const th = th0 - t * turns * Math.PI;
-        const rho = rr * (1.02 - 0.8 * t);
+        const th = th0 + dir * t * T;
+        const rho = rr * (1 - 0.8 * t * Math.min(1, T / (2 * Math.PI)));
         pts.push({ x: c.x + Math.cos(th) * rho, y: c.y + Math.sin(th) * rho });
       }
-      const ring = strand(pts, (t) => rr * (0.16 * (1 - t) + 0.04));
-      if (ring.length) holes.push(poly(ring));
+      const ring = strand(pts, (t) => rr * (0.55 * Math.pow(1 - t, 0.7) + 0.08));
+      if (ring.length) pieces.push(poly(ring));
+      // le pied, pour que le crochet tienne à la vague
+      pieces.push(poly(circle(g.p.x, g.p.y, rr * 0.45, 14)));
     };
-    // longueur de la spirale et nombre de volutes, réglables
-    const turns = 0.4 + 1.6 * m.volL;
+    // tours (en quarts) et nombre de volutes, réglables
+    const turns = (m.volT / 4) * 2 * Math.PI;
     const gap = 1.45 - 0.85 * m.volN;
     let s = s0;
     while (s < tot) {
@@ -772,7 +775,7 @@ function cut(a: Anim, _phase: number, g: Progress, ctx: Context): string {
 }
 
 /** Les bulles de l'écume, de l'enroulement, de la crête et des lignes zooment sur la crête de la plus grande vague. */
-const FOCUS = new Set(['foam', 'foamS', 'volL', 'volN', 'curl', 'sharp', 'lines', 'shade']);
+const FOCUS = new Set(['foam', 'foamS', 'volT', 'volN', 'curl', 'sharp', 'lines', 'shade']);
 function focus(a: Anim, key: string) {
   if (!FOCUS.has(key)) return undefined;
   const m = morphOf(a);
@@ -835,7 +838,7 @@ export const wave: Generator = {
     shape('curl', 'Enroulement', 'De la houle ronde à la lèvre qui s’enroule en tube', DEF.curl),
     shape('sharp', 'Crête', 'Crête ronde ou pointue (creux plats)', DEF.sharp),
     shape('foamS', 'Taille écume', 'Taille de l’écume sur les crêtes', DEF.foamS),
-    shape('volL', 'Long. volutes', 'Écume en volutes : longueur de la spirale gravée dans chaque boucle (0 : boucles lisses)', DEF.volL),
+    { key: 'volT', name: 'Tours volutes', title: 'Écume en volutes : longueur de chaque crochet, en quarts de tour (2 = ½ tour, 4 = 1 tour, 8 = 2 tours)', type: 'steps', min: 1, max: 8, def: DEF.volT, reshape: true },
     shape('volN', 'Nb volutes', 'Écume en volutes : nombre de boucles le long de la crête (serrées ou espacées)', DEF.volN),
     { key: 'shade', name: 'Creux', title: 'Largeur de la face ombrée et du dessous de la lèvre (pièce « Creux »)', type: 'range', min: 0, max: 1, def: DEF.shade },
     shape('chaos', 'Aléatoire', 'Écarts de largeur, de hauteur et d’enroulement d’une vague à l’autre', DEF.chaos),
