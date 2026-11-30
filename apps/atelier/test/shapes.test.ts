@@ -36,7 +36,7 @@ describe('moteur de formes en arbre', () => {
     expect(JSON.stringify(grow(vagueEstampe, { seed: 4 }).nodes.map((n) => n.ring))).not.toBe(a);
   });
   it('lit les réglages et le temps, et le temps boucle', () => {
-    expect(grow(vagueEstampe, { vagues: 4, plans: 1, detail: 1 }).nodes.length).toBe(4);
+    expect(grow(vagueEstampe, { vagues: 4, detail: 1 }).nodes.length).toBe(4);
     const at = (t: number) => grow(plume, { detail: 1 }, t).nodes[0]!.ring.map((p) => [p.x.toFixed(6), p.y.toFixed(6)].join()).join(' ');
     expect(at(0.25)).not.toBe(at(0));
     expect(at(1)).toBe(at(0));
@@ -59,7 +59,7 @@ describe('moteur de formes en arbre', () => {
     expect(p.rings.tige![0]).toHaveLength(tige.ring.length);
   });
   it('assemble la vague en zones incluses qui ne se recouvrent pas, avec un trait de contour', () => {
-    const p = pieces(vagueEstampe, grow(vagueEstampe, { detail: 2, plans: 2 }));
+    const p = pieces(vagueEstampe, grow(vagueEstampe, { detail: 3 }));
     // les anneaux sont rendus à plat (trous compris) : on retrouve la surface par parité
     const flat = (k: string) => (p.rings[k] ?? []).map((R) => [[R.map((q) => [Math.round(q.x * 1e4) / 1e4, Math.round(q.y * 1e4) / 1e4] as [number, number])]]);
     const mp = (k: string) => polygonClipping.xor(flat(k)[0]!, ...flat(k).slice(1));
@@ -72,13 +72,21 @@ describe('moteur de formes en arbre', () => {
     expect(area(both)).toBeLessThan(0.05 * area(mp('ecume')));
   });
   it('empile des plans : chacun a son chemin de départ, plus haut et plus petit vers le fond', () => {
-    const g = grow(vagueEstampe, { plans: 3, vagues: 2, detail: 1 });
+    const stacked = { ...vagueEstampe, plans: { count: 3, rise: 0.2, scale: 0.78 } };
+    const g = grow(stacked, { vagues: 2, detail: 1 });
     expect(g.bases).toHaveLength(3);
     expect(g.nodes.map((n) => n.plan)).toEqual([0, 0, 1, 1, 2, 2]);
     expect(g.bases[2]![0]!.y).toBeLessThan(g.bases[0]![0]!.y);
-    const p = pieces(vagueEstampe, g);
+    const p = pieces(stacked, g);
     expect(p.lines.length).toBeGreaterThan(2);
     for (const l of p.lines) for (const q of l.pts) expect(Number.isFinite(q.x + q.y)).toBe(true);
+  });
+  it('ajoute des couches avec le détail : chaque rang devant le précédent', () => {
+    const layers = (detail: number) => new Set(grow(vagueEstampe, { detail, vagues: 1 }).nodes.map((n) => `${n.root}/${n.layer}`)).size;
+    expect(layers(1)).toBe(1);
+    expect(layers(2)).toBeGreaterThan(layers(1));
+    expect(layers(3)).toBeGreaterThan(layers(2));
+    expect(layers(4)).toBeGreaterThan(layers(3));
   });
   it('respecte le plafond de formes', () => {
     const g = grow({ ...plume, maxForms: 50 }, { detail: 4 });

@@ -58,6 +58,14 @@ export interface Rule {
    */
   anchored?: boolean;
   anchorSize?: Expr;
+  /**
+   * Couche (rendu assemblé) : les formes d'une même couche d'un ensemble sont unies et cernées d'un trait ; une couche plus
+   * haute passe devant et masque les plus basses. Sans valeur, la sous-forme reste dans la couche de son porteur (0 au départ).
+   * Plus la description a de règles à couches, plus le dessin a de plans : un rang d'écume derrière l'autre.
+   */
+  layer?: number;
+  /** Règle posée sur le chemin de départ : toutes ses sous-formes forment un seul ensemble (un rang d'écume au pied des vagues). */
+  together?: boolean;
   /** Plage sur le chemin (0..1) et nombre de sous-formes. */
   from?: Expr;
   to?: Expr;
@@ -127,6 +135,8 @@ export interface Node {
   root: number;
   /** Plan (0 = premier plan). */
   plan?: number;
+  /** Couche dans son ensemble (0 = le fond). */
+  layer?: number;
   depth: number;
   size: number;
   piece?: string;
@@ -311,8 +321,9 @@ export function grow(def: ShapeDef, values: Record<string, number> = {}, t = 0, 
   let roots = 0;
   let plan = 0;
   let shrink = 1;
-  const visit = (on: string, spine: Frame[], half: number[], L: number, d: number, path: number, root = -1) => {
+  const visit = (on: string, spine: Frame[], half: number[], L: number, d: number, path: number, root = -1, layer = 0) => {
     def.rules.forEach((r, ri) => {
+      let shared = -1;
       if (r.on !== on || (r.level ?? 1) > P.detail! || d > 8) return;
       const f = def.forms[r.pose];
       if (!f) return;
@@ -341,11 +352,13 @@ export function grow(def: ShapeDef, values: Record<string, number> = {}, t = 0, 
         if (size < minSize) continue;
         const lift = evalExpr(r.lift, env, 0) * size;
         const fr: Frame = lift ? { ...at.f, p: { x: at.f.p.x + at.f.n.x * lift, y: at.f.p.y + at.f.n.y * lift } } : at.f;
-        const g = root < 0 ? roots++ : root;
+        const g = root >= 0 ? root : r.together ? (shared < 0 ? (shared = roots++) : shared) : roots++;
+        const z = r.layer ?? layer;
         const node = build(r.pose, f, fr, size, evalExpr(r.angle, env, 90), d, env, r.set, g);
         node.plan = plan;
+        node.layer = z;
         nodes.push(node);
-        visit(r.pose, node.spine, node.half, size, d + 1, id, g);
+        visit(r.pose, node.spine, node.half, size, d + 1, id, g, z);
       }
     });
   };
@@ -572,10 +585,16 @@ function assembled(def: ShapeDef, g: Grown): Pieces {
   // du premier plan vers le fond : `front` est tout ce qui passe devant le plan en cours
   let front: MultiPolygon = [];
   for (let plan = 0; plan < g.bases.length; plan++) {
-    const groups: Node[][] = [];
-    for (const n of g.nodes) if ((n.plan ?? 0) === plan) (groups[n.root] ??= []).push(n);
+    // un groupe = une couche d'un ensemble ; rangés par ensemble puis par couche, le dernier est devant
+    const byKey = new Map<number, Node[]>();
+    for (const n of g.nodes) {
+      if ((n.plan ?? 0) !== plan) continue;
+      const key = n.root * 64 + Math.max(0, Math.min(63, n.layer ?? 0));
+      byKey.set(key, [...(byKey.get(key) ?? []), n]);
+    }
+    const groups = [...byKey.keys()].sort((a, b) => a - b).map((k) => byKey.get(k)!);
     const ground = groundOf(def, g, plan);
-    // dans un plan, la nappe passe devant ses formes, et chaque ensemble devant ceux posés avant lui
+    // dans un plan, la nappe passe devant ses formes, chaque ensemble devant ceux posés avant lui, chaque couche devant les plus basses
     let cover = unionAll([front, ground]);
     for (let gi = groups.length - 1; gi >= 0; gi--) {
       const nodes = groups[gi];
