@@ -323,7 +323,7 @@ export function PrefsPanel(p: {
           <div className="pf-row pf-col">
             <span className="pf-txt">
               <b>Reconnaître le tracé</b>
-              <small>Pointe (ou doigt) gardée posée au bout d’un trait de pinceau : il est lu et les formes qui peuvent en naître sont proposées (une vague pour un trait ondulé). Relevée tout de suite, le trait reste un trait.</small>
+              <small>Sans outil choisi, glisser sur le fond trace un geste : arrêtez la pointe (ou le doigt) au bout, puis, sans relâcher, glissez de côté pour choisir parmi les formes compatibles (une vague pour un trait ondulé). Relâcher garde le choix ; relevé sans arrêt, le tracé s’efface</small>
             </span>
             <div className="seg pf-theme">
               {(
