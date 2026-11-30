@@ -213,6 +213,7 @@ function suite(m: Morph, mo: Motion): { list: One[]; W: number } {
     const len = Math.max(0.45, 1 + k * 0.9 * (r() - 0.5));
     let h = H * Math.max(0.25, 1 + k * 1.1 * (r() - 0.5));
     let c = clamp01(m.curl * (1 + k * 1.0 * (r() - 0.5)));
+    const [h0, c0] = [Math.min(h, len * 1.05), c];
     // houle : chaque vague monte et descend à son tour
     if (mo.swellOn) {
       // écart au repos nul à chaque tour complet : la houle part et s'arrête sans saut
@@ -232,6 +233,8 @@ function suite(m: Morph, mo: Motion): { list: One[]; W: number } {
     }
     list.push({ x0: x, len, h: Math.min(h, len * 1.05), c, i });
     x += len;
+    // après la dernière vague, de l'eau plate pour que sa lèvre et son écume tiennent dans la boîte (au repos)
+    if (i === m.count - 1) x += h0 * (0.95 * Math.pow(c0, 0.8) + 0.25 * m.foamS * (m.foam === 'none' ? 0 : 1));
   }
   return { list, W: x };
 }
@@ -245,6 +248,9 @@ interface WaveGeo {
   lip: Pt[] | null;
   /** La face, de la crête au creux de droite : creusée en tube sous la lèvre. */
   front: Pt[];
+  /** Début de la face à l'air dans `front`, et de la lèvre ombrée dans `spine`. */
+  faceFrom: number;
+  lipFrom: number;
   spine: Pt[];
   outer: Pt[];
   inner: Pt[];
@@ -305,6 +311,8 @@ function waveGeo(o: One, sharp: number): WaveGeo {
   const thick: number[] = [];
   let lip: Pt[] | null = null;
   let front: Pt[] = top.slice(crest);
+  let faceFrom = 0;
+  let lipFrom = 0;
   if (c > 0.03) {
     // la lèvre : une spirale qui part de la crête vers l'avant et plonge, de plus en plus serrée, effilée jusqu'au bout
     const L = h * 1.15 * Math.pow(c, 0.8);
@@ -352,8 +360,11 @@ function waveGeo(o: One, sharp: number): WaveGeo {
     const plainFace = top.slice(crest);
     const tubeFace = [C, ...inner.slice(0, kt), P0, ...tube];
     front = k >= 1 ? tubeFace : blendLines(plainFace, tubeFace, k);
+    // le creux commence là où la face touche l'air : sous la lèvre, pas à la crête
+    faceFrom = Math.round((k >= 1 ? kt + 1 : (40 * (kt + 1) * k) / tubeFace.length));
+    lipFrom = kt;
   }
-  return { top, crest, lip, front, spine, outer, inner, thick };
+  return { top, crest, lip, front, faceFrom, lipFrom, spine, outer, inner, thick };
 }
 
 /** La ligne guide d'une vague : du creux au bout de la lèvre (ou à la face, sans lèvre), le long du dessus de l'eau. */
@@ -563,6 +574,9 @@ function build(m: Morph, mo: Motion): Built {
   // deux copies de la rangée (décalées d'une largeur), puis on garde la bande [0, W] : la rangée se raccorde d'un bord à l'autre
   const shift = mo.roll * W;
   for (const copy of [-W, 0]) {
+    // la nappe sous les creux, sur toute la largeur (l'eau plate après la dernière vague comprise)
+    const x0 = copy + shift;
+    water.push([poly([{ x: x0, y: 0 }, { x: x0 + W, y: 0 }, { x: x0 + W, y: D }, { x: x0, y: D }])]);
     for (const o0 of list) {
       const o = { ...o0, x0: o0.x0 + copy + shift };
       if (o.x0 > W + 2 || o.x0 + o.len < -2) continue;
@@ -573,18 +587,19 @@ function build(m: Morph, mo: Motion): Built {
       // le creux : une bande ombrée le long de la face et sous la lèvre
       if (m.shade > 0.01) {
         const ws = (0.04 + 0.5 * m.shade) * o.h;
-        const face = g.front;
+        const face = g.front.slice(Math.min(g.faceFrom, g.front.length - 3));
         const strip: Pt[] = [];
         const back: Pt[] = [];
         face.forEach((p, k) => {
           const [a, b] = [face[Math.max(0, k - 1)]!, face[Math.min(face.length - 1, k + 1)]!];
           const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-          const w = ws * Math.pow(1 - k / (face.length - 1), 0.6);
+          const t = k / (face.length - 1);
+          const w = ws * Math.min(1, 0.25 + t * 4) * Math.pow(1 - t, 0.6);
           strip.push(p);
           back.push({ x: p.x - ((b.y - a.y) / l) * w, y: p.y + ((b.x - a.x) / l) * w });
         });
         shade.push(poly([...strip, ...back.reverse()]));
-        if (g.lip) shade.push(poly([...g.spine, ...[...g.inner].reverse()]));
+        if (g.lip) shade.push(poly([...g.spine.slice(g.lipFrom), ...g.inner.slice(g.lipFrom).reverse()]));
       }
       const G = skinOf(g, o.h);
       foam.push(foamOf(m, G, o.h, r));
