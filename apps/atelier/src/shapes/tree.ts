@@ -26,6 +26,8 @@ export interface FormDef {
   taper?: Expr;
   /** Épaisseur au pied, en part de `width` (0 = le membre part d'une pointe, comme une feuille ; > 1 = il s'évase, comme une vague qui sort de l'eau). */
   foot?: Expr;
+  /** Raccord au pied : le membre s'élargit en rejoignant son porteur, presque tangent à lui (0 = angle vif, 1 = large raccord). */
+  fillet?: Expr;
   /** Pièce (couche) qui reçoit l'aplat. Absente : pas d'aplat (un simple trait). */
   piece?: string;
   /** Trait de contour : son épaisseur (en parts de la taille) et sa pièce. */
@@ -65,7 +67,7 @@ export interface Rule {
   /** Décalage le long du chemin, en parts de l'écart entre deux poses (du jeu). */
   jitter?: Expr;
   /** Réglages de la sous-forme remplacés pour cette pose (mêmes clés que FormDef). */
-  set?: Partial<Record<'width' | 'bend' | 'bendPow' | 'taper' | 'foot' | 'ribs', Expr>>;
+  set?: Partial<Record<'width' | 'bend' | 'bendPow' | 'taper' | 'foot' | 'fillet' | 'ribs', Expr>>;
 }
 
 export interface ParamDef {
@@ -173,6 +175,7 @@ function build(name: string, f: FormDef, at: Frame, size: number, angle: number,
   const bp = Math.max(0.2, val('bendPow', 1));
   const taper = Math.max(0, val('taper', 1));
   const foot = Math.max(0, Math.min(4, val('foot', 1)));
+  const fillet = Math.max(0, Math.min(2, val('fillet', 0)));
   const a0 = rad(angle);
   const N = Math.max(8, Math.min(56, Math.round(8 + Math.abs(bend) * 6)));
   const spine: Frame[] = [];
@@ -187,7 +190,7 @@ function build(name: string, f: FormDef, at: Frame, size: number, angle: number,
     spine.push({ p, d, n });
     // l'épaisseur : pleine (ou réduite au pied) puis effilée jusqu'au bout
     const rise = foot === 1 ? 1 : foot + (1 - foot) * Math.min(1, u / 0.3) * (2 - Math.min(1, u / 0.3));
-    half.push((width / 2) * rise * (taper > 0 ? Math.pow(1 - u, taper) : 1));
+    half.push((width / 2) * (rise * (taper > 0 ? Math.pow(1 - u, taper) : 1) + (fillet && u < 0.25 ? fillet * Math.pow(1 - u / 0.25, 4) : 0)));
   }
   const outer = spine.map((s, k) => ({ x: s.p.x + s.n.x * half[k]!, y: s.p.y + s.n.y * half[k]! }));
   const inner = spine.map((s, k) => ({ x: s.p.x - s.n.x * half[k]!, y: s.p.y - s.n.y * half[k]! }));
@@ -378,9 +381,19 @@ function boxOf(g: Grown): [number, number, number, number] {
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys) + g.depth];
 }
 
+/** Un trait laissé à l'écran : sa pièce, son épaisseur, ses points, fermé ou non. */
+export interface Line {
+  piece: string;
+  width: number;
+  pts: Pt[];
+  closed: boolean;
+}
+
 export interface Pieces {
   /** Par pièce : ses anneaux (aplat réuni, ou traits réunis). */
   rings: Record<string, Pt[][]>;
+  /** Traits à tracer par l'écran (rendu assemblé) : le contour visible de chaque ensemble et le bord des zones. */
+  lines: Line[];
   box: { x0: number; y0: number; x1: number; y1: number };
 }
 
@@ -409,25 +422,53 @@ export function pieces(def: ShapeDef, g: Grown): Pieces {
         y1 = Math.max(y1, p.y);
       }
   }
-  return { rings: out, box: { x0, y0, x1, y1 } };
+  return { rings: out, lines: [], box: { x0, y0, x1, y1 } };
 }
 
 const minus = (a: MultiPolygon, b: MultiPolygon): MultiPolygon => (a.length && b.length ? bool('difference', a, b, a) : a);
 
-/** Le trait qui suit des anneaux fermés, par tronçons courts réunis (un long ruban se recoupe lui-même dans les creux). */
-function inkOf(mp: MultiPolygon, w: number): MultiPolygon {
-  const bits: MultiPolygon[] = [];
+/** Le point est-il dans la surface (parité sur les anneaux de chaque polygone) ? */
+function inside(mp: MultiPolygon, x: number, y: number): boolean {
+  for (const pg of mp) {
+    let odd = false;
+    for (const R of pg)
+      for (let i = 0, j = R.length - 1; i < R.length; j = i++) {
+        const [a, b] = [R[i]!, R[j]!];
+        if (a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) odd = !odd;
+      }
+    if (odd) return true;
+  }
+  return false;
+}
+
+/**
+ * Les traits visibles d'un contour : chaque anneau, coupé là où `hidden` le cache (ce qui passe devant, ou le bord du cadre).
+ * Rien n'est calculé en polygones : c'est l'écran qui trace le trait, à son épaisseur.
+ */
+function edgesOf(mp: MultiPolygon, piece: string, width: number, hidden: (x: number, y: number) => boolean): Line[] {
+  const out: Line[] = [];
   for (const pg of mp)
-    for (const R of pg) {
-      const pts = R.map(([x, y]) => ({ x, y }));
-      if (pts.length < 4) continue;
-      const loop = [...pts, pts[1]!];
-      for (let k = 0; k < loop.length - 1; k += 10) {
-        const ring = strand(loop.slice(k, k + 12), () => w);
-        if (ring.length > 2) bits.push([poly(ring)]);
+    for (const R0 of pg) {
+      const R = open(R0);
+      if (R.length < 3) continue;
+      const seen = R.map(([x, y]) => !hidden(x, y));
+      if (seen.every(Boolean)) {
+        out.push({ piece, width, closed: true, pts: R.map(([x, y]) => ({ x, y })) });
+        continue;
+      }
+      // on part d'un point caché pour ne pas couper un tronçon visible en deux
+      const from = seen.indexOf(false);
+      let run: Pt[] = [];
+      for (let k = 1; k <= R.length; k++) {
+        const i = (from + k) % R.length;
+        if (seen[i]) run.push({ x: R[i]![0], y: R[i]![1] });
+        else {
+          if (run.length > 1) out.push({ piece, width, closed: false, pts: run });
+          run = [];
+        }
       }
     }
-  return unionAll(bits);
+  return out;
 }
 
 /**
@@ -471,6 +512,7 @@ function soften(mp: MultiPolygon, r: number, pin?: (x: number, y: number) => boo
  * l'ensemble posé après passe devant et cache ce qu'il recouvre ; la nappe de base passe devant tout. Les pièces d'aplat
  * sont des zones incluses dans ce chemin (la dernière de `pieces` l'emporte), les stries restent dans leur zone, et le
  * trait suit le contour résultant, le bord des zones et les coutures (le `contour` d'une sous-forme, gardé dans le chemin).
+ * Le trait de contour n'est pas calculé : il sort en lignes (`lines`) que l'écran trace.
  */
 function assembled(def: ShapeDef, g: Grown): Pieces {
   const order = def.pieces;
@@ -483,16 +525,18 @@ function assembled(def: ShapeDef, g: Grown): Pieces {
   const r = Math.max(0, evalExpr(ink.smooth, { L: g.width }, 0));
   const zones: Record<string, MultiPolygon[]> = {};
   const inks: MultiPolygon[] = [];
+  const lines: Line[] = [];
+  const off = (x: number, y: number) => ground.length > 0 && (x < frame[0] - 1e-6 || x > frame[2] + 1e-6);
   let cover = ground;
   for (let gi = groups.length - 1; gi >= 0; gi--) {
     const nodes = groups[gi] ?? [];
     const fill: Record<string, MultiPolygon> = {};
-    const lines: Record<string, MultiPolygon[]> = {};
+    const marks: Record<string, MultiPolygon[]> = {};
     for (const k of order) {
       const list = nodes.filter((n) => n.piece === k && n.ring.length > 2).map((n) => [poly(n.ring)] as MultiPolygon);
       if (list.length) fill[k] = unionAll(list);
     }
-    for (const n of nodes) for (const st of n.strokes) if (st.ring.length > 2) (lines[st.piece] ??= []).push([poly(st.ring)]);
+    for (const n of nodes) for (const st of n.strokes) if (st.ring.length > 2) (marks[st.piece] ??= []).push([poly(st.ring)]);
     const whole = soften(unionAll(Object.values(fill)), r);
     // les zones : la première pièce est le corps du chemin ; les suivantes s'y incluent, la dernière l'emporte
     const first = order.find((k) => fill[k]);
@@ -505,29 +549,30 @@ function assembled(def: ShapeDef, g: Grown): Pieces {
     const body = minus(whole, unionAll(Object.values(kept)));
     if (first) (zones[first] ??= []).push(minus(body, cover));
     for (const [k, z] of Object.entries(kept)) (zones[k] ??= []).push(minus(z, cover));
-    for (const [k, list] of Object.entries(lines)) {
+    for (const [k, list] of Object.entries(marks)) {
       // les stries restent dans le corps, sous l'écume ; les coutures (traits à l'encre) dans tout le chemin
       const inside = bool('intersection', unionAll(list), k === ink.piece ? whole : body, []);
       if (k === ink.piece) inks.push(minus(inside, cover));
       else (zones[k] ??= []).push(minus(inside, cover));
     }
-    if (w > 0) inks.push(minus(unionAll([inkOf(whole, w), ...Object.values(kept).map((z) => inkOf(z, w * 0.7))]), cover));
+    if (w > 0) {
+      const front = cover;
+      const hidden = (x: number, y: number) => off(x, y) || inside(front, x, y);
+      lines.push(...edgesOf(whole, ink.piece, w, hidden), ...Object.values(kept).flatMap((z) => edgesOf(z, ink.piece, w * 0.7, hidden)));
+    }
     cover = unionAll([cover, whole]);
   }
-  // le chemin résultant : tout réuni, puis lissé (la nappe garde ses côtés et son fond droits)
-  const result = soften(cover, r, (x, y) => x < frame[0] + 1e-4 || x > frame[2] - 1e-4 || y > frame[3] - 1e-4);
-  const fillet = minus(result, cover);
+  // le chemin résultant : tout réuni (et lissé si la description le demande : la nappe garde ses côtés et son fond droits)
+  const result = r > 0 ? soften(cover, r, (x, y) => x < frame[0] + 1e-4 || x > frame[2] - 1e-4 || y > frame[3] - 1e-4) : cover;
+  const fillet = r > 0 ? minus(result, cover) : [];
   if (def.ground && (ground.length || fillet.length)) (zones[def.ground.piece] ??= []).push(ground, fillet);
-  if (w > 0) {
-    // le trait des ensembles s'efface là où le lissage a comblé une jonction
-    const near = fillet.length ? unionAll([fillet, inkOf(fillet, w * 3)]) : [];
-    zones[ink.piece] = [minus(unionAll(inks), near), inkOf(result, w)];
-  }
-  const side: MultiPolygon = [poly([{ x: frame[0], y: frame[1] - 1e3 }, { x: frame[2], y: frame[1] - 1e3 }, { x: frame[2], y: frame[3] + w }, { x: frame[0], y: frame[3] + w }])];
+  if (inks.length) zones[ink.piece] = inks;
+  // une nappe de base borne la forme : rien ne dépasse de ses côtés (un pied de vague au bord du dessin)
+  const side: MultiPolygon = [poly([{ x: frame[0], y: frame[1] - 1e3 }, { x: frame[2], y: frame[1] - 1e3 }, { x: frame[2], y: frame[3] }, { x: frame[0], y: frame[3] }])];
+  if (w > 0) lines.push(...edgesOf(ground.length ? bool('intersection', result, side, result) : result, ink.piece, w, () => false));
   const out: Pieces['rings'] = {};
   let [x0, y0, x1, y1] = boxOf(g);
   for (const [k, list] of Object.entries(zones)) {
-    // une nappe de base borne la forme : rien ne dépasse de ses côtés (un pied de vague au bord du dessin)
     const whole = unionAll(list);
     const rs = (ground.length ? bool('intersection', whole, side, whole) : whole).flatMap((pg) => pg.map((R) => open(R).map(([x, y]) => ({ x, y }))));
     if (!rs.length) continue;
@@ -540,7 +585,7 @@ function assembled(def: ShapeDef, g: Grown): Pieces {
         y1 = Math.max(y1, q.y);
       }
   }
-  return { rings: out, box: { x0, y0, x1, y1 } };
+  return { rings: out, lines, box: { x0, y0, x1, y1 } };
 }
 
 /** La silhouette entière (tous les aplats réunis, nappe comprise) : la forme vue comme une seule pièce. */
