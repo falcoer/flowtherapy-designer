@@ -6,6 +6,21 @@ import { GENERATORS } from '../src/stickers';
 const wave = SHAPE_GENERATORS.wave!;
 const mountain = SHAPE_GENERATORS.mountain!;
 const cloud = SHAPE_GENERATORS.cloud!;
+const arch = SHAPE_GENERATORS.arch!;
+/** Un ∩ : jambes verticales de x0 et x1 jusqu'à y1, voûte en demi-cercle (ou en ogive : pointu) au-dessus de yS. */
+const arc = (x0: number, x1: number, yS: number, y1: number, pointed = false) => {
+  const r = (x1 - x0) / 2;
+  const cx = (x0 + x1) / 2;
+  const up = Array.from({ length: 30 }, (_, i) => ({ x: x0, y: y1 - ((y1 - yS) * i) / 29 }));
+  const top = Array.from({ length: 61 }, (_, i) => {
+    const t = i / 60;
+    const x = x0 + (x1 - x0) * t;
+    const y = pointed ? yS - 1.6 * r * (1 - Math.abs(2 * t - 1)) ** 0.8 : yS - r * Math.sin(Math.PI * t);
+    return { x, y };
+  });
+  const down = up.map((p) => ({ x: x1, y: p.y })).reverse();
+  return [...up, ...top, ...down];
+};
 const ALL = [...GENERATORS, ...Object.values(SHAPE_GENERATORS)];
 /** Trait ondulé : n bosses entre x0 et x1, autour de y, amplitude amp (y vers le bas). */
 const wavy = (n: number, x0 = 100, x1 = 900, y = 500, amp = 80) =>
@@ -147,5 +162,34 @@ describe('reconnaissance du tracé', () => {
     expect(box.x).toBeGreaterThan(ext.x0 - 0.25 * (ext.x1 - ext.x0));
     expect(box.y).toBeLessThan(ext.y0 + 1);
     expect(box.y + box.h).toBeCloseTo(ext.y1, -1);
+  });
+
+  it('un ∩ propose l’arche en tête ; ses piliers vont aux pieds du trait, ou à la marge basse tout près', () => {
+    const g = readGesture(arc(300, 600, 300, 600));
+    expect(g.bumps.length).toBe(1);
+    expect(rankGenerators(ALL, g)[0]?.gen).toBe(arch);
+    const ext = extentOf(arch.gesture!, g, edges, 30);
+    expect(ext.y1).toBeCloseTo(600, 0);
+    expect(ext.pins.bottom).toBeUndefined();
+    const { set, box } = arch.fromGesture!(newAnim(arch), g, ext);
+    expect(box.w / box.h).toBeCloseTo(arch.ratio(newAnim(arch, set)), 6);
+    expect(box.x).toBeCloseTo(300, 0);
+    expect(box.y + box.h).toBeCloseTo(600, 0);
+    // le haut de l'arche tombe près du haut du trait
+    expect(Math.abs(box.y - g.bounds.y0)).toBeLessThan(40);
+    expect(Number(set.point)).toBeLessThan(0.3);
+    // pieds tout près de la marge basse : posés dessus et accrochés
+    const near = extentOf(arch.gesture!, readGesture(arc(300, 600, 300, 725)), edges, 30);
+    expect(near.y1).toBe(740);
+    expect(near.pins.bottom).toBe('margin');
+  });
+
+  it('un ∩ pointu donne une ogive ; une colline basse reste à la vague', () => {
+    const g = readGesture(arc(300, 600, 400, 650, true));
+    expect(rankGenerators(ALL, g)[0]?.gen).toBe(arch);
+    const { set } = arch.fromGesture!(newAnim(arch), g, extentOf(arch.gesture!, g, edges, 30));
+    expect(Number(set.point)).toBeGreaterThan(0.5);
+    const hill = readGesture(wavy(1, 100, 900, 500, 120));
+    expect(rankGenerators(ALL, hill)[0]?.gen).toBe(wave);
   });
 });
