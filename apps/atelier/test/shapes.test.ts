@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { compile, evalExpr } from '../src/shapes/expr';
 import { plume, vagueEstampe } from '../src/shapes/defs';
 import { grow, pieces } from '../src/shapes/tree';
+import { compatible, materialize, readGesture, refine } from '../src/shapes/gesture';
 
 describe('expressions du langage de formes', () => {
   it('calcule avec priorités, fonctions et variables', () => {
@@ -74,5 +75,69 @@ describe('moteur de formes en arbre', () => {
     const g = grow({ ...plume, maxForms: 50 }, { detail: 4 });
     expect(g.nodes.length).toBeLessThanOrEqual(50);
     expect(g.capped).toBe(true);
+  });
+});
+
+describe('du geste à la forme', () => {
+  const bell = (u: number, c: number, w: number) => Math.exp(-Math.pow((u - c) / w, 2));
+  // un trait horizontal à trois bosses (y vers le bas), avec un léger tremblé
+  const houle = Array.from({ length: 90 }, (_, i) => {
+    const u = i / 89;
+    return { x: 40 + 560 * u, y: 300 - 150 * bell(u, 0.22, 0.09) - 70 * bell(u, 0.52, 0.07) - 105 * bell(u, 0.8, 0.08) + 3 * Math.sin(i * 1.7) };
+  });
+  const trait = Array.from({ length: 40 }, (_, i) => ({ x: 100 + 3 * i + 20 * Math.sin(i / 12), y: 400 - 8 * i }));
+
+  it('lit une houle : sa zone, ses bosses à leur place et à leur hauteur', () => {
+    const g = readGesture(houle);
+    expect(g.allure).toBe('houle');
+    expect(g.bumps).toHaveLength(3);
+    expect(g.bumps.map((b) => Math.round((b.x - 40) / 56))).toEqual([2, 5, 8]);
+    expect(g.bumps[0]!.height).toBeGreaterThan(g.bumps[2]!.height);
+    expect(g.bumps[2]!.height).toBeGreaterThan(g.bumps[1]!.height);
+    expect(Math.abs(g.bumps[0]!.height - 150)).toBeLessThan(25);
+    expect(compatible(g)).toContain('vagueEstampe');
+  });
+  it('lit la même houle dessinée de droite à gauche', () => {
+    expect(readGesture([...houle].reverse()).bumps).toHaveLength(3);
+  });
+  it('lit un trait simple et une boucle', () => {
+    expect(readGesture(trait).allure).toBe('trait');
+    expect(compatible(readGesture(trait))).toContain('plumeTrait');
+    const loop = Array.from({ length: 50 }, (_, i) => ({ x: 100 + 50 * Math.cos(i / 8), y: 100 + 50 * Math.sin(i / 8) }));
+    expect(readGesture(loop).allure).toBe('boucle');
+    expect(materialize(readGesture(loop))).toBeNull();
+  });
+  it('pose une lame par bosse, dont la crête arrive au sommet dessiné', () => {
+    const g = readGesture(houle);
+    const m = materialize(g)!;
+    expect(m.start.anchors).toHaveLength(3);
+    const lames = grow(m.def, { detail: 1 }, 0, m.start).nodes;
+    expect(lames).toHaveLength(3);
+    lames.forEach((n, i) => {
+      const top = n.ring.map(m.toPage).reduce((a, b) => (b.y < a.y ? b : a));
+      expect(Math.abs(top.y - g.bumps[i]!.y)).toBeLessThan(0.2 * g.bumps[i]!.height);
+      expect(Math.abs(top.x - g.bumps[i]!.x)).toBeLessThan(0.5 * g.bumps[i]!.width);
+    });
+  });
+  it('la plume suit le trait dessiné', () => {
+    const m = materialize(readGesture(trait))!;
+    const p = pieces(m.def, grow(m.def, { detail: 1 }, 0, m.start));
+    const tip = m.toPage(m.start.base![m.start.base!.length - 1]!);
+    expect(Math.hypot(tip.x - trait[39]!.x, tip.y - trait[39]!.y)).toBeLessThan(2);
+    expect(p.rings.tige!.length).toBeGreaterThan(0);
+    expect(p.rings.barbes!.length).toBeGreaterThan(0);
+  });
+  it("s'arrête au détail que le temps accordé permet", () => {
+    const m = materialize(readGesture(trait))!;
+    // horloge d'essai : chaque étape « coûte » 100 ms
+    let clock = 0;
+    const tick = () => (clock += 50);
+    expect(refine(m, 10, 0, 4, tick).detail).toBe(1);
+    clock = 0;
+    expect(refine(m, 1e6, 0, 4, tick).detail).toBe(4);
+    clock = 0;
+    const mid = refine(m, 500, 0, 4, tick).detail;
+    expect(mid).toBeGreaterThan(1);
+    expect(mid).toBeLessThan(4);
   });
 });

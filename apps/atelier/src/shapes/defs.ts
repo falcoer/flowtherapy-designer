@@ -40,7 +40,7 @@ export const vagueEstampe: ShapeDef = {
     goutte: { disc: true, width: 1, piece: 'ecume' },
   },
   rules: [
-    { on: 'base', pose: 'lame', from: 0.22, to: 0.8, count: 'vagues', size: 'hauteur*(0.9 + 0.5*rnd + 0.9*max(0, 1 - i))', angle: '93 + 10*rnd2', jitter: 0.4 },
+    { on: 'base', pose: 'lame', anchored: true, anchorSize: 'a', from: 0.22, to: 0.8, count: 'vagues', size: 'hauteur*(0.9 + 0.5*rnd + 0.9*max(0, 1 - i))', angle: '93 + 10*rnd2', jitter: 0.4 },
     { on: 'lame', pose: 'langue', level: 2, from: 0.3, to: 0.72, count: 3, size: 'L*(0.28 + 0.14*rnd)', angle: 50, side: 'out', lift: -0.4, jitter: 0.6 },
     { on: 'lame', pose: 'ourlet', level: 2, from: 0.42, to: 1, count: 24, size: 'W*0.12 + L*0.035*(0.6 + 0.8*rnd)', side: 'in', lift: -0.5 },
     { on: 'lame', pose: 'griffe', level: 2, from: 0.45, to: 1, count: '4 + 7*ecume', size: 'L*(0.07 + 0.12*griffes)*(0.6 + 0.8*rnd)', angle: '40 + 30*rnd', side: 'in', jitter: 0.4 },
@@ -89,4 +89,18 @@ export const plume: ShapeDef = {
   pieces: ['barbes', 'tige', 'stries'],
 };
 
-export const SHAPE_DEFS: Record<string, ShapeDef> = { vagueEstampe, plume };
+/**
+ * Plume sur un trait : le trait dessiné est la tige, les barbes s'y posent directement. Mêmes réglages que la plume,
+ * sans la courbure (c'est le trait qui la donne).
+ */
+export const plumeTrait: ShapeDef = {
+  name: 'Plume sur un trait',
+  params: plume.params.filter((p) => p.key !== 'courbure'),
+  base: { length: 1.6, stroke: { width: 0.022, piece: 'tige' } },
+  forms: { barbe: plume.forms.barbe!, duvet: plume.forms.duvet!, barbule: plume.forms.barbule! },
+  rules: plume.rules.filter((r) => r.on !== 'base').map((r) => (r.on === 'tige' ? { ...r, on: 'base' } : r)),
+  maxForms: 2500,
+  pieces: plume.pieces,
+};
+
+export const SHAPE_DEFS: Record<string, ShapeDef> = { vagueEstampe, plume, plumeTrait };

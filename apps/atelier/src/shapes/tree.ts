@@ -43,6 +43,13 @@ export interface Rule {
   pose: string;
   /** Niveau de détail à partir duquel la règle joue (1 par défaut). */
   level?: number;
+  /**
+   * Pose aux ancres données avec le chemin de départ (les bosses lues dans un geste) au lieu d'une répartition régulière :
+   * une sous-forme par ancre, à sa place, et l'expression `anchorSize` (qui lit `a`, la taille de l'ancre) remplace `size`.
+   * Sans ancres, la règle joue comme les autres.
+   */
+  anchored?: boolean;
+  anchorSize?: Expr;
   /** Plage sur le chemin (0..1) et nombre de sous-formes. */
   from?: Expr;
   to?: Expr;
@@ -75,7 +82,7 @@ export interface ShapeDef {
   name: string;
   params: ParamDef[];
   /** Chemin de départ : une ligne horizontale (longueur) ; les règles `on: 'base'` s'y posent. */
-  base: { length: Expr };
+  base: { length: Expr; /** Le chemin de départ est lui-même dessiné (une tige) : son épaisseur, en parts de sa longueur, et sa pièce. */ stroke?: { width: Expr; piece: string } };
   /** Nappe sous la ligne de base (une eau) : sa profondeur et sa pièce. */
   ground?: { depth: Expr; piece: string };
   forms: Record<string, FormDef>;
@@ -220,8 +227,21 @@ function frameAt(spine: Frame[], half: number[], s: number, side: 1 | -1 | 0): {
   return { f: { p: side === 0 ? p : { x: p.x + n.x * h, y: p.y + n.y * h }, d, n }, w: h * 2 };
 }
 
+/** Une ancre sur le chemin de départ : sa place (0..1 le long du chemin) et sa taille. */
+export interface Anchor {
+  s: number;
+  size: number;
+}
+/** Ce qu'un geste apporte au déploiement : le chemin de départ (dans les unités de la description) et ses ancres. */
+export interface Start {
+  base?: Pt[];
+  anchors?: Anchor[];
+}
+
 export interface Grown {
   nodes: Node[];
+  /** Le chemin de départ, de gauche à droite. */
+  base: Pt[];
   width: number;
   depth: number;
   /** Vrai si le plafond de formes a coupé le déploiement. */
@@ -233,18 +253,31 @@ export interface Grown {
  * les règles qui la visent, niveau après niveau, jusqu'au détail demandé (`detail`), à la taille minimale ou au plafond.
  * `t` est le temps (0..1, une boucle) ; `seed` la graine.
  */
-export function grow(def: ShapeDef, values: Record<string, number> = {}, t = 0): Grown {
+export function grow(def: ShapeDef, values: Record<string, number> = {}, t = 0, start: Start = {}): Grown {
   const P: Env = { t, seed: 1, detail: 3 };
   for (const p of def.params) P[p.key] = values[p.key] ?? p.def;
   if (values.seed !== undefined) P.seed = values.seed;
   if (values.detail !== undefined) P.detail = values.detail;
-  const W = Math.max(0.1, evalExpr(def.base.length, P, 1));
   const depth = def.ground ? Math.max(0, evalExpr(def.ground.depth, P, 0)) : 0;
   const max = def.maxForms ?? 1500;
   const minSize = def.minSize ?? 0.006;
   const nodes: Node[] = [];
   let capped = false;
-  const base: Frame[] = Array.from({ length: 33 }, (_, k) => ({ p: { x: (W * k) / 32, y: 0 }, d: { x: 1, y: 0 }, n: { x: 0, y: -1 } }));
+  // le chemin de départ : celui du geste, ou une ligne horizontale ; son côté extérieur est le dessus
+  const flat = Math.max(0.1, evalExpr(def.base.length, P, 1));
+  const line: Pt[] = start.base && start.base.length > 1 ? start.base : Array.from({ length: 33 }, (_, k) => ({ x: (flat * k) / 32, y: 0 }));
+  const base: Frame[] = line.map((p, k) => {
+    const [a, b] = [line[Math.max(0, k - 1)]!, line[Math.min(line.length - 1, k + 1)]!];
+    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const d = { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+    return { p, d, n: { x: d.y, y: -d.x } };
+  });
+  const W = line.reduce((sum, p, k) => (k ? sum + Math.hypot(p.x - line[k - 1]!.x, p.y - line[k - 1]!.y) : 0), 0);
+  P.L = W;
+  if (def.base.stroke) {
+    const w = evalExpr(def.base.stroke.width, P, 0.02) * W;
+    nodes.push({ form: 'base', root: 0, depth: 0, size: W, piece: def.base.stroke.piece, ring: strand(line, (u) => w * Math.pow(1 - u, 0.9)), spine: base, half: base.map(() => 0), strokes: [] });
+  }
   let roots = 0;
   const visit = (on: string, spine: Frame[], half: number[], L: number, d: number, path: number, root = -1) => {
     def.rules.forEach((r, ri) => {
@@ -252,7 +285,8 @@ export function grow(def: ShapeDef, values: Record<string, number> = {}, t = 0):
       const f = def.forms[r.pose];
       if (!f) return;
       const env0: Env = { ...P, d, L, s: 0, i: 0, n: 1, u: 0, W: 0, rnd: 0, rnd2: 0, rnd3: 0 };
-      const n = Math.max(0, Math.min(200, Math.round(evalExpr(r.count, env0, 1))));
+      const anchors = r.anchored && on === 'base' && start.anchors?.length ? start.anchors : null;
+      const n = anchors ? anchors.length : Math.max(0, Math.min(200, Math.round(evalExpr(r.count, env0, 1))));
       const [s0, s1] = [evalExpr(r.from, env0, 0), evalExpr(r.to, env0, 1)];
       for (let i = 0; i < n; i++) {
         if (nodes.length >= max) {
@@ -264,12 +298,13 @@ export function grow(def: ShapeDef, values: Record<string, number> = {}, t = 0):
         const rnd = hash(P.seed!, d, ri, i, path, 1);
         const env: Env = { ...env0, i, n, u, rnd, rnd2: hash(P.seed!, d, ri, i, path, 2), rnd3: hash(P.seed!, d, ri, i, path, 3) };
         const jit = evalExpr(r.jitter, env, 0) * (n > 1 ? (s1 - s0) / (n - 1) : 0) * (env.rnd3! - 0.5);
-        const s = Math.max(0, Math.min(1, s0 + (s1 - s0) * (n > 1 ? u : 1) + jit));
+        const s = anchors ? anchors[i]!.s : Math.max(0, Math.min(1, s0 + (s1 - s0) * (n > 1 ? u : 1) + jit));
+        if (anchors) env.a = anchors[i]!.size;
         env.s = s;
         const side: 1 | -1 | 0 = r.side === 'axis' ? 0 : r.side === 'in' ? -1 : r.side === 'both' ? (i % 2 ? -1 : 1) : 1;
         const at = frameAt(spine, half, s, side);
         env.W = at.w;
-        const size = evalExpr(r.size, env, 0.1);
+        const size = evalExpr(anchors ? (r.anchorSize ?? r.size) : r.size, env, 0.1);
         if (size < minSize) continue;
         const lift = evalExpr(r.lift, env, 0) * size;
         const fr: Frame = lift ? { ...at.f, p: { x: at.f.p.x + at.f.n.x * lift, y: at.f.p.y + at.f.n.y * lift } } : at.f;
@@ -281,7 +316,7 @@ export function grow(def: ShapeDef, values: Record<string, number> = {}, t = 0):
     });
   };
   visit('base', base, base.map(() => 0), W, 1, 0);
-  return { nodes, width: W, depth, capped };
+  return { nodes, base: line, width: W, depth, capped };
 }
 
 // --- rendu en pièces (aplats réunis + traits), pour l'atelier ---
@@ -330,6 +365,19 @@ function unionAll(list: MultiPolygon[]): MultiPolygon {
 
 const open = (R: [number, number][]) => (R.length > 1 && R[0]![0] === R[R.length - 1]![0] && R[0]![1] === R[R.length - 1]![1] ? R.slice(0, -1) : R);
 
+/** La nappe sous le chemin de départ : du chemin jusqu'à `depth` sous son point le plus bas. */
+function groundOf(def: ShapeDef, g: Grown): MultiPolygon {
+  if (!def.ground || !(g.depth > 0)) return [];
+  const [a, b] = [g.base[0]!, g.base[g.base.length - 1]!];
+  const bottom = Math.max(...g.base.map((p) => p.y)) + g.depth;
+  return [poly([...g.base, { x: b.x, y: bottom }, { x: a.x, y: bottom }])];
+}
+function boxOf(g: Grown): [number, number, number, number] {
+  const xs = g.base.map((p) => p.x);
+  const ys = g.base.map((p) => p.y);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys) + g.depth];
+}
+
 export interface Pieces {
   /** Par pièce : ses anneaux (aplat réuni, ou traits réunis). */
   rings: Record<string, Pt[][]>;
@@ -345,9 +393,9 @@ export function pieces(def: ShapeDef, g: Grown): Pieces {
     if (n.piece && n.ring.length > 2) (fills[n.piece] ??= []).push([poly(n.ring)]);
     for (const s of n.strokes) if (s.ring.length > 2) (lines[s.piece] ??= []).push([poly(s.ring)]);
   }
-  if (def.ground && g.depth > 0) (fills[def.ground.piece] ??= []).push([poly([{ x: 0, y: -0.001 }, { x: g.width, y: -0.001 }, { x: g.width, y: g.depth }, { x: 0, y: g.depth }])]);
+  if (def.ground && g.depth > 0) (fills[def.ground.piece] ??= []).push(groundOf(def, g));
   const out: Pieces['rings'] = {};
-  let [x0, y0, x1, y1] = [0, 0, g.width, g.depth];
+  let [x0, y0, x1, y1] = boxOf(g);
   for (const [k, list] of [...Object.entries(fills), ...Object.entries(lines)]) {
     const u = unionAll(list);
     // polygon-clipping referme ses anneaux (dernier point = premier) ; une pièce d'un seul polygone ne passe pas par lui
@@ -429,7 +477,8 @@ function assembled(def: ShapeDef, g: Grown): Pieces {
   const ink = def.outline!;
   const groups: Node[][] = [];
   for (const n of g.nodes) (groups[n.root] ??= []).push(n);
-  const ground: MultiPolygon = def.ground && g.depth > 0 ? [poly([{ x: 0, y: 0 }, { x: g.width, y: 0 }, { x: g.width, y: g.depth }, { x: 0, y: g.depth }])] : [];
+  const ground = groundOf(def, g);
+  const frame = boxOf(g);
   const w = Math.max(0, evalExpr(ink.width, { L: g.width }, 0.01));
   const r = Math.max(0, evalExpr(ink.smooth, { L: g.width }, 0));
   const zones: Record<string, MultiPolygon[]> = {};
@@ -465,8 +514,8 @@ function assembled(def: ShapeDef, g: Grown): Pieces {
     if (w > 0) inks.push(minus(unionAll([inkOf(whole, w), ...Object.values(kept).map((z) => inkOf(z, w * 0.7))]), cover));
     cover = unionAll([cover, whole]);
   }
-  // le chemin résultant : tout réuni, puis lissé (la nappe garde ses bords droits sous la ligne d'eau)
-  const result = soften(cover, r, (_x, y) => y > 1e-4);
+  // le chemin résultant : tout réuni, puis lissé (la nappe garde ses côtés et son fond droits)
+  const result = soften(cover, r, (x, y) => x < frame[0] + 1e-4 || x > frame[2] - 1e-4 || y > frame[3] - 1e-4);
   const fillet = minus(result, cover);
   if (def.ground && (ground.length || fillet.length)) (zones[def.ground.piece] ??= []).push(ground, fillet);
   if (w > 0) {
@@ -474,10 +523,13 @@ function assembled(def: ShapeDef, g: Grown): Pieces {
     const near = fillet.length ? unionAll([fillet, inkOf(fillet, w * 3)]) : [];
     zones[ink.piece] = [minus(unionAll(inks), near), inkOf(result, w)];
   }
+  const side: MultiPolygon = [poly([{ x: frame[0], y: frame[1] - 1e3 }, { x: frame[2], y: frame[1] - 1e3 }, { x: frame[2], y: frame[3] + w }, { x: frame[0], y: frame[3] + w }])];
   const out: Pieces['rings'] = {};
-  let [x0, y0, x1, y1] = [0, 0, g.width, g.depth];
+  let [x0, y0, x1, y1] = boxOf(g);
   for (const [k, list] of Object.entries(zones)) {
-    const rs = unionAll(list).flatMap((pg) => pg.map((R) => open(R).map(([x, y]) => ({ x, y }))));
+    // une nappe de base borne la forme : rien ne dépasse de ses côtés (un pied de vague au bord du dessin)
+    const whole = unionAll(list);
+    const rs = (ground.length ? bool('intersection', whole, side, whole) : whole).flatMap((pg) => pg.map((R) => open(R).map(([x, y]) => ({ x, y }))));
     if (!rs.length) continue;
     out[k] = rs;
     for (const R of rs)
@@ -494,6 +546,7 @@ function assembled(def: ShapeDef, g: Grown): Pieces {
 /** La silhouette entière (tous les aplats réunis, nappe comprise) : la forme vue comme une seule pièce. */
 export function silhouette(def: ShapeDef, g: Grown): Pt[][] {
   const list = g.nodes.filter((n) => n.piece && n.ring.length > 2).map((n) => [poly(n.ring)] as MultiPolygon);
-  if (def.ground && g.depth > 0) list.push([poly([{ x: 0, y: 0 }, { x: g.width, y: 0 }, { x: g.width, y: g.depth }, { x: 0, y: g.depth }])]);
+  const ground = groundOf(def, g);
+  if (ground.length) list.push(ground);
   return unionAll(list).flatMap((pg) => pg.map((R) => open(R).map(([x, y]) => ({ x, y }))));
 }
