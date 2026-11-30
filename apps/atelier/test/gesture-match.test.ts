@@ -7,6 +7,24 @@ const wave = SHAPE_GENERATORS.wave!;
 const mountain = SHAPE_GENERATORS.mountain!;
 const cloud = SHAPE_GENERATORS.cloud!;
 const arch = SHAPE_GENERATORS.arch!;
+/** Contour fermé passant par des sommets (un peu tremblé, comme à main levée). */
+const shapeOf = (vs: Array<[number, number]>, per = 30) =>
+  vs.flatMap(([x, y], i) => {
+    const [x1, y1] = vs[(i + 1) % vs.length]!;
+    return Array.from({ length: per }, (_, k) => ({ x: x + ((x1 - x) * k) / per + 1.5 * Math.sin(k * 1.7 + i), y: y + ((y1 - y) * k) / per + 1.5 * Math.cos(k * 1.3 + i) }));
+  });
+const ellipseOf = (a: number, b: number, rot = 0) =>
+  Array.from({ length: 120 }, (_, i) => {
+    const t = (2 * Math.PI * i) / 120;
+    const [x, y] = [a * Math.cos(t), b * Math.sin(t)];
+    return { x: 500 + x * Math.cos(rot) - y * Math.sin(rot), y: 400 + x * Math.sin(rot) + y * Math.cos(rot) + 2 * Math.sin(7 * t) };
+  });
+const starOf = (n: number, r1: number, r2: number): Array<[number, number]> =>
+  Array.from({ length: 2 * n }, (_, i) => {
+    const a = -Math.PI / 2 + (Math.PI * i) / n;
+    const r = i % 2 ? r2 : r1;
+    return [500 + r * Math.cos(a), 400 + r * Math.sin(a)];
+  });
 /** Un ∩ : jambes verticales de x0 et x1 jusqu'à y1, voûte en demi-cercle (ou en ogive : pointu) au-dessus de yS. */
 const arc = (x0: number, x1: number, yS: number, y1: number, pointed = false) => {
   const r = (x1 - x0) / 2;
@@ -59,8 +77,10 @@ describe('reconnaissance du tracé', () => {
   });
 
   it('ni un rond, ni un trait droit, ni un trait vertical ne proposent la vague', () => {
-    // un rond ne propose que des surfaces fermées (le nuage), jamais la vague ni la montagne
-    expect(rankGenerators(ALL, readGesture(circle)).map((c) => c.gen.gesture!.input)).toEqual(['closed']);
+    // un rond ne propose que des surfaces fermées, jamais la vague ni la montagne
+    const r = rankGenerators(ALL, readGesture(circle));
+    expect(r.length).toBeGreaterThan(0);
+    expect(r.every((c) => c.gen.gesture!.input === 'closed')).toBe(true);
     expect(rankGenerators(ALL, readGesture(wavy(0)))).toEqual([]);
     const vertical = wavy(3).map((p) => ({ x: p.y, y: p.x }));
     expect(rankGenerators(ALL, readGesture(vertical))).toEqual([]);
@@ -191,5 +211,45 @@ describe('reconnaissance du tracé', () => {
     expect(Number(set.point)).toBeGreaterThan(0.5);
     const hill = readGesture(wavy(1, 100, 900, 500, 120));
     expect(rankGenerators(ALL, hill)[0]?.gen).toBe(wave);
+  });
+
+  it('surfaces fermées : chaque contour propose sa forme en tête', () => {
+    const top = (pts: Array<{ x: number; y: number }>) => rankGenerators(ALL, readGesture(pts))[0]?.gen.kind;
+    expect(top(circle)).toBe('circle');
+    expect(top(ellipseOf(260, 140))).toBe('oval');
+    expect(top(ellipseOf(260, 140, 0.6))).toBe('oval');
+    expect(top(shapeOf([[200, 250], [800, 250], [800, 550], [200, 550]]))).toBe('rounded');
+    expect(top(shapeOf([[500, 150], [750, 400], [500, 650], [250, 400]]))).toBe('diamond');
+    expect(top(shapeOf(starOf(3, 220, 110).filter((_, i) => i % 2 === 0)))).toBe('polystar');
+    expect(top(shapeOf(starOf(5, 220, 90), 12))).toBe('polystar');
+    expect(top(shapeOf(starOf(6, 220, 220 * Math.cos(Math.PI / 6)).filter((_, i) => i % 2 === 0), 24))).toBe('polystar');
+  });
+
+  it('surfaces fermées : ce que le trait règle (proportions, inclinaison, côtés, creux, arrondi), boîte au contour', () => {
+    const fit = (kind: string, pts: Array<{ x: number; y: number }>) => {
+      const gen = SHAPE_GENERATORS[kind]!;
+      const g = readGesture(pts);
+      const ext = extentOf(gen.gesture!, g, edges, 30);
+      const r = gen.fromGesture!(newAnim(gen), g, ext);
+      expect(r.box.w / r.box.h, kind).toBeCloseTo(gen.ratio(newAnim(gen, r.set)), 6);
+      return r;
+    };
+    const ov = fit('oval', ellipseOf(260, 140, 0.6));
+    expect(Number(ov.set.tilt)).toBeGreaterThan(25);
+    expect(Number(ov.set.tilt)).toBeLessThan(45);
+    expect(Number(ov.set.stretch)).toBeGreaterThan(0.35);
+    const rect = fit('rounded', shapeOf([[200, 250], [800, 250], [800, 550], [200, 550]]));
+    expect(Number(rect.set.round)).toBeLessThan(0.1);
+    expect(rect.box.x).toBeCloseTo(198, -1);
+    expect(rect.box.w).toBeGreaterThan(590);
+    const st = fit('polystar', shapeOf(starOf(5, 220, 90), 12));
+    expect(st.set.n).toBe(5);
+    expect(Number(st.set.inner)).toBeGreaterThan(0.4);
+    expect(st.set.turn).toBe(0);
+    const hex = fit('polystar', shapeOf(starOf(6, 220, 220 * Math.cos(Math.PI / 6)).filter((_, i) => i % 2 === 0), 24));
+    expect(hex.set.n).toBe(6);
+    expect(Number(hex.set.inner)).toBeLessThan(0.15);
+    const c = fit('circle', circle);
+    expect(c.box.w).toBeCloseTo(400, -1);
   });
 });
