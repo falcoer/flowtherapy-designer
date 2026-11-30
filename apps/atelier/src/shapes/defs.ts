@@ -53,13 +53,14 @@ export const vagueEstampe: ShapeDef = {
     // plus une vague est proche de la face, plus elle est courte (elle tourne plus serré)
     { on: 'lame', pose: 'veine', layer: '1 + i', from: 0.05, to: 0.3, count: '2 + min(detail, 3)', size: 'L*(0.84 - 1.1*s)', angle: 0, side: 'out', lift: '-(0.14 + 0.7*u)*W/(L*(0.84 - 1.1*s))' },
     { on: 'lame', pose: 'langue', level: 2, from: 0.3, to: 0.72, count: 3, size: 'L*(0.28 + 0.14*rnd)', angle: 50, side: 'out', lift: -0.4, jitter: 0.6 },
-    // rang de crête (couche 8) : un liseré fin et une rangée régulière de petites griffes
-    { on: 'lame', pose: 'ourlet', level: 2, layer: 8, from: 0.4, to: 1, count: 40, size: 'L*0.016*(0.5 + ecume)', side: 'out', lift: -0.5 },
-    { on: 'lame', pose: 'crochet', level: 2, layer: 8, from: 0.42, to: 0.98, count: '6 + 7*ecume', size: 'L*0.08*(0.85 + 0.3*rnd)*(0.5 + ecume)', angle: 62, side: 'out', lift: -0.1, jitter: 0.2 },
+    // rang d'écume à l'avant de la lame (couche 8), sous la crête : un liseré fin et une rangée régulière de petites griffes
+    { on: 'lame', pose: 'ourlet', level: 2, layer: 8, from: 0.7, to: 1, count: 22, size: 'L*0.016*(0.5 + ecume)', side: 'out', lift: -0.5 },
+    { on: 'lame', pose: 'crochet', level: 2, layer: 8, from: 0.72, to: 0.99, count: '4 + 5*ecume', size: 'L*0.08*(0.85 + 0.3*rnd)*(0.5 + ecume)', angle: 62, side: 'out', lift: -0.1, jitter: 0.2 },
+    // les arêtes : le bout avant de chaque vague emboîtée porte ses petites griffes, dans sa couche
+    { on: 'veine', pose: 'crochet', level: 2, from: 0.72, to: 0.98, count: '2 + 2*ecume', size: 'L*0.075*(0.85 + 0.3*rnd)*(0.5 + ecume)', angle: 60, side: 'out', lift: -0.1, jitter: 0.2 },
     // rang sous la lèvre (couche 9), avec les grandes griffes
     { on: 'lame', pose: 'ourlet', level: 3, layer: 9, from: 0.5, to: 1, count: 30, size: 'W*0.04 + L*0.01', side: 'in', lift: -0.5 },
     { on: 'lame', pose: 'griffe', level: 3, layer: 9, from: 0.62, to: 1, count: '2 + 4*ecume', size: 'L*(0.07 + 0.12*griffes)*(0.7 + 0.5*rnd)', angle: '40 + 20*rnd', side: 'in', jitter: 0.3 },
-    { on: 'langue', pose: 'crochet', level: 3, layer: 8, from: 0.45, to: 1, count: 5, size: 'L*0.18*(0.85 + 0.3*rnd)', angle: 60, side: 'in', lift: -0.12 },
     { on: 'griffe', pose: 'griffe', level: 4, from: 0.45, to: 0.75, count: 1, size: 'L*0.45', angle: '45 + 20*rnd', side: 'both' },
     { on: 'lame', pose: 'goutte', level: 4, layer: 11, from: 0.6, to: 0.95, count: '6*ecume', size: 'L*(0.012 + 0.014*rnd)', lift: '2 + 7*rnd2', side: 'out', jitter: 1 },
     // l'écume au pied : des rangs de petites griffes posés sur le niveau de l'eau, devant les lames, chaque rang devant le précédent
