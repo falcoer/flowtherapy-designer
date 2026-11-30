@@ -1,6 +1,7 @@
 import polygonClipping, { type MultiPolygon, type Polygon } from 'polygon-clipping';
 import { ringsToPath } from '../cut';
 import type { Pt } from '../model';
+import { scatterAlong, type Guide as Along } from '../scatter';
 import { cached, frac, numOf, type Anim, type Context, type Generator, type Param, type Preset, type Progress } from './kit';
 
 /*
@@ -168,6 +169,8 @@ function at(G: Guide[], L: number[], s: number): Guide {
   const dl = Math.hypot(d.x, d.y) || 1;
   return { p: { x: mix(a.p.x, b.p.x), y: mix(a.p.y, b.p.y) }, d: { x: d.x / dl, y: d.y / dl }, n: { x: d.y / dl, y: -d.x / dl }, room: mix(a.room, b.room), w: mix(a.w, b.w) };
 }
+/** La ligne guide vue par la répartition commune. */
+const along = (G: Guide[], L: number[]): Along<Guide> => ({ length: L[L.length - 1]!, at: (s) => at(G, L, s) });
 /** Un trait effilé autour d'une suite de points (largeur `w(t)`, t de 0 à 1 le long du trait). */
 function strand(pts: Pt[], w: (t: number) => number): Pt[] {
   const n = pts.length;
@@ -437,14 +440,18 @@ function foamOf(m: Morph, G: Guide[], h: number, r: () => number): MultiPolygon 
   while (s0 < tot && at(G, L, s0).w <= 0.02) s0 += tot / 200;
   if (m.foam === 'round') {
     // des boules qui se chevauchent, comme un nuage, plus grosses vers le bout
-    let s = s0;
-    while (s < tot) {
-      const g = at(G, L, s);
-      const rr = F * (0.45 + 0.55 * r()) * (0.45 + 0.55 * g.w);
-      const lift = rr * (0.15 + 0.35 * r());
-      pieces.push(poly(circle(g.p.x + g.n.x * lift, g.p.y + g.n.y * lift, rr)));
-      s += rr * (0.8 + 0.5 * r());
-    }
+    // répartition commune (scatter.ts), en mode historique : même suite, même ordre de tirage
+    const balls = scatterAlong(along(G, L), {
+      from: s0,
+      rand: r,
+      make: (g, d) => {
+        const rr = F * (0.45 + 0.55 * d.shape()) * (0.45 + 0.55 * g.w);
+        return { rr, lift: rr * (0.15 + 0.35 * d.warp()) };
+      },
+      step: (_, b) => b.rr,
+      jitter: [0.8, 0.5],
+    });
+    for (const { f: g, item: b } of balls) pieces.push(poly(circle(g.p.x + g.n.x * b.lift, g.p.y + g.n.y * b.lift, b.rr)));
     const tip = at(G, L, tot);
     for (let k = 0; k < 3; k++) pieces.push(poly(circle(tip.p.x + (r() - 0.5) * F, tip.p.y + (r() - 0.3) * F, F * (0.35 + 0.35 * r()))));
   } else if (m.foam === 'diffuse') {
