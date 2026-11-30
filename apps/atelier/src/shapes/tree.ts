@@ -648,8 +648,9 @@ function assembled(def: ShapeDef, g: Grown): Pieces {
     }
     const groups = [...byKey.keys()].sort((a, b) => a - b).map((k) => byKey.get(k)!);
     const ground = groundOf(def, g, plan);
-    // dans un plan, la nappe passe devant ses formes, chaque ensemble devant ceux posés avant lui, chaque couche devant les plus basses
-    let cover = unionAll([front, ground]);
+    // dans un plan, la nappe est le fond : ses formes passent devant elle, chaque ensemble devant ceux posés avant lui, chaque couche
+    // devant les plus basses. Un corps de la même pièce que la nappe se fond en elle : son contour ne se trace pas sous le niveau.
+    let cover = front;
     for (let gi = groups.length - 1; gi >= 0; gi--) {
       const nodes = groups[gi];
       if (!nodes) continue;
@@ -681,13 +682,16 @@ function assembled(def: ShapeDef, g: Grown): Pieces {
       if (w > 0) {
         const before = cover;
         const hidden = (x: number, y: number) => off(x, y) || inside(before, x, y);
-        lines.push(...edgesOf(whole, ink.piece, w, hidden), ...Object.values(kept).flatMap((z) => edgesOf(z, ink.piece, w * 0.7, hidden)));
+        const melts = !!def.ground && first === def.ground.piece && !(nodes[0]?.layer ?? 0);
+        const sunk = melts ? (x: number, y: number) => hidden(x, y) || inside(ground, x, y) : hidden;
+        lines.push(...edgesOf(whole, ink.piece, w, sunk), ...Object.values(kept).flatMap((z) => edgesOf(z, ink.piece, w * 0.7, hidden)));
       }
       cover = unionAll([cover, whole]);
     }
     // le chemin résultant du plan : tout réuni (et lissé si la description le demande : la nappe garde ses côtés et son fond droits)
-    const result = r > 0 ? soften(cover, r, (x, y) => x < frame[0] + 1e-4 || x > frame[2] - 1e-4 || y > frame[3] - 1e-4) : cover;
-    if (def.ground) (zones[def.ground.piece] ??= []).push(minus(ground, front), r > 0 ? minus(result, cover) : []);
+    const all = unionAll([cover, ground]);
+    const result = r > 0 ? soften(all, r, (x, y) => x < frame[0] + 1e-4 || x > frame[2] - 1e-4 || y > frame[3] - 1e-4) : all;
+    if (def.ground) (zones[def.ground.piece] ??= []).push(minus(ground, cover), r > 0 ? minus(result, all) : []);
     // le contour du plan : là où il n'est pas derrière un plan plus proche, il cerne tout ce qui est uni jusqu'ici
     if (w > 0) lines.push(...edgesOf(bounded ? bool('intersection', result, side, result) : result, ink.piece, w, () => false));
     front = result;

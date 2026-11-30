@@ -35,7 +35,7 @@ export const vagueEstampe: ShapeDef = {
       piece: 'eau',
     },
     // les « bandes » de l'estampe sont elles-mêmes des vagues : des lames plus fines, emboîtées dans la grande, qui suivent sa courbe
-    veine: { width: '0.15 - 0.015*i', bend: '(80 + 170*enroulement + 12*sin(2*pi*t))*(0.8 - 0.25*s) + 6*i', bendPow: 1.35, taper: 0.9, root: 0.5, piece: 'bandes' },
+    veine: { width: '0.15 - 0.015*i', bend: '(80 + 170*enroulement + 12*sin(2*pi*t))*(0.8 - 0.25*s) + 6*i', bendPow: 1.35, taper: 0.9, foot: 0, piece: 'bandes' },
     langue: { width: 0.5, bend: '110 + 60*rnd', bendPow: 1.6, taper: 0.9, fillet: 0.6, piece: 'eau' },
     // une petite griffe d'écume : un crochet court, large au pied
     crochet: { width: 0.42, bend: '110 + 30*rnd2', bendPow: 1.2, taper: 0.8, root: 0.1, piece: 'ecume' },
@@ -47,11 +47,14 @@ export const vagueEstampe: ShapeDef = {
   // 2 = lobes, rang de petites griffes sur la crête, rang au pied ; 3 = écume et grandes griffes sous la lèvre ; 4 = griffes sur griffes, gouttes.
   // Un rang d'écume = un liseré fin (il porte les pieds) et une rangée régulière de petites griffes qui en sortent.
   rules: [
+    // l'écume au pied : des rangs de petites griffes posés sur le niveau de l'eau, derrière les lames (posés avant elles) : la vague sort de l'eau devant eux
+    { on: 'base', pose: 'crochet', together: true, level: 2, from: 0.02, to: 0.98, count: 30, size: '(0.07 + 0.03*rnd)*(0.5 + ecume)', angle: 70, lift: -0.1, jitter: 0.3 },
+    { on: 'base', pose: 'crochet', together: true, level: 4, from: 0.01, to: 0.99, count: 44, size: '(0.045 + 0.02*rnd)*(0.5 + ecume)', angle: 65, lift: -0.1, jitter: 0.4 },
     // la lame soulève le niveau de l'eau : une houle sous elle, un creux devant sa face
-    { on: 'base', pose: 'lame', anchored: true, anchorSize: 'a', from: 0.22, to: 0.8, count: 'vagues', size: 'hauteur*(0.9 + 0.5*rnd + 0.9*max(0, 1 - i))', angle: '93 + 10*rnd2', jitter: 0.4, swell: { rise: 0.2, dig: 0.1, width: 0.5 } },
+    { on: 'base', pose: 'lame', anchored: true, anchorSize: 'a', from: 0.3, to: 0.8, count: 'vagues', size: 'hauteur*(0.9 + 0.5*rnd + 0.9*max(0, 1 - i))', angle: '93 + 10*rnd2', jitter: 0.2, swell: { rise: 0.2, dig: 0.1, width: 0.85 } },
     // les vagues emboîtées : chacune sa couche, de la plus proche du dos (derrière) à la plus proche de la face (devant) ;
     // plus une vague est proche de la face, plus elle est courte (elle tourne plus serré)
-    { on: 'lame', pose: 'veine', layer: '1 + i', from: 0.05, to: 0.3, count: '2 + min(detail, 3)', size: 'L*(0.84 - 1.1*s)', angle: 0, side: 'out', lift: '-(0.14 + 0.7*u)*W/(L*(0.84 - 1.1*s))' },
+    { on: 'lame', pose: 'veine', layer: '1 + i', from: 0.02, to: 0.3, count: '2 + min(detail, 3)', size: 'L*(0.84 - 1.1*s)', angle: 0, side: 'out', lift: '-(0.14 + 0.7*u)*W/(L*(0.84 - 1.1*s))' },
     { on: 'lame', pose: 'langue', level: 2, from: 0.3, to: 0.72, count: 3, size: 'L*(0.28 + 0.14*rnd)', angle: 50, side: 'out', lift: -0.4, jitter: 0.6 },
     // rang d'écume à l'avant de la lame (couche 8), sous la crête : un liseré fin et une rangée régulière de petites griffes
     { on: 'lame', pose: 'ourlet', level: 2, layer: 8, from: 0.7, to: 1, count: 22, size: 'L*0.016*(0.5 + ecume)', side: 'out', lift: -0.5 },
@@ -63,9 +66,6 @@ export const vagueEstampe: ShapeDef = {
     { on: 'lame', pose: 'griffe', level: 3, layer: 9, from: 0.62, to: 1, count: '2 + 4*ecume', size: 'L*(0.07 + 0.12*griffes)*(0.7 + 0.5*rnd)', angle: '40 + 20*rnd', side: 'in', jitter: 0.3 },
     { on: 'griffe', pose: 'griffe', level: 4, from: 0.45, to: 0.75, count: 1, size: 'L*0.45', angle: '45 + 20*rnd', side: 'both' },
     { on: 'lame', pose: 'goutte', level: 4, layer: 11, from: 0.6, to: 0.95, count: '6*ecume', size: 'L*(0.012 + 0.014*rnd)', lift: '2 + 7*rnd2', side: 'out', jitter: 1 },
-    // l'écume au pied : des rangs de petites griffes posés sur le niveau de l'eau, devant les lames, chaque rang devant le précédent
-    { on: 'base', pose: 'crochet', together: true, level: 2, from: 0.02, to: 0.98, count: 30, size: '(0.07 + 0.03*rnd)*(0.5 + ecume)', angle: 70, lift: -0.1, jitter: 0.3 },
-    { on: 'base', pose: 'crochet', together: true, level: 4, from: 0.01, to: 0.99, count: 44, size: '(0.045 + 0.02*rnd)*(0.5 + ecume)', angle: 65, lift: -0.1, jitter: 0.4 },
   ],
   minSize: 0.02,
   pieces: ['eau', 'bandes', 'ecume', 'encre'],
