@@ -9,6 +9,7 @@ import { propeller } from './propeller';
 import { puddle } from './puddle';
 import { rig } from './rig';
 import { views } from './turn';
+import { wave } from './wave';
 
 export * from './kit';
 
@@ -20,7 +21,10 @@ export const ANIMATORS: Generator[] = [letters, puddle, views];
 /** Le squelette qu'on pose dans un objet existant (photo, forme) pour l'habiller : ni sticker du rayon, ni animateur d'une sorte d'objet. */
 export const RIG = rig;
 
-const byKind = new Map([...GENERATORS, ...ANIMATORS, rig].map((g) => [g.kind, g]));
+/** Formes réglables posées depuis le rayon Formes (à la place d'une silhouette fixe) : la vague. */
+export const SHAPE_GENERATORS: Record<string, Generator> = { wave };
+
+const byKind = new Map([...GENERATORS, ...ANIMATORS, ...Object.values(SHAPE_GENERATORS), rig].map((g) => [g.kind, g]));
 /** Générateur qui anime une sorte d'objet (« text », ou une forme : « shape:drop »), s'il y en a un. */
 export const animatorFor = (kind: string): Generator | undefined => ANIMATORS.find((g) => g.on === kind);
 /** Générateur d'un sticker ; absent si la composition vient d'une version qui en connaît d'autres. */

@@ -12,7 +12,7 @@ import { allStamps, stampOf, stampSvg, type StampDef } from './stamps';
 import { CoupePanel, Dots } from './coupe';
 import { Frise, scrub } from './frise';
 import { meshOf, unwarp } from './warp';
-import { animRatio, animTime, forPart, generatorOf, withActs, GENERATORS, glyphCut, hasAnim, newAnim, newRig, setAnimTime, setAnimTiming, timingOf, totalOf, type Generator } from './anim';
+import { animRatio, animTime, forPart, generatorOf, withActs, GENERATORS, SHAPE_GENERATORS, glyphCut, hasAnim, newAnim, newRig, setAnimTime, setAnimTiming, timingOf, totalOf, type Generator } from './anim';
 import { RigOverlay } from './rig-ui';
 import { ViewRing } from './views-ui';
 import { assignViews, characterOf, groupCharacters, KEYS, mirroredViews, loadImage, parseName, readZip, ringViews, turnTo, viewOfName, viewsOf, VIEW_NAMES } from './views';
@@ -4994,6 +4994,9 @@ export function App() {
           let out = group && l.link === group ? { ...l, extrude: patch.extrude } : l;
           if (kin && l.anim && l.anim.set === kin.anim!.set && l.anim.kind === kin.anim!.kind) {
             out = { ...out, ...('anim' in patch && patch.anim ? { anim: forPart(patch.anim, l.anim) } : {}), ...('motion' in patch ? { motion: patch.motion } : {}) };
+            // un réglage qui change les proportions (nombre de vagues, hauteur) : toutes les pièces gardent la même boîte
+            if ('anim' in patch && patch.h !== undefined) out = { ...out, h: patch.h };
+            if ('anim' in patch && patch.w !== undefined) out = { ...out, w: patch.w };
           }
           return out;
         }),
@@ -7147,8 +7150,22 @@ export function App() {
                         {list.map(([sh, name]) => (
                           <button
                             key={sh}
-                            onClick={() => (KITS[sh] ? addKit(kitFromSvg(KITS[sh].svg, name)) : addLayer('shape', sh === 'polystar' ? { shape: 'star', name: 'Étoile' } : { shape: sh as ShapeKind, name }))}
-                            title={sh === 'polystar' ? 'Polygone ou étoile : côtés et creux se règlent ensuite' : KITS[sh] ? `${name} : en pièces à colorer séparément` : name}
+                            onClick={() =>
+                              SHAPE_GENERATORS[sh]
+                                ? void addAnim(SHAPE_GENERATORS[sh])
+                                : KITS[sh]
+                                  ? addKit(kitFromSvg(KITS[sh].svg, name))
+                                  : addLayer('shape', sh === 'polystar' ? { shape: 'star', name: 'Étoile' } : { shape: sh as ShapeKind, name })
+                            }
+                            title={
+                              sh === 'polystar'
+                                ? 'Polygone ou étoile : côtés et creux se règlent ensuite'
+                                : SHAPE_GENERATORS[sh]
+                                  ? `${name} : style, nombre de vagues, hauteur, enroulement, écume se règlent ensuite ; un plan par forme, superposez-en pour la perspective`
+                                  : KITS[sh]
+                                    ? `${name} : en pièces à colorer séparément`
+                                    : name
+                            }
                           >
                             {sh === 'polystar' ? <PolyStarGlyph /> : <ShapeGlyph shape={sh as ShapeKind} />}
                             {name}

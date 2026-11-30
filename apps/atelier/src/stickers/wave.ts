@@ -1,0 +1,768 @@
+import polygonClipping, { type MultiPolygon, type Polygon } from 'polygon-clipping';
+import { ringsToPath } from '../cut';
+import type { Pt } from '../model';
+import { cached, frac, numOf, type Anim, type Context, type Generator, type Param, type Preset, type Progress } from './kit';
+
+/*
+ * Vague paramétrique : un seul plan d'eau, une rangée de vagues posée sur une bande d'eau. Pour la perspective,
+ * on superpose plusieurs vagues (une par plan), plus petites et plus claires vers le fond.
+ * Chaque vague : un dos qui monte du creux à la crête, une face qui redescend (creusée quand la vague s'enroule)
+ * et, si elle s'enroule, une lèvre en spirale qui part de la crête vers l'avant. La suite des vagues (largeur, hauteur,
+ * enroulement) varie selon l'aléatoire, tirée de la graine.
+ * Quatre pièces solidaires : l'eau, le creux (la face ombrée et le dessous de la lèvre), l'écume et les lignes
+ * (traits d'estampe, contour ou reflets). Les styles (Kanagawa, frise, mer réaliste, lame de surf…) sont des jeux de réglages.
+ * La rangée se raccorde d'un bord à l'autre : la lèvre qui dépasse à droite revient à gauche, et le défilement boucle sans saut.
+ * Unité : une vague moyenne mesure 1 de large ; y vers le bas, le niveau des creux à y = 0.
+ */
+
+type Foam = 'none' | 'round' | 'diffuse' | 'claw' | 'froth';
+type Lines = 'none' | 'print' | 'contour' | 'glint';
+const FOAMS = ['none', 'round', 'diffuse', 'claw', 'froth'] as const;
+const LINES = ['none', 'print', 'contour', 'glint'] as const;
+
+interface Morph {
+  foam: Foam;
+  lines: Lines;
+  count: number;
+  height: number;
+  depth: number;
+  curl: number;
+  sharp: number;
+  foamS: number;
+  shade: number;
+  chaos: number;
+  seed: number;
+  mirror: number;
+}
+
+/** Réglages de départ : la grande vague de Kanagawa. */
+const DEF = {
+  foam: 'claw',
+  lines: 'print',
+  count: 3,
+  height: 0.8,
+  depth: 0.3,
+  curl: 0.85,
+  sharp: 0.3,
+  foamS: 0.5,
+  shade: 0.35,
+  chaos: 0.6,
+  seed: 1,
+  mirror: 0,
+} as const;
+
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+const unit = (a: Anim, k: string, d: number) => clamp01(numOf(a, k, d));
+const pick = <T extends string>(a: Anim, k: string, ok: readonly T[], d: T): T => (ok.includes(a[k] as T) ? (a[k] as T) : d);
+
+function morphOf(a: Anim): Morph {
+  return {
+    foam: pick(a, 'foam', FOAMS, DEF.foam),
+    lines: pick(a, 'lines', LINES, DEF.lines),
+    count: Math.max(1, Math.min(12, Math.round(numOf(a, 'count', DEF.count)))),
+    height: unit(a, 'height', DEF.height),
+    depth: unit(a, 'depth', DEF.depth),
+    curl: unit(a, 'curl', DEF.curl),
+    sharp: unit(a, 'sharp', DEF.sharp),
+    foamS: unit(a, 'foamS', DEF.foamS),
+    shade: unit(a, 'shade', DEF.shade),
+    chaos: unit(a, 'chaos', DEF.chaos),
+    seed: Math.max(1, Math.min(30, Math.round(numOf(a, 'seed', DEF.seed)))),
+    mirror: a.mirror === 1 ? 1 : 0,
+  };
+}
+const keyOf = (m: Morph) => Object.values(m).join('|');
+
+/** Tirage pseudo-aléatoire reproductible (mulberry32). */
+function rng(seed: number) {
+  let s = (seed * 2654435761) >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// --- outils de contour ---
+
+const poly = (R: Pt[]): Polygon => [R.map((p) => [Math.round(p.x * 1e5) / 1e5, Math.round(p.y * 1e5) / 1e5] as [number, number])];
+const NONE: MultiPolygon = [];
+/** Arrondit les coordonnées : polygon-clipping trébuche parfois sur des points presque confondus. */
+const snap = (g: MultiPolygon, k: number): MultiPolygon => g.map((pg) => pg.map((R) => R.map(([x, y]) => [Math.round(x * k) / k, Math.round(y * k) / k] as [number, number])));
+/** Une opération de découpe, reprise sur une grille plus grossière si elle échoue ; en dernier recours, `fallback`. */
+function safe(op: (k: number) => MultiPolygon, fallback: () => MultiPolygon): MultiPolygon {
+  for (const k of [1e5, 1e4, 2e3]) {
+    try {
+      return op(k);
+    } catch {
+      // grille suivante
+    }
+  }
+  return fallback();
+}
+const uni = (gs: MultiPolygon[]): MultiPolygon => {
+  const ok = gs.filter((g) => g.length);
+  if (!ok.length) return NONE;
+  return safe(
+    (k) => polygonClipping.union(snap(ok[0]!, k), ...ok.slice(1).map((g) => snap(g, k))),
+    () => ok.flat(),
+  );
+};
+const union = (...g: Polygon[]): MultiPolygon => uni(g.map((p) => [p]));
+const inter = (a: MultiPolygon, b: MultiPolygon): MultiPolygon => (a.length && b.length ? safe((k) => polygonClipping.intersection(snap(a, k), snap(b, k)), () => a) : NONE);
+const minus = (a: MultiPolygon, ...b: MultiPolygon[]): MultiPolygon => {
+  const ok = b.filter((g) => g.length);
+  return a.length && ok.length ? safe((k) => polygonClipping.difference(snap(a, k), ...ok.map((g) => snap(g, k))), () => a) : a;
+};
+
+function circle(cx: number, cy: number, r: number, n = 18): Pt[] {
+  return Array.from({ length: n }, (_, i) => {
+    const th = (2 * Math.PI * i) / n;
+    return { x: cx + r * Math.cos(th), y: cy + r * Math.sin(th) };
+  });
+}
+/** Un point d'une ligne guide : sa place, sa direction, sa normale vers l'extérieur de l'eau (le haut), et la place qu'il y a dessous. */
+interface Guide {
+  p: Pt;
+  d: Pt;
+  n: Pt;
+  /** Épaisseur d'eau sous ce point (la lèvre est mince). */
+  room: number;
+  /** Poids de l'écume ici : nul loin de la crête, plein au bout de la lèvre. */
+  w: number;
+}
+/** Directions et normales d'une suite de points (normale = à gauche du sens de marche, vers le haut quand on va à droite). */
+function guideOf(pts: Pt[], room: (i: number) => number, w: (i: number) => number): Guide[] {
+  const n = pts.length;
+  return pts.map((p, i) => {
+    const [a, b] = [pts[Math.max(0, i - 1)]!, pts[Math.min(n - 1, i + 1)]!];
+    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const d = { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+    return { p, d, n: { x: d.y, y: -d.x }, room: room(i), w: w(i) };
+  });
+}
+/** Longueurs cumulées le long d'une ligne guide. */
+function lengths(G: Guide[]): number[] {
+  const out = [0];
+  for (let i = 1; i < G.length; i++) out.push(out[i - 1]! + Math.hypot(G[i]!.p.x - G[i - 1]!.p.x, G[i]!.p.y - G[i - 1]!.p.y));
+  return out;
+}
+/** Le guide à une longueur donnée (interpolé). */
+function at(G: Guide[], L: number[], s: number): Guide {
+  const tot = L[L.length - 1]!;
+  const x = Math.max(0, Math.min(tot, s));
+  let i = 1;
+  while (i < L.length - 1 && L[i]! < x) i++;
+  const [a, b] = [G[i - 1]!, G[i]!];
+  const t = L[i]! - L[i - 1]! > 1e-9 ? (x - L[i - 1]!) / (L[i]! - L[i - 1]!) : 0;
+  const mix = (u: number, v: number) => u + (v - u) * t;
+  const d = { x: mix(a.d.x, b.d.x), y: mix(a.d.y, b.d.y) };
+  const dl = Math.hypot(d.x, d.y) || 1;
+  return { p: { x: mix(a.p.x, b.p.x), y: mix(a.p.y, b.p.y) }, d: { x: d.x / dl, y: d.y / dl }, n: { x: d.y / dl, y: -d.x / dl }, room: mix(a.room, b.room), w: mix(a.w, b.w) };
+}
+/** Un trait effilé autour d'une suite de points (largeur `w(t)`, t de 0 à 1 le long du trait). */
+function strand(pts: Pt[], w: (t: number) => number): Pt[] {
+  const n = pts.length;
+  if (n < 2) return [];
+  const left: Pt[] = [];
+  const right: Pt[] = [];
+  pts.forEach((p, i) => {
+    const [a, b] = [pts[Math.max(0, i - 1)]!, pts[Math.min(n - 1, i + 1)]!];
+    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const [nx, ny] = [(b.y - a.y) / l, -(b.x - a.x) / l];
+    const h = Math.max(0, w(i / (n - 1))) / 2;
+    left.push({ x: p.x + nx * h, y: p.y + ny * h });
+    right.push({ x: p.x - nx * h, y: p.y - ny * h });
+  });
+  return [...left, ...right.reverse()];
+}
+
+// --- la rangée de vagues ---
+
+/** Une vague de la suite : sa place, sa largeur, sa hauteur, son enroulement. */
+interface One {
+  x0: number;
+  len: number;
+  h: number;
+  c: number;
+  /** Rang dans la suite (sert au déphasage de la houle et au tirage des détails). */
+  i: number;
+}
+
+/** État animé : houle (0..1 d'une boucle), déferlement (0..1 du geste), défilement (0..1 de la largeur). */
+interface Motion {
+  swell: number;
+  brk: number;
+  roll: number;
+  /** Houle posée : sans elle, les vagues restent à leur hauteur. */
+  swellOn: boolean;
+  /** Pour le cadre seulement : toutes les vagues au plus haut de la houle. */
+  boost?: boolean;
+}
+const REST: Motion = { swell: 0, brk: 0, roll: 0, swellOn: false };
+
+function suite(m: Morph, mo: Motion): { list: One[]; W: number } {
+  const r = rng(m.seed * 97 + 13);
+  const H = 0.08 + 0.85 * m.height;
+  const k = m.chaos;
+  const list: One[] = [];
+  let x = 0;
+  for (let i = 0; i < m.count; i++) {
+    const len = Math.max(0.45, 1 + k * 0.9 * (r() - 0.5));
+    let h = H * Math.max(0.25, 1 + k * 1.1 * (r() - 0.5));
+    let c = clamp01(m.curl * (1 + k * 1.0 * (r() - 0.5)));
+    // houle : chaque vague monte et descend à son tour
+    if (mo.swellOn) {
+      // écart au repos nul à chaque tour complet : la houle part et s'arrête sans saut
+      const [ph, ph0] = [2 * Math.PI * (mo.swell + i * 0.31), 2 * Math.PI * i * 0.31];
+      h *= 1 + 0.12 * (Math.sin(ph) - Math.sin(ph0));
+      c = clamp01(c * (1 + 0.2 * (Math.sin(ph - 0.6) - Math.sin(ph0 - 0.6))));
+    }
+    if (mo.boost) {
+      h *= 1.25;
+      c = clamp01(c * 1.4);
+    }
+    // déferlement : la lèvre s'allonge et plonge, puis tout revient au repos
+    if (mo.brk > 0) {
+      const b = Math.sin(Math.PI * mo.brk);
+      h *= 1 + 0.15 * b;
+      c = clamp01(c + (1 - c) * 0.85 * b);
+    }
+    list.push({ x0: x, len, h: Math.min(h, len * 1.05), c, i });
+    x += len;
+  }
+  return { list, W: x };
+}
+
+interface WaveGeo {
+  /** Dessus de la vague, du creux de gauche au creux de droite (sans la lèvre). */
+  top: Pt[];
+  /** Index de la crête dans `top`. */
+  crest: number;
+  /** Lèvre : bande, colonne (spine), épaisseur à chaque point. */
+  lip: Pt[] | null;
+  /** La face, de la crête au creux de droite : creusée en tube sous la lèvre. */
+  front: Pt[];
+  spine: Pt[];
+  outer: Pt[];
+  inner: Pt[];
+  thick: number[];
+}
+
+const smooth01 = (x: number) => {
+  const t = clamp01(x);
+  return t * t * (3 - 2 * t);
+};
+/** Deux lignes reprises au même nombre de points (le long de leur longueur), mêlées : 0 = la première, 1 = la seconde. */
+function blendLines(a: Pt[], b: Pt[], k: number): Pt[] {
+  const re = (R: Pt[], n: number) => {
+    const L = [0];
+    for (let i = 1; i < R.length; i++) L.push(L[i - 1]! + Math.hypot(R[i]!.x - R[i - 1]!.x, R[i]!.y - R[i - 1]!.y));
+    const tot = L[L.length - 1]! || 1;
+    const out: Pt[] = [];
+    let j = 1;
+    for (let i = 0; i < n; i++) {
+      const s = (i / (n - 1)) * tot;
+      while (j < R.length - 1 && L[j]! < s) j++;
+      const t = L[j]! - L[j - 1]! > 1e-9 ? (s - L[j - 1]!) / (L[j]! - L[j - 1]!) : 0;
+      out.push({ x: R[j - 1]!.x + (R[j]!.x - R[j - 1]!.x) * t, y: R[j - 1]!.y + (R[j]!.y - R[j - 1]!.y) * t });
+    }
+    return out;
+  };
+  const n = 40;
+  const [A, B] = [re(a, n), re(b, n)];
+  return A.map((p, i) => ({ x: p.x + (B[i]!.x - p.x) * k, y: p.y + (B[i]!.y - p.y) * k }));
+}
+
+const bump = (t: number) => (1 - Math.cos(Math.PI * clamp01(t))) / 2;
+
+function waveGeo(o: One, sharp: number): WaveGeo {
+  const { x0, len, h, c } = o;
+  const pc = 0.5 + 0.18 * c;
+  const top: Pt[] = [];
+  const NB = 22;
+  const NF = 22;
+  // le dos : creux plat, crête plus ou moins pointue
+  for (let k = 0; k <= NB; k++) {
+    const t = k / NB;
+    const f = bump(t) * (1 - sharp) + Math.pow(t, 1.8) * sharp;
+    top.push({ x: x0 + t * pc * len, y: -h * f });
+  }
+  const crest = top.length - 1;
+  // la face : la même pente de l'autre côté, creusée quand la vague s'enroule
+  for (let k = 1; k <= NF; k++) {
+    const v = k / NF;
+    const plain = bump(1 - v) * (1 - sharp) + Math.pow(1 - v, 1.8) * sharp;
+    const hollow = Math.pow(1 - v, 1 + 3 * c);
+    const f = plain * (1 - c) + hollow * c;
+    top.push({ x: x0 + (pc + v * (1 - pc)) * len, y: -h * f });
+  }
+  const spine: Pt[] = [];
+  const outer: Pt[] = [];
+  const inner: Pt[] = [];
+  const thick: number[] = [];
+  let lip: Pt[] | null = null;
+  let front: Pt[] = top.slice(crest);
+  if (c > 0.03) {
+    // la lèvre : une spirale qui part de la crête vers l'avant et plonge, de plus en plus serrée, effilée jusqu'au bout
+    const L = h * 1.15 * Math.pow(c, 0.8);
+    const turn = c * 1.6 * Math.PI;
+    const phi0 = -0.2 * c;
+    const T0 = h * (0.26 - 0.06 * c);
+    const N = 44;
+    const C = top[crest]!;
+    let n0 = { x: Math.sin(phi0), y: -Math.cos(phi0) };
+    let p = { x: C.x - (n0.x * T0) / 2, y: C.y - (n0.y * T0) / 2 };
+    for (let k = 0; k <= N; k++) {
+      const s = k / N;
+      const phi = phi0 + turn * Math.pow(s, 1.5);
+      const d = { x: Math.cos(phi), y: Math.sin(phi) };
+      n0 = { x: d.y, y: -d.x };
+      if (k) {
+        p = { x: p.x + (d.x * L) / N, y: p.y + (d.y * L) / N };
+      }
+      const t = T0 * Math.pow(1 - s, 0.85) + 0.002;
+      spine.push(p);
+      thick.push(t);
+      outer.push({ x: p.x + (n0.x * t) / 2, y: p.y + (n0.y * t) / 2 });
+      inner.push({ x: p.x - (n0.x * t) / 2, y: p.y - (n0.y * t) / 2 });
+    }
+    lip = [...outer, ...[...inner].reverse()];
+    // la racine de la lèvre : comble le coin entre la crête, le dessous de la lèvre et le haut de la face
+    // sous la lèvre, la face du tube : elle suit le dessous de la lèvre puis plonge, arrondie, jusqu'au creux
+    const kt = Math.round(N * 0.4);
+    const P0 = { ...inner[kt]! };
+    const P3 = { x: x0 + len, y: 0 };
+    P0.x = Math.min(P0.x, P3.x - 0.08 * len);
+    const P1 = { x: P0.x - 0.04 * len * c, y: P0.y + (P3.y - P0.y) * 0.65 };
+    const P2 = { x: P0.x + (P3.x - P0.x) * 0.35, y: P3.y };
+    const tube: Pt[] = [];
+    for (let k = 1; k <= 24; k++) {
+      const t = k / 24;
+      const u = 1 - t;
+      tube.push({
+        x: u * u * u * P0.x + 3 * u * u * t * P1.x + 3 * u * t * t * P2.x + t * t * t * P3.x,
+        y: u * u * u * P0.y + 3 * u * u * t * P1.y + 3 * u * t * t * P2.y + t * t * t * P3.y,
+      });
+    }
+    // la face sans lèvre et celle du tube se mêlent selon l'enroulement (pas de saut quand il commence)
+    const k = smooth01(c / 0.25);
+    const plainFace = top.slice(crest);
+    const tubeFace = [C, ...inner.slice(0, kt), P0, ...tube];
+    front = k >= 1 ? tubeFace : blendLines(plainFace, tubeFace, k);
+  }
+  return { top, crest, lip, front, spine, outer, inner, thick };
+}
+
+/** La ligne guide d'une vague : du creux au bout de la lèvre (ou à la face, sans lèvre), le long du dessus de l'eau. */
+function skinOf(g: WaveGeo, h: number): Guide[] {
+  const back = g.top.slice(0, g.crest + 1);
+  const crestX = g.top[g.crest]!.x;
+  const span = Math.max(1e-6, crestX - back[0]!.x);
+  // poids de l'écume : nul jusqu'aux deux tiers du dos, plein à la crête
+  const wBack = (p: Pt) => clamp01(((p.x - back[0]!.x) / span - 0.62) / 0.38);
+  if (g.lip) {
+    // l'écume et les traits s'arrêtent avant le bout de la lèvre, là où elle se retourne vers l'intérieur du tube
+    const pts = [...back, ...g.outer.slice(1, Math.round(g.outer.length * 0.72))];
+    const nb = back.length;
+    return guideOf(
+      pts,
+      (i) => (i < nb ? g.thick[0]! + (h * 2 - g.thick[0]!) * smooth01((crestX - pts[i]!.x) / (0.35 * span)) : g.thick[i - nb + 1]!),
+      (i) => (i < nb ? wBack(pts[i]!) : 1),
+    );
+  }
+  // sans lèvre : le dos et le haut de la face, l'écume coiffe la crête
+  const front = g.top.slice(g.crest + 1, g.crest + 1 + Math.round((g.top.length - g.crest) * 0.3));
+  const pts = [...back, ...front];
+  const nb = back.length;
+  return guideOf(
+    pts,
+    () => h * 2,
+    (i) => (i < nb ? wBack(pts[i]!) : clamp01(1 - (i - nb) / Math.max(1, front.length))),
+  );
+}
+
+// --- l'écume ---
+
+function foamOf(m: Morph, G: Guide[], h: number, r: () => number): MultiPolygon {
+  if (m.foam === 'none' || m.foamS < 0.01) return NONE;
+  const F = (0.025 + 0.22 * m.foamS) * (0.35 + h);
+  const L = lengths(G);
+  const tot = L[L.length - 1]!;
+  const pieces: Polygon[] = [];
+  const holes: Polygon[] = [];
+  // on part de la crête vers l'arrière pour savoir où l'écume commence
+  let s0 = 0;
+  while (s0 < tot && at(G, L, s0).w <= 0.02) s0 += tot / 200;
+  if (m.foam === 'round') {
+    // des boules qui se chevauchent, comme un nuage, plus grosses vers le bout
+    let s = s0;
+    while (s < tot) {
+      const g = at(G, L, s);
+      const rr = F * (0.45 + 0.55 * r()) * (0.45 + 0.55 * g.w);
+      const lift = rr * (0.15 + 0.35 * r());
+      pieces.push(poly(circle(g.p.x + g.n.x * lift, g.p.y + g.n.y * lift, rr)));
+      s += rr * (0.8 + 0.5 * r());
+    }
+    const tip = at(G, L, tot);
+    for (let k = 0; k < 3; k++) pieces.push(poly(circle(tip.p.x + (r() - 0.5) * F, tip.p.y + (r() - 0.3) * F, F * (0.35 + 0.35 * r()))));
+  } else if (m.foam === 'diffuse') {
+    // une fine bordure et des embruns : des gouttes de plus en plus petites en s'éloignant
+    let s = s0;
+    while (s < tot) {
+      const g = at(G, L, s);
+      const rr = F * 0.22 * (0.5 + 0.5 * g.w) * (0.7 + 0.6 * r());
+      pieces.push(poly(circle(g.p.x, g.p.y, rr, 12)));
+      s += rr * 0.9;
+    }
+    const n = Math.round(14 + 50 * m.foamS);
+    for (let k = 0; k < n; k++) {
+      const t = Math.pow(r(), 0.5);
+      const g = at(G, L, s0 + (tot - s0) * t);
+      const far = Math.pow(r(), 1.4);
+      const dist = F * (0.3 + 3.2 * far);
+      const fwd = (r() - 0.25) * F * 2.2 * far;
+      const rr = Math.max(0.004, F * 0.2 * (1 - 0.8 * far) * (0.4 + 0.8 * r()) * (0.4 + 0.6 * g.w));
+      pieces.push(poly(circle(g.p.x + g.n.x * dist + g.d.x * fwd, g.p.y + g.n.y * dist + g.d.y * fwd, rr, 10)));
+    }
+  } else if (m.foam === 'claw') {
+    // ciselée : des griffes qui partent de la lèvre et se recourbent vers l'avant, parfois fourchues (Kanagawa)
+    let s = s0;
+    const finger = (g: Guide, len: number, wid: number, bend: number, out: Polygon[]) => {
+      const pts: Pt[] = [];
+      let dir = Math.atan2(g.n.y * 0.85 + g.d.y * 0.55, g.n.x * 0.85 + g.d.x * 0.55);
+      let p = { x: g.p.x - g.n.x * wid * 0.6, y: g.p.y - g.n.y * wid * 0.6 };
+      const N = 12;
+      for (let k = 0; k <= N; k++) {
+        pts.push(p);
+        dir += (bend * Math.pow(k / N, 1.3)) / N * 3;
+        p = { x: p.x + (Math.cos(dir) * len) / N, y: p.y + (Math.sin(dir) * len) / N };
+      }
+      const ring = strand(pts, (t) => wid * Math.pow(1 - t, 0.9) + 0.002);
+      if (ring.length) out.push(poly(ring));
+      return pts;
+    };
+    while (s < tot) {
+      const g = at(G, L, s);
+      const len = F * (1 + 1.4 * r()) * (0.5 + 0.6 * g.w);
+      const wid = F * (0.32 + 0.2 * r()) * (0.6 + 0.4 * g.w);
+      const pts = finger(g, len, wid, 0.8 + 0.8 * r(), pieces);
+      // une griffe sur deux se fourche
+      if (r() < 0.5 && pts.length > 6) {
+        const q = pts[Math.round(pts.length * 0.45)]!;
+        finger({ ...g, p: q }, len * 0.5, wid * 0.55, 1.4, pieces);
+      }
+      s += wid * (1.1 + 0.6 * r());
+    }
+  } else {
+    // mousseuse : une bordure gonflée, trouée de bulles, avec quelques bulles détachées
+    const outer: Pt[] = [];
+    const innerE: Pt[] = [];
+    const N = Math.max(12, Math.round((tot - s0) / (F * 0.08)));
+    const lam = F * 0.55;
+    for (let k = 0; k <= N; k++) {
+      const s = s0 + ((tot - s0) * k) / N;
+      const g = at(G, L, s);
+      const f = frac(s / lam);
+      const puff = Math.sqrt(Math.max(0, 1 - (2 * f - 1) ** 2));
+      const th = F * (0.35 + 0.45 * puff) * (0.35 + 0.65 * g.w);
+      outer.push({ x: g.p.x + g.n.x * th, y: g.p.y + g.n.y * th });
+      const dn = Math.min(F * 0.45, g.room * 0.9) * (0.3 + 0.7 * g.w);
+      innerE.push({ x: g.p.x - g.n.x * dn, y: g.p.y - g.n.y * dn });
+    }
+    pieces.push(poly([...outer, ...innerE.reverse()]));
+    const tip = at(G, L, tot);
+    pieces.push(poly(circle(tip.p.x, tip.p.y, F * 0.55)));
+    const nb = Math.round(8 + 30 * m.foamS);
+    for (let k = 0; k < nb; k++) {
+      const g = at(G, L, s0 + (tot - s0) * Math.pow(r(), 0.6));
+      const off = (r() - 0.35) * F * 0.6;
+      const rr = F * (0.05 + 0.1 * r());
+      holes.push(poly(circle(g.p.x + g.n.x * off, g.p.y + g.n.y * off, rr, 10)));
+    }
+    for (let k = 0; k < Math.round(nb / 2); k++) {
+      const g = at(G, L, s0 + (tot - s0) * Math.pow(r(), 0.5));
+      const dist = F * (0.9 + 1.4 * r());
+      pieces.push(poly(circle(g.p.x + g.n.x * dist, g.p.y + g.n.y * dist, F * (0.06 + 0.12 * r()), 10)));
+    }
+  }
+  return minus(union(...pieces), holes.length ? union(...holes) : NONE);
+}
+
+// --- les lignes ---
+
+function linesOf(m: Morph, G: Guide[], o: One, D: number, r: () => number): Polygon[] {
+  const out: Polygon[] = [];
+  const L = lengths(G);
+  // les traits s'arrêtent à mi-lèvre : au-delà elle est trop mince et trop courbée pour les porter
+  const lipAt = G.findIndex((g) => g.room < o.h * 1.5);
+  const lipFrom = lipAt > 0 ? L[lipAt]! : L[L.length - 1]!;
+  const tot = lipFrom + (L[L.length - 1]! - lipFrom) * 0.7;
+  const h = o.h;
+  const trace = (s0: number, s1: number, depth: number, wid: number) => {
+    const N = Math.max(6, Math.round(((s1 - s0) / tot) * 60));
+    const pts: Pt[] = [];
+    for (let k = 0; k <= N; k++) {
+      const g = at(G, L, s0 + ((s1 - s0) * k) / N);
+      const dd = Math.min(depth, g.room * 0.6);
+      pts.push({ x: g.p.x - g.n.x * dd, y: g.p.y - g.n.y * dd });
+    }
+    const ring = strand(pts, (t) => wid * Math.pow(Math.sin(Math.PI * t), 0.6));
+    if (ring.length) out.push(poly(ring));
+  };
+  if (m.lines === 'print') {
+    // estampe : des traits fins qui suivent le dos et la lèvre, de plus en plus longs vers la crête
+    const n = 3 + Math.round(6 * Math.min(1, h));
+    for (let j = 0; j < n; j++) {
+      const depth = h * (0.05 + 0.11 * j) * (0.8 + 0.4 * r());
+      const s1 = tot * (0.75 + 0.25 * r());
+      const s0 = s1 - tot * (0.25 + 0.45 * r());
+      trace(Math.max(0, s0), s1, depth, 0.008 + 0.012 * Math.min(1, h));
+    }
+  } else if (m.lines === 'contour') {
+    // un liseré qui suit tout le dessus, juste sous la surface (une frise)
+    trace(tot * 0.04, tot * 0.97, h * 0.12 + 0.015, 0.02 + 0.015 * Math.min(1, h));
+  } else if (m.lines === 'glint') {
+    // reflets : de courts traits couchés, plus nombreux près de la surface
+    const n = 3 + Math.round(4 * o.len);
+    for (let k = 0; k < n; k++) {
+      const x = o.x0 + o.len * r();
+      const y = -o.h * 0.8 * Math.pow(r(), 0.7) * 0.6 + (D + o.h * 0.2) * Math.pow(r(), 2);
+      const len = o.len * (0.06 + 0.18 * r());
+      const w = 0.006 + 0.008 * r();
+      out.push(poly(strand([{ x: x - len / 2, y }, { x, y: y - w * 0.3 }, { x: x + len / 2, y }], (t) => w * Math.sin(Math.PI * t) + 0.0005)));
+    }
+  }
+  return out;
+}
+
+// --- le plan entier ---
+
+interface Built {
+  water: MultiPolygon;
+  shade: MultiPolygon;
+  foam: MultiPolygon;
+  lines: MultiPolygon;
+  W: number;
+  D: number;
+  /** Crête de la plus grande vague (pour zoomer les bulles dessus). */
+  big: [number, number, number, number];
+}
+
+function build(m: Morph, mo: Motion): Built {
+  const { list, W } = suite(m, mo);
+  const D = 0.05 + 1.1 * m.depth;
+  const water: MultiPolygon[] = [];
+  const shade: Polygon[] = [];
+  const foam: MultiPolygon[] = [];
+  const lines: Polygon[] = [];
+  let big: Built['big'] = [0, -1, 1, 0];
+  let bigH = -1;
+  // deux copies de la rangée (décalées d'une largeur), puis on garde la bande [0, W] : la rangée se raccorde d'un bord à l'autre
+  const shift = mo.roll * W;
+  for (const copy of [-W, 0]) {
+    for (const o0 of list) {
+      const o = { ...o0, x0: o0.x0 + copy + shift };
+      if (o.x0 > W + 2 || o.x0 + o.len < -2) continue;
+      const g = waveGeo(o, m.sharp);
+      const r = rng(m.seed * 7919 + o.i * 131 + 7);
+      const body = [...g.top.slice(0, g.crest + 1), ...g.front.slice(1), { x: o.x0 + o.len, y: D }, { x: o.x0, y: D }];
+      water.push(g.lip ? union(poly(body), poly(g.lip)) : [poly(body)]);
+      // le creux : une bande ombrée le long de la face et sous la lèvre
+      if (m.shade > 0.01) {
+        const ws = (0.04 + 0.5 * m.shade) * o.h;
+        const face = g.front;
+        const strip: Pt[] = [];
+        const back: Pt[] = [];
+        face.forEach((p, k) => {
+          const [a, b] = [face[Math.max(0, k - 1)]!, face[Math.min(face.length - 1, k + 1)]!];
+          const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+          const w = ws * Math.pow(1 - k / (face.length - 1), 0.6);
+          strip.push(p);
+          back.push({ x: p.x - ((b.y - a.y) / l) * w, y: p.y + ((b.x - a.x) / l) * w });
+        });
+        shade.push(poly([...strip, ...back.reverse()]));
+        if (g.lip) shade.push(poly([...g.spine, ...[...g.inner].reverse()]));
+      }
+      const G = skinOf(g, o.h);
+      foam.push(foamOf(m, G, o.h, r));
+      lines.push(...linesOf(m, G, o, D, r));
+      const cr = g.top[g.crest]!;
+      if (copy === 0 && o.h > bigH) {
+        bigH = o.h;
+        big = [cr.x - o.h * 0.6, cr.y - o.h * 0.5, cr.x + o.h * 1.2, cr.y + o.h * 0.8];
+      }
+    }
+  }
+  const clip: MultiPolygon = [poly([{ x: 0, y: -50 }, { x: W, y: -50 }, { x: W, y: 50 }, { x: 0, y: 50 }])];
+  const wat = inter(uni(water), clip);
+  return {
+    water: wat,
+    shade: inter(shade.length ? union(...shade) : NONE, wat),
+    foam: inter(uni(foam), clip),
+    lines: inter(lines.length ? union(...lines) : NONE, wat),
+    W,
+    D,
+    big,
+  };
+}
+
+const rings = (g: MultiPolygon): Pt[][] => g.flatMap((pg) => pg.map((R) => R.slice(0, -1).map(([x, y]) => ({ x, y }))));
+function topOf(g: MultiPolygon): number {
+  let y0 = Infinity;
+  for (const pg of g) for (const [, y] of pg[0]!) y0 = Math.min(y0, y);
+  return y0;
+}
+
+const builds = new Map<string, Built>();
+function built(m: Morph, mo: Motion): Built {
+  const key = `${keyOf(m)}|${mo.swell}|${mo.brk}|${mo.roll}|${mo.swellOn}|${mo.boost ?? ''}`;
+  let b = builds.get(key);
+  if (!b) {
+    b = build(m, mo);
+    if (builds.size > 200) builds.clear();
+    builds.set(key, b);
+  }
+  return b;
+}
+
+/** Cadre du plan : la largeur de la rangée, du plus haut (repos, houle et déferlement au plus fort) au fond de l'eau. Il ne bouge pas pendant les gestes. */
+const frames = new Map<string, { y0: number; w: number; h: number }>();
+function frameOf(m: Morph) {
+  const key = keyOf(m);
+  let f = frames.get(key);
+  if (!f) {
+    const states: Motion[] = [REST, { ...REST, brk: 0.5, boost: true }];
+    let y0 = Infinity;
+    let W = 1;
+    let D = 0.3;
+    for (const s of states) {
+      const b = built(m, s);
+      y0 = Math.min(y0, topOf(b.water), topOf(b.foam));
+      W = b.W;
+      D = b.D;
+    }
+    y0 -= 0.03;
+    f = { y0, w: W, h: D - y0 };
+    if (frames.size > 300) frames.clear();
+    frames.set(key, f);
+  }
+  return f;
+}
+
+const SWELL_FRAMES = 24;
+const BREAK_FRAMES = 20;
+const ROLL_FRAMES = 48;
+const q = (x: number, n: number) => Math.round(x * n) / n;
+
+function motionOf(g: Progress, ctx: Context): Motion {
+  const has = (id: string) => ctx.each(id).length > 0;
+  const swellOn = has('swell');
+  const swell = swellOn ? q(frac(g('swell')), SWELL_FRAMES) % 1 : 0;
+  const brk = has('break') ? q(clamp01(g('break')), BREAK_FRAMES) : 0;
+  const roll = has('roll') ? q(frac(g('roll')), ROLL_FRAMES) % 1 : 0;
+  return { swell, brk: brk >= 1 ? 0 : brk, roll, swellOn };
+}
+
+function cut(a: Anim, _phase: number, g: Progress, ctx: Context): string {
+  const m = morphOf(a);
+  const mo = motionOf(g, ctx);
+  const part = typeof a.part === 'string' ? a.part : '';
+  return cached(`wv|${part}|${keyOf(m)}|${mo.swell}|${mo.brk}|${mo.roll}|${mo.swellOn}`, () => {
+    const f = frameOf(m);
+    const b = built(m, mo);
+    const geom = part === 'water' ? b.water : part === 'shade' ? b.shade : part === 'foam' ? b.foam : part === 'lines' ? b.lines : uni([minus(b.water, b.lines), b.foam]);
+    const rs = rings(geom).map((R) => R.map((p) => ({ x: (m.mirror ? f.w - p.x : p.x) / f.w, y: (p.y - f.y0) / f.h })));
+    return ringsToPath(rs, 0.0003, 30, false);
+  });
+}
+
+/** Les bulles de l'écume, de l'enroulement, de la crête et des lignes zooment sur la crête de la plus grande vague. */
+const FOCUS = new Set(['foam', 'foamS', 'curl', 'sharp', 'lines', 'shade']);
+function focus(a: Anim, key: string) {
+  if (!FOCUS.has(key)) return undefined;
+  const m = morphOf(a);
+  const f = frameOf(m);
+  const [x0, y0, x1, y1] = built(m, REST).big;
+  const [l, r] = m.mirror ? [f.w - x1, f.w - x0] : [x0, x1];
+  return { x: l / f.w, y: (y0 - f.y0) / f.h, w: (r - l) / f.w, h: (y1 - y0) / f.h };
+}
+
+const shape = (key: string, name: string, title: string, def: number): Param => ({ key, name, title, type: 'range', min: 0, max: 1, def, reshape: true });
+
+const PRESETS: Preset[] = [
+  { id: 'kanagawa', name: 'Kanagawa', set: { foam: 'claw', lines: 'print', count: 3, height: 0.8, depth: 0.3, curl: 0.85, sharp: 0.3, foamS: 0.5, shade: 0.35, chaos: 0.6 } },
+  { id: 'frieze', name: 'Frise', set: { foam: 'none', lines: 'contour', count: 4, height: 0.4, depth: 0.35, curl: 0.6, sharp: 0, foamS: 0.3, shade: 0.5, chaos: 0.25 } },
+  { id: 'cartoon', name: 'Dessin animé', set: { foam: 'round', lines: 'contour', count: 2, height: 0.75, depth: 0.3, curl: 0.7, sharp: 0.1, foamS: 0.65, shade: 0.45, chaos: 0.5 } },
+  { id: 'real', name: 'Mer réaliste', set: { foam: 'diffuse', lines: 'glint', count: 7, height: 0.22, depth: 0.45, curl: 0.12, sharp: 0.75, foamS: 0.35, shade: 0.4, chaos: 0.7 } },
+  { id: 'surf', name: 'Lame de surf', set: { foam: 'froth', lines: 'glint', count: 1, height: 0.95, depth: 0.25, curl: 0.72, sharp: 0.2, foamS: 0.4, shade: 0.5, chaos: 0.2 } },
+  { id: 'chop', name: 'Clapot', set: { foam: 'froth', lines: 'glint', count: 10, height: 0.1, depth: 0.3, curl: 0, sharp: 0.85, foamS: 0.25, shade: 0.2, chaos: 0.8 } },
+];
+
+export const wave: Generator = {
+  kind: 'wave',
+  name: 'Vague',
+  cycle: 1,
+  cycleName: 'Houle',
+  cycleWhat: 'Une montée et une descente de la houle',
+  presetName: 'Style',
+  presets: PRESETS,
+  params: [
+    {
+      key: 'foam',
+      name: 'Écume',
+      type: 'choice',
+      def: DEF.foam,
+      reshape: true,
+      options: [
+        { id: 'none', name: 'Sans' },
+        { id: 'round', name: 'Arrondie' },
+        { id: 'diffuse', name: 'Diffuse' },
+        { id: 'claw', name: 'Ciselée' },
+        { id: 'froth', name: 'Mousseuse' },
+      ],
+    },
+    {
+      key: 'lines',
+      name: 'Lignes',
+      type: 'choice',
+      def: DEF.lines,
+      options: [
+        { id: 'none', name: 'Sans' },
+        { id: 'print', name: 'Estampe' },
+        { id: 'contour', name: 'Liseré' },
+        { id: 'glint', name: 'Reflets' },
+      ],
+    },
+    { key: 'count', name: 'Vagues', title: 'Nombre de vagues sur ce plan', type: 'steps', min: 1, max: 12, def: DEF.count, reshape: true },
+    shape('height', 'Hauteur', 'Hauteur des crêtes au-dessus des creux', DEF.height),
+    shape('depth', 'Profondeur', 'Épaisseur d’eau sous les creux (le bas du plan)', DEF.depth),
+    shape('curl', 'Enroulement', 'De la houle ronde à la lèvre qui s’enroule en tube', DEF.curl),
+    shape('sharp', 'Crête', 'Crête ronde ou pointue (creux plats)', DEF.sharp),
+    shape('foamS', 'Taille écume', 'Taille de l’écume sur les crêtes', DEF.foamS),
+    { key: 'shade', name: 'Creux', title: 'Largeur de la face ombrée et du dessous de la lèvre (pièce « Creux »)', type: 'range', min: 0, max: 1, def: DEF.shade },
+    shape('chaos', 'Aléatoire', 'Écarts de largeur, de hauteur et d’enroulement d’une vague à l’autre', DEF.chaos),
+    { key: 'seed', name: 'Graine', title: 'Autre tirage de la suite de vagues et de leur écume', type: 'steps', min: 1, max: 30, def: DEF.seed, reshape: true },
+    { key: 'mirror', name: 'Vers la gauche', title: 'Les vagues déferlent vers la gauche', type: 'check', on: 1, off: 0, def: DEF.mirror },
+  ],
+  gestures: () => [
+    { id: 'swell', name: 'Houle', note: 'les vagues montent et descendent', loop: true, cycle: 1, start: false },
+    { id: 'roll', name: 'Défilement', note: 'les vagues avancent (boucle sans saut)', loop: true, cycle: 4, start: false },
+    { id: 'break', name: 'Déferlement', note: 'les lèvres plongent puis reviennent', len: 0.5, start: false },
+  ],
+  parts: [
+    { id: 'water', name: 'Eau', tint: 0 },
+    { id: 'shade', name: 'Creux', tint: 1 },
+    { id: 'foam', name: 'Écume', tint: 2 },
+    { id: 'lines', name: 'Lignes', tint: 2 },
+  ],
+  cut,
+  focus,
+  ratio: (a) => {
+    const f = frameOf(morphOf(a));
+    return f.w / f.h;
+  },
+  size: 0.8,
+};
