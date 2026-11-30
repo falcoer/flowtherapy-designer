@@ -4994,6 +4994,9 @@ export function App() {
           let out = group && l.link === group ? { ...l, extrude: patch.extrude } : l;
           if (kin && l.anim && l.anim.set === kin.anim!.set && l.anim.kind === kin.anim!.kind) {
             out = { ...out, ...('anim' in patch && patch.anim ? { anim: forPart(patch.anim, l.anim) } : {}), ...('motion' in patch ? { motion: patch.motion } : {}) };
+            // un réglage qui change les proportions (nombre de vagues, hauteur) : toutes les pièces gardent la même boîte
+            if ('anim' in patch && patch.h !== undefined) out = { ...out, h: patch.h };
+            if ('anim' in patch && patch.w !== undefined) out = { ...out, w: patch.w };
           }
           return out;
         }),
