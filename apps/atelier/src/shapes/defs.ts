@@ -9,7 +9,7 @@ import type { Motif, ShapeDef } from './tree';
  * Motif « volute d'écume » : une petite touffe festonnée, trois lobes qui grossissent vers l'avant, le dernier enroulé
  * (un trait en spirale dedans). C'est un dessin : on peut le remplacer par un tracé fait à la main ou tiré d'une image.
  */
-const volute: Motif = (() => {
+export const volute: Motif = (() => {
   const lobes: [number, number, number][] = [
     [0.16, 0.02, 0.17],
     [0.42, 0.1, 0.24],
@@ -42,7 +42,7 @@ const volute: Motif = (() => {
 })();
 
 /** Le profil de la vague d'estampe : de combien elle a tourné à la position `y` de sa longueur (dos creusé, puis lèvre qui déferle). */
-const profil = (y: string) => `-55*smooth(${y}/0.45) + (150 + 50*enroulement + 12*sin(2*pi*t))*pow(max(0, (${y} - 0.4)/0.6), 1.2)`;
+const profil = (y: string) => `-55*smooth(${y}/0.4) + (220 + 70*enroulement + 50*alea*(rnd3 - 0.5) + 12*sin(2*pi*t))*pow(max(0, (${y} - 0.35)/0.65), 1.3)`;
 /**
  * Vague d'estampe, façon Kanagawa : une grande lame qui domine et s'enroule (sa racine descend sous la ligne d'eau :
  * la réunion avec la nappe absorbe son pied), des lobes sur son dos, des vagues
@@ -57,46 +57,53 @@ export const vagueEstampe: ShapeDef = {
     { key: 'enroulement', name: 'Enroulement', min: 0, max: 1, def: 0.65 },
     { key: 'ecume', name: 'Écume', min: 0, max: 1, def: 0.6 },
     { key: 'griffes', name: 'Griffes', title: 'Longueur des griffes d’écume', min: 0, max: 1, def: 0.5 },
+    { key: 'alea', name: 'Aléa', title: 'Irrégularité des bandes, de l’écume et des griffes', min: 0, max: 1, def: 0.6 },
+    { key: 'seed', name: 'Graine', title: 'Change le tirage de l’aléa', min: 1, max: 99, def: 1, step: 1 },
   ],
   base: { length: 2.4 },
-  ground: { depth: 0.22, piece: 'eau' },
+  // la nappe d'eau porte ses propres bandes : elles courent sous la surface d'un bord à l'autre et relient les vagues
+  ground: {
+    depth: 0.26,
+    piece: 'eau',
+    bands: [
+      { at: '0.2 + 0.07*alea*wave(x, seed + 31)', width: '0.13 + 0.08*alea*wave(x, seed + 32)', piece: 'bandes' },
+      { at: '0.5 + 0.08*alea*wave(x, seed + 33)', width: '0.15 + 0.09*alea*wave(x, seed + 34)', piece: 'bandes' },
+      { at: '0.8 + 0.06*alea*wave(x, seed + 35)', width: '0.12 + 0.07*alea*wave(x, seed + 36)', piece: 'bandes' },
+    ],
+  },
   outline: { width: 0.011, piece: 'encre' },
   forms: {
-    // La vague est une nappe : un seul profil (dos creusé qui se redresse, puis lèvre qui bascule et s'enroule), et ses bandes
-    // en sont les lignes, du pied jusqu'à la lèvre. L'ourlet d'écume est la bande du bord extérieur.
+    // La vague est un rouleau : un tube qui se creuse. Un seul profil (le dos se redresse, puis la lèvre bascule et s'enroule
+    // sur elle-même), et ses bandes en sont les lignes, du pied jusqu'au cœur du rouleau : irrégulières, chacune ondule et
+    // change d'épaisseur en route. L'écume naît du mouvement : rien au pied, puis elle s'épaissit le long du bord à mesure
+    // que la vague bascule ; un filet aussi sous la lèvre.
     lame: {
-      width: 0.5,
+      width: 0.36,
       turn: profil('x'),
-      taper: 0.6,
+      taper: 1,
       foot: 0.15,
-      root: 0.3,
+      root: 0.04,
       piece: 'eau',
       bands: [
-        { at: -0.62, width: 0.3, from: 0.03, to: 0.96, piece: 'bandes' },
-        { at: -0.12, width: 0.3, from: 0.02, to: 0.93, piece: 'bandes' },
-        { at: 0.36, width: 0.28, from: 0.02, to: 0.9, piece: 'bandes' },
-        { at: 0.86, width: '0.1 + 0.3*ecume', from: 0.4, to: 1, piece: 'ecume' },
+        { at: '-0.6 + 0.1*alea*wave(x, seed + 7*i + 1)', width: '0.26 + 0.14*alea*wave(x, seed + 7*i + 2)', from: 0.03, to: 0.97, piece: 'bandes' },
+        { at: '-0.1 + 0.1*alea*wave(x, seed + 7*i + 3)', width: '0.24 + 0.14*alea*wave(x, seed + 7*i + 4)', from: 0.02, to: 0.95, piece: 'bandes' },
+        { at: '0.38 + 0.08*alea*wave(x, seed + 7*i + 5)', width: '0.22 + 0.12*alea*wave(x, seed + 7*i + 6)', from: 0.02, to: 0.92, piece: 'bandes' },
+        { at: 1, width: '(0.3 + 1.8*ecume)*smooth((x - 0.3)/0.6)*(1 + 0.35*alea*wave(x, seed + 7*i))', from: 0.3, to: 1, piece: 'ecume' },
       ],
     },
     // une griffe d'écume est une petite vague : le même geste (elle se creuse puis bascule vers l'avant), en plus court
     griffe: { width: 0.55, turn: '-25*smooth(x/0.3) + (110 + 40*rnd2)*pow(x, 1.4)', taper: 0.85, root: 0.12, piece: 'ecume' },
     goutte: { disc: true, width: 1, piece: 'ecume' },
-    // l'écume du pied en motif dessiné
-    volute: { motif: 'volute', width: 1, piece: 'ecume' },
   },
-  motifs: { volute },
-  // Chaque niveau de détail ajoute : 1 = la nappe et ses bandes ; 2 = les griffes de la lèvre, l'écume du pied ;
-  // 3 = gouttes, second rang au pied ; 4 = griffes sur griffes (la règle se rappelle elle-même).
+  // Chaque niveau de détail ajoute : 1 = le rouleau, ses bandes, son écume ; 2 = les griffes le long du bord ;
+  // 3 = les gouttes ; 4 = griffes sur griffes (la règle se rappelle elle-même).
   rules: [
-    // l'écume au pied : des volutes posées sur le niveau de l'eau, derrière les lames (posées avant elles)
-    { on: 'base', pose: 'volute', together: true, level: 2, from: 0.02, to: 0.96, count: 16, size: '(0.1 + 0.05*rnd)*(0.5 + ecume)', angle: 0, lift: 0, jitter: 0.5 },
-    { on: 'base', pose: 'volute', together: true, level: 3, from: 0.0, to: 0.97, count: 22, size: '(0.07 + 0.03*rnd)*(0.5 + ecume)', angle: 0, lift: 0, jitter: 0.6 },
-    // la lame sort de l'eau par son long dos : c'est lui qui fait la houle
-    { on: 'base', pose: 'lame', anchored: true, anchorSize: 'a', from: 0.2, to: 0.62, count: 'vagues', size: 'hauteur*(1.2 + 0.5*rnd + 1*max(0, 1 - i))', angle: '20 + 6*rnd2', jitter: 0.2 },
-    // les griffes : de petites vagues le long de l'arête, de plus en plus grandes vers la lèvre, plantées dans l'ourlet
-    { on: 'lame', pose: 'griffe', level: 2, from: 0.5, to: 0.99, count: '6 + 10*ecume', size: 'L*(0.03 + 0.09*griffes)*(0.5 + 1.2*u)*(0.8 + 0.4*rnd)', angle: '50 - 15*u', side: 'out', lift: -0.08, jitter: 0.3 },
-    { on: 'griffe', pose: 'griffe', level: 4, from: 0.45, to: 0.45, count: 1, size: 'L*0.45', angle: 40, side: 'out', lift: -0.1 },
+    // le rouleau sort de l'eau par son long dos
+    { on: 'base', pose: 'lame', anchored: true, anchorSize: 'a', from: 0.2, to: 0.62, count: 'vagues', size: 'hauteur*(1.3 + 0.5*rnd + 1*max(0, 1 - i))', angle: '20 + 6*rnd2', jitter: '0.2 + 0.4*alea' },
+    // les griffes naissent avec l'écume : nulles là où elle commence, de plus en plus grandes vers la lèvre, jamais au même pas
+    { on: 'lame', pose: 'griffe', level: 2, from: 0.42, to: 0.99, count: '6 + 10*ecume', size: 'L*(0.04 + 0.14*griffes)*smooth((s - 0.38)/0.5)*min(1, 14*W/L)*(1 + 1.2*alea*(rnd - 0.5))', angle: '50 - 15*u + 20*alea*(rnd2 - 0.5)', side: 'out', lift: -0.08, jitter: '0.3 + 0.9*alea' },
     { on: 'lame', pose: 'goutte', level: 3, layer: 11, from: 0.6, to: 0.95, count: '6*ecume', size: 'L*(0.012 + 0.014*rnd)', lift: '2 + 7*rnd2', side: 'out', jitter: 1 },
+    { on: 'griffe', pose: 'griffe', level: 4, from: 0.45, to: 0.45, count: 1, size: 'L*0.45', angle: 40, side: 'out', lift: -0.1 },
   ],
   minSize: 0.02,
   pieces: ['eau', 'bandes', 'ecume', 'encre'],

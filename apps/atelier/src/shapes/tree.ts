@@ -134,7 +134,16 @@ export interface ShapeDef {
   /** Chemin de départ : une ligne horizontale (longueur) ; les règles `on: 'base'` s'y posent. */
   base: { length: Expr; /** Le chemin de départ est lui-même dessiné (une tige) : son épaisseur, en parts de sa longueur, et sa pièce. */ stroke?: { width: Expr; piece: string } };
   /** Nappe sous la ligne de base (une eau) : sa profondeur et sa pièce. */
-  ground?: { depth: Expr; piece: string };
+  ground?: {
+    depth: Expr;
+    piece: string;
+    /**
+     * Bandes de la nappe : elles courent sous la surface, d'un bord à l'autre, et relient ce qui s'y pose. `at` est leur
+     * profondeur (0 = la surface, 1 = le fond) et `width` leur épaisseur, en parts de la profondeur ; les deux se lisent
+     * en chaque point (`x` le long du chemin de départ).
+     */
+    bands?: { at: Expr; width: Expr; piece: string }[];
+  };
   forms: Record<string, FormDef>;
   /** Les petits dessins que les formes `motif` posent : voir `Motif`. */
   motifs?: Record<string, Motif>;
@@ -299,16 +308,17 @@ function build(name: string, f: FormDef, at: Frame, size: number, angle: number,
     }
   }
   for (const b of f.bands ?? []) {
-    const [c, hw] = [evalExpr(b.at, env, 0), Math.max(0, evalExpr(b.width, env, 0.2)) / 2];
     const [u0, u1] = [Math.max(0, evalExpr(b.from, env, 0)), Math.min(1, evalExpr(b.to, env, 1))];
     const [k0, k1] = [Math.round(u0 * N), Math.round(u1 * N)];
-    if (k1 - k0 < 2 || !(hw > 0)) continue;
+    if (k1 - k0 < 2) continue;
+    // la place et la largeur se lisent en chaque point (`x` le long du membre) : une bande peut onduler, s'épaissir, naître de rien
+    const spot = spine.slice(k0, k1 + 1).map((_, j) => ((along.x = (k0 + j) / N), [evalExpr(b.at, along, 0), Math.max(0, evalExpr(b.width, along, 0.2)) / 2] as const));
     const edge = (sign: 1 | -1) =>
       spine.slice(k0, k1 + 1).map((sp, j) => {
         const v = j / (k1 - k0);
         // effilée au bout, et au départ si elle ne part pas du pied
         const pinch = Math.pow(Math.max(0, Math.min(1, (1 - v) * 3, k0 > 0 ? v * 3 : 1)), 0.6);
-        const o = half[k0 + j]! * Math.max(-1, Math.min(1, c + sign * hw * pinch));
+        const o = half[k0 + j]! * Math.max(-1, Math.min(1, spot[j]![0] + sign * spot[j]![1] * pinch));
         return { x: sp.p.x + sp.n.x * o, y: sp.p.y + sp.n.y * o };
       });
     const [hi, lo] = [edge(1), edge(-1)];
@@ -351,6 +361,8 @@ export interface Grown {
   depth: number;
   /** Vrai si le plafond de formes a coupé le déploiement. */
   capped: boolean;
+  /** Les réglages lus au déploiement (pour ce qui se calcule au rendu). */
+  env: Env;
 }
 
 /** Le même chemin en `n` points à pas égal. */
@@ -486,7 +498,7 @@ export function grow(def: ShapeDef, values: Record<string, number> = {}, t = 0, 
     shrink = Math.pow(scale, plan);
     visit('base', plan ? framesOf(pts) : base, pts.map(() => 0), W, 1, plan * 977);
   }
-  return { nodes, base: line, bases, width: W, depth, capped };
+  return { nodes, base: line, bases, width: W, depth, capped, env: P };
 }
 
 // --- rendu en pièces (aplats réunis + traits), pour l'atelier ---
@@ -757,6 +769,22 @@ function assembled(def: ShapeDef, g: Grown): Pieces {
     const all = unionAll([cover, ground]);
     const result = r > 0 ? soften(all, r, (x, y) => x < frame[0] + 1e-4 || x > frame[2] - 1e-4 || y > frame[3] - 1e-4) : all;
     if (def.ground) (zones[def.ground.piece] ??= []).push(minus(ground, cover), r > 0 ? minus(result, all) : []);
+    const line = g.bases[plan];
+    if (def.ground?.bands && ground.length && line) {
+      const env: Env = { ...g.env, x: 0, L: g.width };
+      for (const b of def.ground.bands) {
+        const [hi, lo]: [Pt[], Pt[]] = [[], []];
+        line.forEach((q, k) => {
+          env.x = k / (line.length - 1);
+          const [c, hw] = [evalExpr(b.at, env, 0.3), Math.max(0, evalExpr(b.width, env, 0.1)) / 2];
+          hi.push({ x: q.x, y: q.y + Math.max(0, c - hw) * g.depth });
+          lo.push({ x: q.x, y: q.y + Math.min(1, c + hw) * g.depth });
+        });
+        const seen = minus(bool('intersection', [poly([...hi, ...lo.reverse()])], ground, []), cover);
+        (zones[b.piece] ??= []).push(seen);
+        if (w > 0) lines.push(...edgesOf(seen, ink.piece, w * 0.6, off));
+      }
+    }
     // le contour du plan : là où il n'est pas derrière un plan plus proche, il cerne tout ce qui est uni jusqu'ici
     if (w > 0) lines.push(...edgesOf(bounded ? bool('intersection', result, side, result) : result, ink.piece, w, () => false));
     front = result;

@@ -27,6 +27,14 @@ const FUNCS: Record<string, (...a: number[]) => number> = {
   },
   /** bell(x) : cloche, 0 aux bords de [0, 1], 1 au milieu. */
   bell: (x) => Math.sin(Math.PI * Math.max(0, Math.min(1, x))),
+  /** wave(x, k) : ondulation irrégulière et continue entre −1 et 1 le long de x ; `k` (la graine, un rang…) en change le dessin. */
+  wave: (x, k = 0) => {
+    const h = (n: number) => {
+      const v = Math.sin(n * 127.1 + k * 311.7) * 43758.5453;
+      return v - Math.floor(v);
+    };
+    return 0.55 * Math.sin(2 * Math.PI * ((1.3 + 1.4 * h(1)) * x + h(2))) + 0.45 * Math.sin(2 * Math.PI * ((3.1 + 2.2 * h(3)) * x + h(4)));
+  },
 };
 const CONSTS: Record<string, number> = { pi: Math.PI };
 
