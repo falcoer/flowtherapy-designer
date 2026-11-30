@@ -314,7 +314,9 @@ export function pieces(def: ShapeDef, g: Grown): Pieces {
   let [x0, y0, x1, y1] = [0, 0, g.width, g.depth];
   for (const [k, list] of [...Object.entries(fills), ...Object.entries(lines)]) {
     const u = unionAll(list);
-    const rs = u.flatMap((pg) => pg.map((R) => R.slice(0, -1).map(([x, y]) => ({ x, y }))));
+    // polygon-clipping referme ses anneaux (dernier point = premier) ; une pièce d'un seul polygone ne passe pas par lui
+    const open = (R: [number, number][]) => (R.length > 1 && R[0]![0] === R[R.length - 1]![0] && R[0]![1] === R[R.length - 1]![1] ? R.slice(0, -1) : R);
+    const rs = u.flatMap((pg) => pg.map((R) => open(R).map(([x, y]) => ({ x, y }))));
     out[k] = [...(out[k] ?? []), ...rs];
     for (const R of rs)
       for (const p of R) {

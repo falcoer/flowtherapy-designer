@@ -50,6 +50,12 @@ describe('moteur de formes en arbre', () => {
       expect(p.box.x1 - p.box.x0).toBeGreaterThan(0.2);
     }
   });
+  it("garde tous les coins d'une pièce faite d'un seul polygone", () => {
+    const p = pieces(plume, grow(plume, { detail: 1 }));
+    const tige = grow(plume, { detail: 1 }).nodes[0]!;
+    expect(p.rings.tige).toHaveLength(1);
+    expect(p.rings.tige![0]).toHaveLength(tige.ring.length);
+  });
   it('respecte le plafond de formes', () => {
     const g = grow({ ...plume, maxForms: 50 }, { detail: 4 });
     expect(g.nodes.length).toBeLessThanOrEqual(50);
