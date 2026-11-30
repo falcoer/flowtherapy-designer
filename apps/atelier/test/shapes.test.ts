@@ -36,7 +36,7 @@ describe('moteur de formes en arbre', () => {
     expect(JSON.stringify(grow(vagueEstampe, { seed: 4 }).nodes.map((n) => n.ring))).not.toBe(a);
   });
   it('lit les réglages et le temps, et le temps boucle', () => {
-    expect(grow(vagueEstampe, { vagues: 4, detail: 1 }).nodes.length).toBe(4);
+    expect(grow(vagueEstampe, { vagues: 4, detail: 1 }).nodes.filter((n) => n.form === 'lame').length).toBe(4);
     const at = (t: number) => grow(plume, { detail: 1 }, t).nodes[0]!.ring.map((p) => [p.x.toFixed(6), p.y.toFixed(6)].join()).join(' ');
     expect(at(0.25)).not.toBe(at(0));
     expect(at(1)).toBe(at(0));
@@ -75,7 +75,7 @@ describe('moteur de formes en arbre', () => {
     const stacked = { ...vagueEstampe, plans: { count: 3, rise: 0.2, scale: 0.78 } };
     const g = grow(stacked, { vagues: 2, detail: 1 });
     expect(g.bases).toHaveLength(3);
-    expect(g.nodes.map((n) => n.plan)).toEqual([0, 0, 1, 1, 2, 2]);
+    expect(g.nodes.filter((n) => n.form === 'lame').map((n) => n.plan)).toEqual([0, 0, 1, 1, 2, 2]);
     expect(g.bases[2]![0]!.y).toBeLessThan(g.bases[0]![0]!.y);
     const p = pieces(stacked, g);
     expect(p.lines.length).toBeGreaterThan(2);
@@ -83,10 +83,20 @@ describe('moteur de formes en arbre', () => {
   });
   it('ajoute des couches avec le détail : chaque rang devant le précédent', () => {
     const layers = (detail: number) => new Set(grow(vagueEstampe, { detail, vagues: 1 }).nodes.map((n) => `${n.root}/${n.layer}`)).size;
-    expect(layers(1)).toBe(1);
+    // au premier niveau : la lame et ses vagues emboîtées, chacune sa couche
+    expect(layers(1)).toBe(4);
     expect(layers(2)).toBeGreaterThan(layers(1));
     expect(layers(3)).toBeGreaterThan(layers(2));
     expect(layers(4)).toBeGreaterThan(layers(3));
+  });
+  it('une forme posée soulève le chemin qui la porte : le niveau n\'est plus plat', () => {
+    const ys = (def: typeof vagueEstampe) => grow(def, { detail: 1 }).base.map((p) => p.y);
+    const flat = ys({ ...vagueEstampe, rules: vagueEstampe.rules.map(({ swell: _, ...r }) => r) });
+    expect(Math.max(...flat) - Math.min(...flat)).toBe(0);
+    const dug = ys(vagueEstampe);
+    // y vers le bas : une bosse (au-dessus de 0) et un creux (en dessous)
+    expect(Math.min(...dug)).toBeLessThan(-0.05);
+    expect(Math.max(...dug)).toBeGreaterThan(0.02);
   });
   it('respecte le plafond de formes', () => {
     const g = grow({ ...plume, maxForms: 50 }, { detail: 4 });
@@ -128,7 +138,7 @@ describe('du geste à la forme', () => {
     const g = readGesture(houle);
     const m = materialize(g)!;
     expect(m.start.anchors).toHaveLength(3);
-    const lames = grow(m.def, { detail: 1 }, 0, m.start).nodes.filter((n) => !n.plan);
+    const lames = grow(m.def, { detail: 1 }, 0, m.start).nodes.filter((n) => n.form === 'lame');
     expect(lames).toHaveLength(3);
     lames.forEach((n, i) => {
       const top = n.ring.map(m.toPage).reduce((a, b) => (b.y < a.y ? b : a));

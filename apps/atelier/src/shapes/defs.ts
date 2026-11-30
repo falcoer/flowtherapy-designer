@@ -7,8 +7,8 @@ import type { ShapeDef } from './tree';
 
 /**
  * Vague d'estampe, façon Kanagawa : une grande lame qui domine et s'enroule (sa racine descend sous la ligne d'eau :
- * la réunion avec la nappe absorbe son pied), des lobes sur son dos, des bandes claires
- * qui suivent sa courbe, un ourlet d'écume le long de la lèvre d'où partent des griffes qui se ramifient (la règle
+ * la réunion avec la nappe absorbe son pied) et soulève le niveau de l'eau sous elle, des lobes sur son dos, des vagues
+ * plus fines emboîtées dans la grande, un ourlet d'écume le long de la lèvre d'où partent des griffes qui se ramifient (la règle
  * « griffe sur griffe » se rappelle elle-même jusqu'à la taille minimale), et des gouttes au bout.
  */
 export const vagueEstampe: ShapeDef = {
@@ -29,38 +29,42 @@ export const vagueEstampe: ShapeDef = {
       bend: '80 + 170*enroulement + 12*sin(2*pi*t)',
       bendPow: 1.5,
       taper: 0.8,
-      fillet: 0.7,
+      fillet: 0,
       filletSide: 'out',
-      root: 0.3,
+      root: 0.5,
       piece: 'eau',
-      ribs: 5,
-      ribWidth: 0.05,
-      ribPiece: 'bandes',
-      ribSpan: 0.92,
     },
-    langue: { width: 0.5, bend: '110 + 60*rnd', bendPow: 1.6, taper: 0.9, fillet: 0.6, piece: 'eau', ribs: 2, ribWidth: 0.07, ribPiece: 'bandes', ribSpan: 0.9 },
+    // les « bandes » de l'estampe sont elles-mêmes des vagues : des lames plus fines, emboîtées dans la grande, qui suivent sa courbe
+    veine: { width: '0.15 - 0.015*i', bend: '(80 + 170*enroulement + 12*sin(2*pi*t))*(0.8 - 0.25*s) + 6*i', bendPow: 1.35, taper: 0.9, root: 0.5, piece: 'bandes' },
+    langue: { width: 0.5, bend: '110 + 60*rnd', bendPow: 1.6, taper: 0.9, fillet: 0.6, piece: 'eau' },
+    // une petite griffe d'écume : un crochet court, large au pied
+    crochet: { width: 0.42, bend: '110 + 30*rnd2', bendPow: 1.2, taper: 0.8, root: 0.1, piece: 'ecume' },
     ourlet: { disc: true, width: 1, piece: 'ecume' },
     griffe: { width: 0.36, bend: '60 + 80*rnd2', bendPow: 1.3, taper: 0.55, fillet: 0.5, root: 0.12, piece: 'ecume' },
     goutte: { disc: true, width: 1, piece: 'ecume' },
   },
-  // Une sous-forme à racine reste dans la couche de ce qui la porte : c'est la réunion qui absorbe sa racine.
-  // Les couches d'une vague, du fond vers le devant. Chaque niveau de détail en ajoute : 1 = la lame seule ;
-  // 2 = lobes, premier rang d'écume sur la crête, écume au pied ; 3 = second rang, griffes ; 4 = troisième rang, gouttes.
+  // Les couches d'une vague, du fond vers le devant. Chaque niveau de détail en ajoute : 1 = la lame et ses vagues emboîtées ;
+  // 2 = lobes, rang de petites griffes sur la crête, rang au pied ; 3 = écume et grandes griffes sous la lèvre ; 4 = griffes sur griffes, gouttes.
+  // Un rang d'écume = un liseré fin (il porte les pieds) et une rangée régulière de petites griffes qui en sortent.
   rules: [
-    { on: 'base', pose: 'lame', anchored: true, anchorSize: 'a', from: 0.22, to: 0.8, count: 'vagues', size: 'hauteur*(0.9 + 0.5*rnd + 0.9*max(0, 1 - i))', angle: '93 + 10*rnd2', jitter: 0.4 },
+    // la lame soulève le niveau de l'eau : une houle sous elle, un creux devant sa face
+    { on: 'base', pose: 'lame', anchored: true, anchorSize: 'a', from: 0.22, to: 0.8, count: 'vagues', size: 'hauteur*(0.9 + 0.5*rnd + 0.9*max(0, 1 - i))', angle: '93 + 10*rnd2', jitter: 0.4, swell: { rise: 0.2, dig: 0.1, width: 0.5 } },
+    // les vagues emboîtées : chacune sa couche, de la plus proche du dos (derrière) à la plus proche de la face (devant) ;
+    // plus une vague est proche de la face, plus elle est courte (elle tourne plus serré)
+    { on: 'lame', pose: 'veine', layer: '1 + i', from: 0.05, to: 0.3, count: '2 + min(detail, 3)', size: 'L*(0.84 - 1.1*s)', angle: 0, side: 'out', lift: '-(0.14 + 0.7*u)*W/(L*(0.84 - 1.1*s))' },
     { on: 'lame', pose: 'langue', level: 2, from: 0.3, to: 0.72, count: 3, size: 'L*(0.28 + 0.14*rnd)', angle: 50, side: 'out', lift: -0.4, jitter: 0.6 },
-    { on: 'lame', pose: 'ourlet', level: 2, layer: 2, from: 0.35, to: 1, count: 14, size: 'L*0.075*(0.7 + 0.6*rnd)*(0.5 + ecume)', side: 'out', lift: -0.6, jitter: 0.5 },
-    { on: 'lame', pose: 'ourlet', level: 3, layer: 3, from: 0.45, to: 1, count: 20, size: 'W*0.12 + L*0.035*(0.6 + 0.8*rnd)', side: 'in', lift: -0.5 },
-    { on: 'lame', pose: 'ourlet', level: 4, layer: 4, from: 0.58, to: 1, count: 16, size: 'L*0.04*(0.6 + 0.8*rnd)', side: 'in', lift: 0.1, jitter: 0.8 },
-    { on: 'lame', pose: 'griffe', level: 3, layer: 3, from: 0.5, to: 1, count: '4 + 7*ecume', size: 'L*(0.07 + 0.12*griffes)*(0.6 + 0.8*rnd)', angle: '40 + 30*rnd', side: 'in', jitter: 0.4 },
-    { on: 'langue', pose: 'ourlet', level: 3, layer: 2, from: 0.45, to: 1, count: 8, size: 'W*0.25 + L*0.05', side: 'in', lift: -0.5 },
-    { on: 'langue', pose: 'griffe', level: 4, layer: 2, from: 0.55, to: 1, count: '2 + 3*ecume', size: 'L*(0.1 + 0.16*griffes)', angle: 45, side: 'in' },
-    { on: 'griffe', pose: 'griffe', level: 4, from: 0.35, to: 0.9, count: 2, size: 'L*0.5', angle: '50 + 30*rnd', side: 'both' },
-    { on: 'griffe', pose: 'goutte', level: 4, layer: 6, from: 1, to: 1, count: 1, size: 'L*0.2', lift: '0.4 + 1.2*rnd2', side: 'axis', angle: 0 },
-    { on: 'lame', pose: 'goutte', level: 4, layer: 6, from: 0.55, to: 0.95, count: '10*ecume', size: 'L*(0.012 + 0.02*rnd)', lift: '2 + 9*rnd2', side: 'out', jitter: 1 },
-    // l'écume au pied : des rangs posés sur la ligne d'eau, devant les lames, chaque rang devant le précédent
-    { on: 'base', pose: 'ourlet', together: true, level: 2, from: 0.02, to: 0.98, count: 20, size: '(0.1 + 0.08*rnd)*(0.5 + ecume)', lift: -0.35, jitter: 0.7 },
-    { on: 'base', pose: 'ourlet', together: true, level: 3, from: 0.01, to: 0.99, count: 30, size: '(0.06 + 0.05*rnd)*(0.5 + ecume)', lift: -0.45, jitter: 0.9 },
+    // rang de crête (couche 8) : un liseré fin et une rangée régulière de petites griffes
+    { on: 'lame', pose: 'ourlet', level: 2, layer: 8, from: 0.4, to: 1, count: 40, size: 'L*0.016*(0.5 + ecume)', side: 'out', lift: -0.5 },
+    { on: 'lame', pose: 'crochet', level: 2, layer: 8, from: 0.42, to: 0.98, count: '6 + 7*ecume', size: 'L*0.08*(0.85 + 0.3*rnd)*(0.5 + ecume)', angle: 62, side: 'out', lift: -0.1, jitter: 0.2 },
+    // rang sous la lèvre (couche 9), avec les grandes griffes
+    { on: 'lame', pose: 'ourlet', level: 3, layer: 9, from: 0.5, to: 1, count: 30, size: 'W*0.04 + L*0.01', side: 'in', lift: -0.5 },
+    { on: 'lame', pose: 'griffe', level: 3, layer: 9, from: 0.62, to: 1, count: '2 + 4*ecume', size: 'L*(0.07 + 0.12*griffes)*(0.7 + 0.5*rnd)', angle: '40 + 20*rnd', side: 'in', jitter: 0.3 },
+    { on: 'langue', pose: 'crochet', level: 3, layer: 8, from: 0.45, to: 1, count: 5, size: 'L*0.18*(0.85 + 0.3*rnd)', angle: 60, side: 'in', lift: -0.12 },
+    { on: 'griffe', pose: 'griffe', level: 4, from: 0.45, to: 0.75, count: 1, size: 'L*0.45', angle: '45 + 20*rnd', side: 'both' },
+    { on: 'lame', pose: 'goutte', level: 4, layer: 11, from: 0.6, to: 0.95, count: '6*ecume', size: 'L*(0.012 + 0.014*rnd)', lift: '2 + 7*rnd2', side: 'out', jitter: 1 },
+    // l'écume au pied : des rangs de petites griffes posés sur le niveau de l'eau, devant les lames, chaque rang devant le précédent
+    { on: 'base', pose: 'crochet', together: true, level: 2, from: 0.02, to: 0.98, count: 30, size: '(0.07 + 0.03*rnd)*(0.5 + ecume)', angle: 70, lift: -0.1, jitter: 0.3 },
+    { on: 'base', pose: 'crochet', together: true, level: 4, from: 0.01, to: 0.99, count: 44, size: '(0.045 + 0.02*rnd)*(0.5 + ecume)', angle: 65, lift: -0.1, jitter: 0.4 },
   ],
   minSize: 0.02,
   pieces: ['eau', 'bandes', 'ecume', 'encre'],

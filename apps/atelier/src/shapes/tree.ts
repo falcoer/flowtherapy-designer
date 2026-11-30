@@ -60,12 +60,18 @@ export interface Rule {
   anchorSize?: Expr;
   /**
    * Couche (rendu assemblé) : les formes d'une même couche d'un ensemble sont unies et cernées d'un trait ; une couche plus
-   * haute passe devant et masque les plus basses. Sans valeur, la sous-forme reste dans la couche de son porteur (0 au départ).
+   * haute passe devant et masque les plus basses (une expression peut la tirer du rang : « 1 + i »). Sans valeur, la sous-forme reste dans la couche de son porteur (0 au départ).
    * Plus la description a de règles à couches, plus le dessin a de plans : un rang d'écume derrière l'autre.
    */
-  layer?: number;
+  layer?: Expr;
   /** Règle posée sur le chemin de départ : toutes ses sous-formes forment un seul ensemble (un rang d'écume au pied des vagues). */
   together?: boolean;
+  /**
+   * La forme posée soulève le chemin qui la porte (règles `on: 'base'` seulement) : une bosse sous elle (`rise`), un creux
+   * devant elle (`dig`), en parts de sa taille ; `width` est la largeur de la bosse, en parts de sa taille aussi.
+   * Le chemin de départ est creusé avant que quoi que ce soit s'y pose : tout ce qui s'y pose suit le nouveau niveau.
+   */
+  swell?: { rise: Expr; dig?: Expr; width?: Expr };
   /** Plage sur le chemin (0..1) et nombre de sous-formes. */
   from?: Expr;
   to?: Expr;
@@ -188,10 +194,12 @@ function build(name: string, f: FormDef, at: Frame, size: number, angle: number,
   const width = val('width', 0.3) * size;
   const strokes: Node['strokes'] = [];
   const cw = evalExpr(f.contour, env, 0) * size;
+  // une petite forme n'a pas besoin d'autant de points qu'une grande : sa finesse suit sa taille dans l'ensemble
+  const fine = Math.max(0.3, Math.min(1, 0.3 + (3 * size) / (env.unit || size || 1)));
   if (f.disc) {
     const r = width / 2;
     const c = { x: at.p.x + at.n.x * r, y: at.p.y + at.n.y * r };
-    const ring = circle(c, r);
+    const ring = circle(c, r, Math.round(8 + 12 * fine));
     if (cw > 0) strokes.push({ piece: f.contourPiece ?? 'encre', ring: strand([...ring, ring[0]!, ring[1]!], () => cw) });
     return { form: name, root, depth, size, piece: f.piece, ring, spine: [{ p: c, d: at.d, n: at.n }], half: [r], strokes };
   }
@@ -201,7 +209,7 @@ function build(name: string, f: FormDef, at: Frame, size: number, angle: number,
   const foot = Math.max(0, Math.min(4, val('foot', 1)));
   const fillet = Math.max(0, Math.min(2, val('fillet', 0)));
   const a0 = rad(angle);
-  const N = Math.max(8, Math.min(56, Math.round(8 + Math.abs(bend) * 6)));
+  const N = Math.max(6, Math.min(56, Math.round((8 + Math.abs(bend) * 6) * fine)));
   const spine: Frame[] = [];
   const half: number[] = [];
   // le raccord n'élargit que le contour : les sous-formes se posent sur l'épaisseur vraie
@@ -286,6 +294,21 @@ export interface Grown {
   capped: boolean;
 }
 
+/** Le même chemin en `n` points à pas égal. */
+function resampleLine(pts: Pt[], n: number): Pt[] {
+  const acc = [0];
+  for (let k = 1; k < pts.length; k++) acc.push(acc[k - 1]! + Math.hypot(pts[k]!.x - pts[k - 1]!.x, pts[k]!.y - pts[k - 1]!.y));
+  const total = acc[acc.length - 1] || 1;
+  let j = 1;
+  return Array.from({ length: n }, (_, k) => {
+    const at = (total * k) / (n - 1);
+    while (j < pts.length - 1 && acc[j]! < at) j++;
+    const [a, b] = [pts[j - 1]!, pts[j]!];
+    const f = Math.max(0, Math.min(1, (at - acc[j - 1]!) / (acc[j]! - acc[j - 1]! || 1)));
+    return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
+  });
+}
+
 /**
  * Déploie une description : les règles « base » se posent sur la ligne de départ, puis chaque forme posée reçoit
  * les règles qui la visent, niveau après niveau, jusqu'au détail demandé (`detail`), à la taille minimale ou au plafond.
@@ -303,7 +326,7 @@ export function grow(def: ShapeDef, values: Record<string, number> = {}, t = 0, 
   let capped = false;
   // le chemin de départ : celui du geste, ou une ligne horizontale ; son côté extérieur est le dessus
   const flat = Math.max(0.1, evalExpr(def.base.length, P, 1));
-  const line: Pt[] = start.base && start.base.length > 1 ? start.base : Array.from({ length: 33 }, (_, k) => ({ x: (flat * k) / 32, y: 0 }));
+  let line: Pt[] = start.base && start.base.length > 1 ? start.base : Array.from({ length: 65 }, (_, k) => ({ x: (flat * k) / 64, y: 0 }));
   const framesOf = (pts: Pt[]): Frame[] =>
     pts.map((p, k) => {
       const [a, b] = [pts[Math.max(0, k - 1)]!, pts[Math.min(pts.length - 1, k + 1)]!];
@@ -311,9 +334,10 @@ export function grow(def: ShapeDef, values: Record<string, number> = {}, t = 0, 
       const d = { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
       return { p, d, n: { x: d.y, y: -d.x } };
     });
-  const base = framesOf(line);
-  const W = line.reduce((sum, p, k) => (k ? sum + Math.hypot(p.x - line[k - 1]!.x, p.y - line[k - 1]!.y) : 0), 0);
+  let base = framesOf(line);
+  let W = line.reduce((sum, p, k) => (k ? sum + Math.hypot(p.x - line[k - 1]!.x, p.y - line[k - 1]!.y) : 0), 0);
   P.L = W;
+  P.unit = W;
   if (def.base.stroke) {
     const w = evalExpr(def.base.stroke.width, P, 0.02) * W;
     nodes.push({ form: 'base', root: 0, depth: 0, size: W, piece: def.base.stroke.piece, ring: strand(line, (u) => w * Math.pow(1 - u, 0.9)), spine: base, half: base.map(() => 0), strokes: [] });
@@ -321,10 +345,13 @@ export function grow(def: ShapeDef, values: Record<string, number> = {}, t = 0, 
   let roots = 0;
   let plan = 0;
   let shrink = 1;
+  /** Passe d'essai : on relève seulement où se posent les formes qui soulèvent la base. */
+  let probe: { x: number; size: number; rise: number; dig: number; width: number }[] | null = null;
   const visit = (on: string, spine: Frame[], half: number[], L: number, d: number, path: number, root = -1, layer = 0) => {
     def.rules.forEach((r, ri) => {
       let shared = -1;
       if (r.on !== on || (r.level ?? 1) > P.detail! || d > 8) return;
+      if (probe && !r.swell) return;
       const f = def.forms[r.pose];
       if (!f) return;
       const env0: Env = { ...P, d, L, s: 0, i: 0, n: 1, u: 0, W: 0, rnd: 0, rnd2: 0, rnd3: 0 };
@@ -350,10 +377,15 @@ export function grow(def: ShapeDef, values: Record<string, number> = {}, t = 0, 
         env.W = at.w;
         const size = evalExpr(anchors ? (r.anchorSize ?? r.size) : r.size, env, 0.1) * (d === 1 ? shrink : 1);
         if (size < minSize) continue;
+        if (probe) {
+          const w = r.swell!;
+          probe.push({ x: at.f.p.x, size, rise: evalExpr(w.rise, env, 0), dig: evalExpr(w.dig, env, 0), width: Math.max(0.05, evalExpr(w.width, env, 1)) });
+          continue;
+        }
         const lift = evalExpr(r.lift, env, 0) * size;
         const fr: Frame = lift ? { ...at.f, p: { x: at.f.p.x + at.f.n.x * lift, y: at.f.p.y + at.f.n.y * lift } } : at.f;
         const g = root >= 0 ? root : r.together ? (shared < 0 ? (shared = roots++) : shared) : roots++;
-        const z = r.layer ?? layer;
+        const z = r.layer === undefined ? layer : Math.round(evalExpr(r.layer, env, layer));
         const node = build(r.pose, f, fr, size, evalExpr(r.angle, env, 90), d, env, r.set, g);
         node.plan = plan;
         node.layer = z;
@@ -365,6 +397,28 @@ export function grow(def: ShapeDef, values: Record<string, number> = {}, t = 0, 
   const count = def.plans ? Math.max(1, Math.min(6, Math.round(evalExpr(def.plans.count, P, 1)))) : 1;
   const rise = def.plans ? evalExpr(def.plans.rise, P, 0) : 0;
   const scale = def.plans ? evalExpr(def.plans.scale, P, 1) : 1;
+  if (def.rules.some((r) => r.on === 'base' && r.swell)) {
+    probe = [];
+    visit('base', base, line.map(() => 0), W, 1, 0);
+    const lifts = probe;
+    probe = null;
+    if (lifts.length) {
+      // y vers le bas : la bosse monte derrière la forme (son dos), le creux se creuse devant elle (sa face)
+      const bell = (v: number) => Math.exp(-v * v);
+      line = resampleLine(line, 96).map((p) => {
+        let y = p.y;
+        for (const l of lifts) {
+          const w = l.width * l.size;
+          y += l.size * (l.dig * bell((p.x - l.x - 1.1 * w) / (0.6 * w)) - l.rise * bell((p.x - l.x + 0.15 * w) / w));
+        }
+        return { x: p.x, y };
+      });
+      base = framesOf(line);
+      W = line.reduce((sum, p, k) => (k ? sum + Math.hypot(p.x - line[k - 1]!.x, p.y - line[k - 1]!.y) : 0), 0);
+      P.L = W;
+      P.unit = W;
+    }
+  }
   const bases: Pt[][] = [];
   for (plan = 0; plan < count; plan++) {
     const pts = plan ? line.map((q) => ({ x: q.x, y: q.y - rise * plan })) : line;
