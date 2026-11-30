@@ -102,6 +102,9 @@ export function PrefsPanel(p: {
   penRoll: boolean;
   setPenRoll: (v: boolean) => void;
   penTilt: boolean;
+  /** Pause de la pointe au bout d'un trait pour le faire reconnaître (ms) ; 0 = jamais. */
+  gesturePause: number;
+  setGesturePause: (v: number) => void;
   setPenTilt: (v: boolean) => void;
   fingerMode: FingerMode;
   setFingerMode: (v: FingerMode) => void;
@@ -317,6 +320,26 @@ export function PrefsPanel(p: {
           <div className="pf-group">Stylet</div>
           <Toggle label="Rotation du stylet" hint="Tourner le crayon sur lui-même tourne les tampons" on={p.penRoll} set={p.setPenRoll} />
           <Toggle label="Inclinaison du stylet" hint="Pencher le crayon met les tampons en perspective" on={p.penTilt} set={p.setPenTilt} />
+          <div className="pf-row pf-col">
+            <span className="pf-txt">
+              <b>Reconnaître le tracé</b>
+              <small>Pointe (ou doigt) gardée posée au bout d’un trait de pinceau : il est lu et les formes qui peuvent en naître sont proposées (une vague pour un trait ondulé). Relevée tout de suite, le trait reste un trait.</small>
+            </span>
+            <div className="seg pf-theme">
+              {(
+                [
+                  [0, 'Jamais'],
+                  [400, '0,4 s'],
+                  [700, '0,7 s'],
+                  [1200, '1,2 s'],
+                ] as const
+              ).map(([v, n]) => (
+                <button key={v} className={p.gesturePause === v ? 'on' : ''} onClick={() => p.setGesturePause(v)}>
+                  {n}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 

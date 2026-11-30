@@ -496,4 +496,45 @@ describe('dans le navigateur', () => {
       expect(r.big).toBeLessThan(200);
     });
   });
+
+  describe('vague tirée d’un trait', () => {
+    const place = (x0: number, x1: number) => `
+      const anim = await import('/src/anim.ts');
+      const gm = await import('/src/gesture-match.ts');
+      model.setAnchorMargin(0.06);
+      const wave = anim.SHAPE_GENERATORS.wave;
+      const pts = Array.from({ length: 200 }, (_, i) => { const t = i / 199; return { x: ${x0} + (${x1} - ${x0}) * t, y: 150 - 25 * Math.abs(Math.sin(Math.PI * 3 * t)) }; });
+      const g = gm.readGesture(pts);
+      const ext = gm.extentOf(wave.gesture, g, model.edgeLines(f), 5);
+      const { set, box } = wave.fromGesture(anim.newAnim(wave), g, ext);
+      const m = Math.min(f.width, f.height);
+      const a = model.anchorFor(doc.frame, f, box.x + box.w / 2, box.y + box.h / 2);
+      const layer = { id: 'w', name: 'w', kind: 'shape', anchor: a.anchor, dx: a.dx, dy: a.dy, w: box.w / m, h: box.h / m, guide: 0, anim: { ...anim.newAnim(wave, set), part: 'water' }, height: 0, visible: true, strokes: [], pins: ext.pins };
+      const before = scene.pageBounds(layer, f);
+      const e1 = model.edgeLines(f).margin;
+      const f2 = model.formatOf('carre');
+      model.setAnchorMargin(0.05);
+      const held = scene.holdPins({ ...doc, layers: [layer] }, f2).layers[0];
+      const after = scene.pageBounds(held, f2);
+      const e2 = model.edgeLines(f2).margin;
+      model.setAnchorMargin(0);
+      return { pins: ext.pins, before, after, e1, e2 };`;
+    t('un bout près de la marge s’y accroche et la suit au changement de format ; l’eau va jusqu’à la marge basse', async () => {
+      const r = await run<{ pins: Record<string, unknown>; before: Box; after: Box; e1: Side; e2: Side }>(place(14, 150));
+      expect(r.pins).toEqual({ left: 'margin', bottom: 'margin' });
+      expect(r.before.x0).toBeCloseTo(r.e1.left, 0);
+      expect(r.before.y1).toBeCloseTo(r.e1.bottom, 0);
+      expect(r.after.x0).toBeCloseTo(r.e2.left, 0);
+      expect(r.after.y1).toBeCloseTo(r.e2.bottom, 0);
+    });
+    t('deux bouts accrochés : la vague tient de marge à marge dans le nouveau format', async () => {
+      const r = await run<{ pins: Record<string, unknown>; before: Box; after: Box; e1: Side; e2: Side }>(place(14, 195));
+      expect(r.pins).toEqual({ left: 'margin', right: 'margin', bottom: 'margin' });
+      expect(r.after.x0).toBeCloseTo(r.e2.left, 0);
+      expect(r.after.x1).toBeCloseTo(r.e2.right, 0);
+      expect(r.after.y1).toBeCloseTo(r.e2.bottom, 0);
+    });
+  });
 });
+type Box = { x0: number; y0: number; x1: number; y1: number };
+type Side = { left: number; right: number; top: number; bottom: number };
