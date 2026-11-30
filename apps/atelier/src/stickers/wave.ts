@@ -1,7 +1,9 @@
 import polygonClipping, { type MultiPolygon, type Polygon } from 'polygon-clipping';
 import { ringsToPath } from '../cut';
 import type { Pt } from '../model';
+import { runModule } from '../pattern';
 import { scatterAlong, type Guide as Along } from '../scatter';
+import { FOAM_MODULES, FOAM_PATTERNS } from './wave-foam';
 import { cached, frac, numOf, type Anim, type Context, type Generator, type Param, type Preset, type Progress } from './kit';
 
 /*
@@ -428,7 +430,28 @@ function skinOf(g: WaveGeo, h: number): Guide[] {
 
 // --- l'écume ---
 
+/**
+ * Écume décrite en patterns (wave-foam.ts). L'ancien code (`foamOfLegacy`) reste à côté tant que la
+ * comparaison n'est pas validée : test/scatter.test.ts vérifie que les deux donnent la même découpe.
+ */
+export const FOAM_FROM_PATTERNS = { on: true };
+/** Les caches distinguent les deux écumes (pour la comparaison). */
+const foamKey = () => (FOAM_FROM_PATTERNS.on ? 'p' : 'a');
 function foamOf(m: Morph, G: Guide[], h: number, r: () => number): MultiPolygon {
+  if (!FOAM_FROM_PATTERNS.on) return foamOfLegacy(m, G, h, r);
+  if (m.foam === 'none' || m.foamS < 0.01) return NONE;
+  const mod = FOAM_MODULES[m.foam];
+  if (!mod) return NONE;
+  const L = lengths(G);
+  const d = runModule(mod, along(G, L), {
+    frame: (g) => ({ px: g.p.x, py: g.p.y, dx: g.d.x, dy: g.d.y, nx: g.n.x, ny: g.n.y, w: g.w, room: g.room }),
+    inputs: { foamS: m.foamS, volT: m.volT, volN: m.volN, h },
+    rand: r,
+    registry: FOAM_PATTERNS,
+  });
+  return minus(union(...d.pieces.map(poly)), d.holes.length ? union(...d.holes.map(poly)) : NONE);
+}
+function foamOfLegacy(m: Morph, G: Guide[], h: number, r: () => number): MultiPolygon {
   if (m.foam === 'none' || m.foamS < 0.01) return NONE;
   const F = (0.025 + 0.22 * m.foamS) * (0.35 + h);
   const L = lengths(G);
@@ -720,7 +743,7 @@ function topOf(g: MultiPolygon): number {
 
 const builds = new Map<string, Built>();
 function built(m: Morph, mo: Motion): Built {
-  const key = `${keyOf(m)}|${mo.swell}|${mo.brk}|${mo.roll}|${mo.swellOn}|${mo.boost ?? ''}`;
+  const key = `${foamKey()}|${keyOf(m)}|${mo.swell}|${mo.brk}|${mo.roll}|${mo.swellOn}|${mo.boost ?? ''}`;
   let b = builds.get(key);
   if (!b) {
     b = build(m, mo);
@@ -733,7 +756,7 @@ function built(m: Morph, mo: Motion): Built {
 /** Cadre du plan : la largeur de la rangée, du plus haut (repos, houle et déferlement au plus fort) au fond de l'eau. Il ne bouge pas pendant les gestes. */
 const frames = new Map<string, { y0: number; w: number; h: number }>();
 function frameOf(m: Morph) {
-  const key = keyOf(m);
+  const key = `${foamKey()}|${keyOf(m)}`;
   let f = frames.get(key);
   if (!f) {
     const states: Motion[] = [REST, { ...REST, brk: 0.5, boost: true }];
@@ -772,7 +795,7 @@ function cut(a: Anim, _phase: number, g: Progress, ctx: Context): string {
   const m = morphOf(a);
   const mo = motionOf(g, ctx);
   const part = typeof a.part === 'string' ? a.part : '';
-  return cached(`wv|${part}|${keyOf(m)}|${mo.swell}|${mo.brk}|${mo.roll}|${mo.swellOn}`, () => {
+  return cached(`wv|${foamKey()}|${part}|${keyOf(m)}|${mo.swell}|${mo.brk}|${mo.roll}|${mo.swellOn}`, () => {
     const f = frameOf(m);
     const b = built(m, mo);
     const geom = part === 'water' ? b.water : part === 'shade' ? b.shade : part === 'foam' ? b.foam : part === 'lines' ? b.lines : uni([minus(b.water, b.lines), b.foam]);

@@ -1,4 +1,4 @@
-import type { Pt } from "./model";
+import type { Pt } from './model';
 
 /**
  * Répartition le long d'un contour : la brique commune aux semis de tampons, à l'écume de la vague
@@ -45,9 +45,7 @@ export interface LineRepere extends Repere {
  * (ni longueur ni direction). Le repère est celui du segment : sur un sommet, on prend le segment qui
  * y arrive (comme les anciens semis).
  */
-export function polyline(
-  pts: ReadonlyArray<Pt>,
-): Guide<LineRepere> & { segs: number } {
+export function polyline(pts: ReadonlyArray<Pt>): Guide<LineRepere> & { segs: number } {
   type Seg = {
     i: number;
     ax: number;
@@ -147,6 +145,8 @@ export const seedsOf = (seed: number, over?: Partial<Seeds>): Seeds => ({
 export interface Draw {
   /** Numéro de l'instance (0, 1, 2…). */
   k: number;
+  /** Abscisse où elle tombe. */
+  s: number;
   /** Orientation et échelle. */
   shape: () => number;
   /** Déformation propre à la copie. */
@@ -181,25 +181,23 @@ export interface Placed<F, T> {
 }
 
 /** Parcourt le guide et pose les instances. Voir l'en-tête du module. */
-export function scatterAlong<F, T = F>(
-  guide: Guide<F>,
-  o: ScatterOpts<F, T>,
-): Array<Placed<F, T>> {
+export function scatterAlong<F, T = F>(guide: Guide<F>, o: ScatterOpts<F, T>): Array<Placed<F, T>> {
   const from = o.from ?? 0;
   const to = o.to ?? guide.length;
   const [ja, jb] = o.jitter ?? [1, 0];
   const max = o.max ?? 100000;
   let place: () => number;
-  let draw: (k: number) => Draw;
+  let draw: (k: number, s: number) => Draw;
   if (o.rand) {
     const r = o.rand;
     place = r;
-    draw = (k) => ({ k, shape: r, warp: r });
+    draw = (k, s) => ({ k, s, shape: r, warp: r });
   } else {
-    const sd = typeof o.seed === "object" ? o.seed : seedsOf(o.seed ?? 0);
+    const sd = typeof o.seed === 'object' ? o.seed : seedsOf(o.seed ?? 0);
     place = rng(sd.place);
-    draw = (k) => ({
+    draw = (k, s) => ({
       k,
+      s,
       shape: rng(mix(sd.shape, k)),
       warp: rng(mix(sd.warp, k)),
     });
@@ -208,9 +206,9 @@ export function scatterAlong<F, T = F>(
   let s = from;
   for (let k = 0; out.length < max && (o.closedEnd ? s <= to : s < to); k++) {
     const f = guide.at(s);
-    const item = o.make ? o.make(f, draw(k)) : (f as unknown as T);
+    const item = o.make ? o.make(f, draw(k, s)) : (f as unknown as T);
     out.push({ s, f, item });
-    const base = typeof o.step === "number" ? o.step : o.step(f, item);
+    const base = typeof o.step === 'number' ? o.step : o.step(f, item);
     // un pas nul ou négatif bloquerait la boucle
     const d = base * (jb ? ja + jb * place() : ja);
     s += d > 1e-9 ? d : Math.max(1e-6, (to - from) / max);
