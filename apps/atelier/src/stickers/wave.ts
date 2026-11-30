@@ -15,9 +15,9 @@ import { cached, frac, numOf, type Anim, type Context, type Generator, type Para
  * Unité : une vague moyenne mesure 1 de large ; y vers le bas, le niveau des creux à y = 0.
  */
 
-type Foam = 'none' | 'round' | 'diffuse' | 'claw' | 'froth';
+type Foam = 'none' | 'round' | 'volute' | 'diffuse' | 'claw' | 'froth';
 type Lines = 'none' | 'print' | 'contour' | 'glint';
-const FOAMS = ['none', 'round', 'diffuse', 'claw', 'froth'] as const;
+const FOAMS = ['none', 'round', 'volute', 'diffuse', 'claw', 'froth'] as const;
 const LINES = ['none', 'print', 'contour', 'glint'] as const;
 
 interface Morph {
@@ -37,7 +37,7 @@ interface Morph {
 
 /** Réglages de départ : la grande vague de Kanagawa. */
 const DEF = {
-  foam: 'claw',
+  foam: 'volute',
   lines: 'print',
   count: 3,
   height: 0.8,
@@ -460,6 +460,45 @@ function foamOf(m: Morph, G: Guide[], h: number, r: () => number): MultiPolygon 
       const rr = Math.max(0.004, F * 0.2 * (1 - 0.8 * far) * (0.4 + 0.8 * r()) * (0.4 + 0.6 * g.w));
       pieces.push(poly(circle(g.p.x + g.n.x * dist + g.d.x * fwd, g.p.y + g.n.y * dist + g.d.y * fwd, rr, 10)));
     }
+  } else if (m.foam === 'volute') {
+    // volutes (estampe japonaise) : des boucles qui montent du dos, passent par-dessus et s'enroulent vers l'avant,
+    // de plus en plus grosses vers le bout de la lèvre, chevauchées ; des gouttes rondes jaillissent devant
+    const volute = (g: Guide, rr: number, turns: number) => {
+      const c = { x: g.p.x + g.n.x * rr * 0.55, y: g.p.y + g.n.y * rr * 0.55 };
+      const th0 = Math.atan2(-g.n.y, -g.n.x);
+      const pts: Pt[] = [];
+      const N = 34;
+      for (let k = 0; k <= N; k++) {
+        const t = k / N;
+        const th = th0 + t * turns * Math.PI;
+        const rho = rr * (1 - 0.85 * Math.pow(t, 0.9));
+        pts.push({ x: c.x + Math.cos(th) * rho, y: c.y + Math.sin(th) * rho });
+      }
+      const ring = strand(pts, (t) => rr * (0.75 * Math.pow(1 - t, 0.8) + 0.06));
+      if (ring.length) pieces.push(poly(ring));
+      // le pied de la volute, plein, pour qu'elle tienne à la vague
+      pieces.push(poly(circle(g.p.x + g.n.x * rr * 0.1, g.p.y + g.n.y * rr * 0.1, rr * 0.5, 14)));
+    };
+    let s = s0;
+    while (s < tot) {
+      const g = at(G, L, s);
+      const rr = F * (0.45 + 0.35 * r()) * (0.45 + 0.75 * g.w);
+      volute(g, rr, 1.7 + 0.35 * r());
+      s += rr * (1.05 + 0.4 * r());
+    }
+    // au bout : une grosse volute et une plus petite qui retombe
+    const tip = at(G, L, tot);
+    volute(tip, F * 0.95, 1.9);
+    const drop = at(G, L, tot * 0.93);
+    volute({ ...drop, n: { x: drop.d.x * 0.7 + drop.n.x * 0.3, y: drop.d.y * 0.7 + drop.n.y * 0.3 }, d: drop.d }, F * 0.55, 1.8);
+    // gouttes
+    const nd = Math.round(6 + 16 * m.foamS);
+    for (let k = 0; k < nd; k++) {
+      const g = at(G, L, s0 + (tot - s0) * Math.pow(r(), 0.4));
+      const dist = F * (1.3 + 1.6 * r());
+      const fwd = (r() - 0.2) * F * 1.5;
+      pieces.push(poly(circle(g.p.x + g.n.x * dist + g.d.x * fwd, g.p.y + g.n.y * dist + g.d.y * fwd, F * (0.06 + 0.1 * r()), 10)));
+    }
   } else if (m.foam === 'claw') {
     // ciselée : des griffes qui partent de la lèvre et se recourbent vers l'avant, parfois fourchues (Kanagawa)
     let s = s0;
@@ -547,12 +586,15 @@ function linesOf(m: Morph, G: Guide[], o: One, D: number, r: () => number): Poly
   };
   if (m.lines === 'print') {
     // estampe : des traits fins qui suivent le dos et la lèvre, de plus en plus longs vers la crête
-    const n = 3 + Math.round(6 * Math.min(1, h));
+    // estampe : des bandes parallèles qui suivent le dos jusqu'à la lèvre, serrées près de la surface ;
+    // les plus profondes s'arrêtent plus tôt, comme les couches d'eau d'une gravure
+    const n = 5 + Math.round(7 * Math.min(1, h));
     for (let j = 0; j < n; j++) {
-      const depth = h * (0.05 + 0.11 * j) * (0.8 + 0.4 * r());
-      const s1 = tot * (0.75 + 0.25 * r());
-      const s0 = s1 - tot * (0.25 + 0.45 * r());
-      trace(Math.max(0, s0), s1, depth, 0.008 + 0.012 * Math.min(1, h));
+      const f = j / n;
+      const depth = h * (0.05 + 0.45 * Math.pow(f, 1.2)) * (0.9 + 0.2 * r());
+      const s1 = tot * (0.97 - 0.45 * f - 0.08 * r());
+      const s0 = tot * (0.12 + 0.3 * f + 0.15 * r());
+      if (s1 > s0 + tot * 0.1) trace(s0, s1, depth, (0.012 + 0.016 * Math.min(1, h)) * (1 - 0.4 * f));
     }
   } else if (m.lines === 'contour') {
     // un liseré qui suit tout le dessus, juste sous la surface (une frise)
@@ -730,7 +772,7 @@ function focus(a: Anim, key: string) {
 const shape = (key: string, name: string, title: string, def: number): Param => ({ key, name, title, type: 'range', min: 0, max: 1, def, reshape: true });
 
 const PRESETS: Preset[] = [
-  { id: 'kanagawa', name: 'Kanagawa', set: { foam: 'claw', lines: 'print', count: 3, height: 0.8, depth: 0.3, curl: 0.85, sharp: 0.3, foamS: 0.5, shade: 0.35, chaos: 0.6 } },
+  { id: 'kanagawa', name: 'Kanagawa', set: { foam: 'volute', lines: 'print', count: 3, height: 0.8, depth: 0.3, curl: 0.85, sharp: 0.3, foamS: 0.55, shade: 0.35, chaos: 0.6 } },
   { id: 'frieze', name: 'Frise', set: { foam: 'none', lines: 'contour', count: 4, height: 0.4, depth: 0.35, curl: 0.6, sharp: 0, foamS: 0.3, shade: 0.5, chaos: 0.25 } },
   { id: 'cartoon', name: 'Dessin animé', set: { foam: 'round', lines: 'contour', count: 2, height: 0.75, depth: 0.3, curl: 0.7, sharp: 0.1, foamS: 0.65, shade: 0.45, chaos: 0.5 } },
   { id: 'real', name: 'Mer réaliste', set: { foam: 'diffuse', lines: 'glint', count: 7, height: 0.22, depth: 0.45, curl: 0.12, sharp: 0.75, foamS: 0.35, shade: 0.4, chaos: 0.7 } },
@@ -757,6 +799,7 @@ export const wave: Generator = {
         { id: 'none', name: 'Sans' },
         { id: 'round', name: 'Arrondie' },
         { id: 'diffuse', name: 'Diffuse' },
+        { id: 'volute', name: 'Volutes' },
         { id: 'claw', name: 'Ciselée' },
         { id: 'froth', name: 'Mousseuse' },
       ],
