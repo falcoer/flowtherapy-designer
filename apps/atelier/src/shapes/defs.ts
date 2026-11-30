@@ -6,7 +6,8 @@ import type { ShapeDef } from './tree';
  */
 
 /**
- * Vague d'estampe, façon Kanagawa : une grande lame qui domine et s'enroule, des lobes sur son dos, des bandes claires
+ * Vague d'estampe, façon Kanagawa : une grande lame qui domine et s'enroule (sa racine descend sous la ligne d'eau :
+ * la réunion avec la nappe absorbe son pied), des lobes sur son dos, des bandes claires
  * qui suivent sa courbe, un ourlet d'écume le long de la lèvre d'où partent des griffes qui se ramifient (la règle
  * « griffe sur griffe » se rappelle elle-même jusqu'à la taille minimale), et des gouttes au bout.
  */
@@ -29,6 +30,8 @@ export const vagueEstampe: ShapeDef = {
       bendPow: 1.5,
       taper: 0.8,
       fillet: 0.7,
+      filletSide: 'out',
+      root: 0.3,
       piece: 'eau',
       ribs: 5,
       ribWidth: 0.05,

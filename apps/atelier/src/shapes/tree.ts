@@ -28,6 +28,10 @@ export interface FormDef {
   foot?: Expr;
   /** Raccord au pied : le membre s'élargit en rejoignant son porteur, presque tangent à lui (0 = angle vif, 1 = large raccord). */
   fillet?: Expr;
+  /** Côté du raccord : les deux (par défaut), ou seulement l'extérieur de la courbe (le dos d'une vague ; sa face rejoint l'eau à angle vif). */
+  filletSide?: 'out' | 'both';
+  /** Racine : le membre se prolonge en arrière de son pied, en parts de sa taille, pour que la réunion avec son porteur absorbe la jonction. */
+  root?: Expr;
   /** Pièce (couche) qui reçoit l'aplat. Absente : pas d'aplat (un simple trait). */
   piece?: string;
   /** Trait de contour : son épaisseur (en parts de la taille) et sa pièce. */
@@ -180,6 +184,8 @@ function build(name: string, f: FormDef, at: Frame, size: number, angle: number,
   const N = Math.max(8, Math.min(56, Math.round(8 + Math.abs(bend) * 6)));
   const spine: Frame[] = [];
   const half: number[] = [];
+  // le raccord n'élargit que le contour : les sous-formes se posent sur l'épaisseur vraie
+  const flare: number[] = [];
   let p = at.p;
   for (let k = 0; k <= N; k++) {
     const u = k / N;
@@ -190,11 +196,16 @@ function build(name: string, f: FormDef, at: Frame, size: number, angle: number,
     spine.push({ p, d, n });
     // l'épaisseur : pleine (ou réduite au pied) puis effilée jusqu'au bout
     const rise = foot === 1 ? 1 : foot + (1 - foot) * Math.min(1, u / 0.3) * (2 - Math.min(1, u / 0.3));
-    half.push((width / 2) * (rise * (taper > 0 ? Math.pow(1 - u, taper) : 1) + (fillet && u < 0.25 ? fillet * Math.pow(1 - u / 0.25, 4) : 0)));
+    half.push((width / 2) * rise * (taper > 0 ? Math.pow(1 - u, taper) : 1));
+    flare.push(fillet && u < 0.25 ? (width / 2) * fillet * Math.pow(1 - u / 0.25, 4) : 0);
   }
-  const outer = spine.map((s, k) => ({ x: s.p.x + s.n.x * half[k]!, y: s.p.y + s.n.y * half[k]! }));
-  const inner = spine.map((s, k) => ({ x: s.p.x - s.n.x * half[k]!, y: s.p.y - s.n.y * half[k]! }));
-  const ring = [...outer, ...inner.reverse()];
+  const both = f.filletSide !== 'out';
+  const outer = spine.map((s, k) => ({ x: s.p.x + s.n.x * (half[k]! + flare[k]!), y: s.p.y + s.n.y * (half[k]! + flare[k]!) }));
+  const inner = spine.map((s, k) => ({ x: s.p.x - s.n.x * (half[k]! + (both ? flare[k]! : 0)), y: s.p.y - s.n.y * (half[k]! + (both ? flare[k]! : 0)) }));
+  const tail = Math.max(0, evalExpr(f.root, env, 0)) * size;
+  const d0 = spine[0]!.d;
+  const back = (q: Pt) => ({ x: q.x - d0.x * tail, y: q.y - d0.y * tail });
+  const ring = tail > 0 ? [back(outer[0]!), ...outer, ...inner.reverse(), back(inner[inner.length - 1]!)] : [...outer, ...inner.reverse()];
   if (cw > 0) {
     const piece = f.contourPiece ?? 'encre';
     // le trait de contour : plein le long du bord extérieur, plus fin le long du bord intérieur, effilé aux bouts
@@ -526,7 +537,7 @@ function assembled(def: ShapeDef, g: Grown): Pieces {
   const zones: Record<string, MultiPolygon[]> = {};
   const inks: MultiPolygon[] = [];
   const lines: Line[] = [];
-  const off = (x: number, y: number) => ground.length > 0 && (x < frame[0] - 1e-6 || x > frame[2] + 1e-6);
+  const off = (x: number, y: number) => ground.length > 0 && (x < frame[0] - 1e-6 || x > frame[2] + 1e-6 || y > frame[3] - 1e-6);
   let cover = ground;
   for (let gi = groups.length - 1; gi >= 0; gi--) {
     const nodes = groups[gi] ?? [];
