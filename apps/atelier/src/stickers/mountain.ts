@@ -131,10 +131,13 @@ function peaksOf(m: Morph): { peaks: Peak[]; W: number } {
         .map((s) => s.split(',').map(Number))
         .filter((v) => v.length === 4 && v.every(Number.isFinite))
     : [];
-  if (cr.length) {
+  // sommets du tracé : gardés tant que leur nombre est celui du réglage Sommets (un autre nombre, un style à un sommet,
+  // et la chaîne est tirée de la graine sur la même largeur) ; la Hauteur les grandit ou les tasse depuis celle du tracé
+  if (cr.length && cr.length === m.count) {
     const W = m.span || Math.max(...cr.map((c) => c[1]!));
+    const k = (0.25 + 1.35 * m.height) / (0.25 + 1.35 * DEF.height);
     // les pieds restent dans la zone : la chaîne redescend au sol aux bords
-    const peaks = cr.map(([x0, x1, xc, h]) => ({ xa: Math.max(0, x0! - OV * (xc! - x0!)), xb: Math.min(W, x1! + OV * (x1! - xc!)), xp: xc!, H: h! }));
+    const peaks = cr.map(([x0, x1, xc, h]) => ({ xa: Math.max(0, x0! - OV * (xc! - x0!)), xb: Math.min(W, x1! + OV * (x1! - xc!)), xp: xc!, H: h! * k }));
     return { peaks, W };
   }
   const r = rng(m.seed);
@@ -149,10 +152,12 @@ function peaksOf(m: Morph): { peaks: Peak[]; W: number } {
     peaks.push({ xa: c - OV * L * pc * 2, xb: c + L + OV * L * (1 - pc) * 2, xp, H });
     c += L;
   }
-  // la chaîne commence et finit au pied de ses sommets extrêmes
+  // la chaîne commence et finit au pied de ses sommets extrêmes ; une largeur imposée (tracé) l'étire pour la remplir
   const x0 = Math.min(...peaks.map((p) => p.xa));
-  for (const p of peaks) [p.xa, p.xb, p.xp] = [p.xa - x0, p.xb - x0, p.xp - x0];
-  return { peaks, W: m.span || Math.max(...peaks.map((p) => p.xb)) };
+  const w = Math.max(...peaks.map((p) => p.xb)) - x0;
+  const sx = m.span ? m.span / w : 1;
+  for (const p of peaks) [p.xa, p.xb, p.xp] = [(p.xa - x0) * sx, (p.xb - x0) * sx, (p.xp - x0) * sx];
+  return { peaks, W: m.span || w };
 }
 
 /** Profil d'un sommet (0 au pied, 1 au sommet) : collines rondes à `sharp` 0, flancs creusés et pointe vive à 1 ; plateau écrêté. */
@@ -179,7 +184,13 @@ interface Built {
 }
 
 function build(m: Morph, mo: Motion): Built {
-  const { peaks, W } = peaksOf(m);
+  // lumière à droite : on construit la chaîne retournée (l'ombre tombe alors sur le flanc droit), puis on la remet à
+  // l'endroit ; le bruit se lit à la place d'origine, donc la roche et la neige restent les mêmes, seule l'ombre change de flanc
+  const base = peaksOf(m);
+  const W = base.W;
+  const flip = m.mirror === 1;
+  const peaks = flip ? base.peaks.map((p) => ({ xa: W - p.xb, xb: W - p.xa, xp: W - p.xp, H: p.H })) : base.peaks;
+  const wx = (x: number) => (flip ? W - x : x);
   const D = m.deep > 0 ? m.deep : 0.06 + 0.5 * m.depth;
   const N = Math.max(120, Math.min(1400, Math.ceil(W * 90)));
   const xs = Array.from({ length: N + 1 }, (_, i) => (W * i) / N);
@@ -195,7 +206,7 @@ function build(m: Morph, mo: Motion): Built {
     });
     dom.push(k);
     const h = best * mo.rise;
-    return { x, y: -(h * (1 + m.rough * 0.35 * fbm(x, m.seed))) };
+    return { x, y: -(h * (1 + m.rough * 0.35 * fbm(wx(x), m.seed))) };
   });
   const rock: MultiPolygon = [ring([...ridge, { x: W, y: D }, { x: 0, y: D }])];
 
@@ -243,7 +254,7 @@ function build(m: Morph, mo: Motion): Built {
   if (c > 0.01) {
     const line: Pt[] = xs.map((x, i) => {
       const p = peaks[dom[i]!];
-      return { x, y: p ? -p.H * mo.rise * (1 - 0.6 * c) + 0.04 * c * p.H * vnoise(x * 6, m.seed + 21) : 0 };
+      return { x, y: p ? -p.H * mo.rise * (1 - 0.6 * c) + 0.04 * c * p.H * vnoise(wx(x) * 6, m.seed + 21) : 0 };
     });
     const top = Math.min(...ridge.map((q) => q.y)) - 0.5;
     const cap: MultiPolygon = [ring([{ x: 0, y: top }, { x: W, y: top }, ...line.slice().reverse()])];
@@ -268,7 +279,8 @@ function build(m: Morph, mo: Motion): Built {
     // une coulée ne tombe que d'un sommet (pas du sol entre deux chaînes)
     snow = inter(rock, uni([cap, ...tongues.filter((t) => t.f.p.y < -1e-3).map((t) => [t.item] as MultiPolygon)]));
   }
-  return { rock, shade, snow, W, D };
+  const back = (g: MultiPolygon): MultiPolygon => (flip ? g.map((pg) => pg.map((R) => R.map(([x, y]) => [W - x, y] as [number, number]))) : g);
+  return { rock: back(rock), shade: back(shade), snow: back(snow), W, D };
 }
 
 const builds = new Map<string, Built>();
@@ -322,7 +334,7 @@ function cut(a: Anim, _phase: number, g: Progress, ctx: Context): string {
     const f = frameOf(m);
     const b = built(m, mo);
     const geom = part === 'shade' ? b.shade : part === 'snow' ? b.snow : b.rock;
-    const rs = rings(geom).map((R) => R.map((p) => ({ x: (m.mirror ? f.w - p.x : p.x) / f.w, y: (p.y - f.y0) / f.h })));
+    const rs = rings(geom).map((R) => R.map((p) => ({ x: p.x / f.w, y: (p.y - f.y0) / f.h })));
     return ringsToPath(rs, 0.0003, 30, false);
   });
 }
@@ -366,7 +378,7 @@ export const mountain: Generator = {
   presetName: 'Style',
   presets: PRESETS,
   params: [
-    { key: 'count', name: 'Sommets', title: 'Nombre de sommets dans la chaîne', type: 'steps', min: 1, max: 12, def: DEF.count, reshape: true },
+    { key: 'count', name: 'Sommets', title: 'Nombre de sommets dans la chaîne (un autre nombre que celui du tracé tire une nouvelle chaîne)', type: 'steps', min: 1, max: 12, def: DEF.count, reshape: true },
     shape('height', 'Hauteur', 'Hauteur des sommets', DEF.height),
     shape('sharp', 'Pointe', 'Des collines rondes aux pics aux flancs creusés', DEF.sharp),
     shape('plateau', 'Plateau', 'Sommets écrêtés : mesa, cratère', DEF.plateau),
@@ -374,7 +386,7 @@ export const mountain: Generator = {
     { key: 'snow', name: 'Neige', title: 'Part de chaque sommet sous la neige (pièce « Neige »)', type: 'range', min: 0, max: 1, def: DEF.snow },
     { key: 'shade', name: 'Ombre', title: 'Largeur du flanc à l’ombre (pièce « Ombre »)', type: 'range', min: 0, max: 1, def: DEF.shade },
     shape('depth', 'Sol', 'Épaisseur du sol sous les sommets', DEF.depth),
-    shape('chaos', 'Aléatoire', 'Écarts de largeur, de hauteur et de place d’un sommet à l’autre', DEF.chaos),
+    shape('chaos', 'Aléatoire', 'Écarts de largeur, de hauteur et de place d’un sommet à l’autre (sans effet sur les sommets d’un tracé)', DEF.chaos),
     { key: 'seed', name: 'Graine', title: 'Autre tirage de la chaîne et de ses arêtes', type: 'steps', min: 1, max: 30, def: DEF.seed, reshape: true },
     { key: 'mirror', name: 'Lumière à droite', title: 'L’ombre passe sur le flanc gauche', type: 'check', on: 1, off: 0, def: DEF.mirror },
   ],
