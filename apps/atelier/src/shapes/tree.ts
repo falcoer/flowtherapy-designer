@@ -85,7 +85,7 @@ export interface ShapeDef {
    * les couleurs deviennent des zones incluses qui ne se recouvrent pas, et le trait suit ce contour et le bord des zones.
    * Absent : chaque forme garde son aplat et ses traits, superposés.
    */
-  outline?: { width: Expr; piece: string };
+  outline?: { width: Expr; piece: string; /** Rayon de lissage du chemin après la réunion (les jonctions s'arrondissent). */ smooth?: Expr };
   /** Garde-fous : taille minimale d'une sous-forme et nombre maximal de formes. */
   minSize?: number;
   maxForms?: number;
@@ -383,10 +383,46 @@ function inkOf(mp: MultiPolygon, w: number): MultiPolygon {
 }
 
 /**
- * Rendu assemblé : chaque ensemble (une vague et tout ce qu'elle porte) devient un seul chemin ; l'ensemble posé après
- * passe devant et cache ce qu'il recouvre ; la nappe de base passe devant tout. Les pièces d'aplat sont des zones
- * incluses dans ce chemin (la dernière de `pieces` l'emporte), les stries restent dans leur zone, et le trait suit
- * le contour résultant et le bord des zones.
+ * Lisse un contour fermé : rééchantillonné à pas régulier puis adouci sur un rayon `r`. Les points que `pin` retient ne bougent pas.
+ * On garde la réunion avec le contour d'origine : les pointes restent, seuls les creux (les jonctions) s'arrondissent.
+ */
+function soften(mp: MultiPolygon, r: number, pin?: (x: number, y: number) => boolean): MultiPolygon {
+  if (!(r > 0) || !mp.length) return mp;
+  const h = r / 3;
+  const round: MultiPolygon = [];
+  for (const pg of mp) {
+    const rings: [number, number][][] = [];
+    for (const R0 of pg) {
+      const R = open(R0);
+      const pts: [number, number][] = [];
+      R.forEach((a, k) => {
+        const b = R[(k + 1) % R.length]!;
+        const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / h));
+        for (let j = 0; j < n; j++) pts.push([a[0] + ((b[0] - a[0]) * j) / n, a[1] + ((b[1] - a[1]) * j) / n]);
+      });
+      if (pts.length < 8) continue;
+      const fixed = pts.map(([x, y]) => !!pin?.(x, y));
+      let cur = pts;
+      for (let pass = 0; pass < 8; pass++) {
+        const N = cur.length;
+        cur = cur.map((q, k) => {
+          if (fixed[k]) return q;
+          const [a, b] = [cur[(k + N - 1) % N]!, cur[(k + 1) % N]!];
+          return [(a[0] + 2 * q[0] + b[0]) / 4, (a[1] + 2 * q[1] + b[1]) / 4] as [number, number];
+        });
+      }
+      rings.push(cur.map(([x, y]) => [Math.round(x * 1e5) / 1e5, Math.round(y * 1e5) / 1e5]));
+    }
+    if (rings.length) round.push(rings);
+  }
+  return bool('union', mp, round, mp);
+}
+
+/**
+ * Rendu assemblé : chaque ensemble (une vague et tout ce qu'elle porte) devient un seul chemin, lissé aux jonctions ;
+ * l'ensemble posé après passe devant et cache ce qu'il recouvre ; la nappe de base passe devant tout. Les pièces d'aplat
+ * sont des zones incluses dans ce chemin (la dernière de `pieces` l'emporte), les stries restent dans leur zone, et le
+ * trait suit le contour résultant, le bord des zones et les coutures (le `contour` d'une sous-forme, gardé dans le chemin).
  */
 function assembled(def: ShapeDef, g: Grown): Pieces {
   const order = def.pieces;
@@ -395,8 +431,9 @@ function assembled(def: ShapeDef, g: Grown): Pieces {
   for (const n of g.nodes) (groups[n.root] ??= []).push(n);
   const ground: MultiPolygon = def.ground && g.depth > 0 ? [poly([{ x: 0, y: 0 }, { x: g.width, y: 0 }, { x: g.width, y: g.depth }, { x: 0, y: g.depth }])] : [];
   const w = Math.max(0, evalExpr(ink.width, { L: g.width }, 0.01));
+  const r = Math.max(0, evalExpr(ink.smooth, { L: g.width }, 0));
   const zones: Record<string, MultiPolygon[]> = {};
-  const all: MultiPolygon[] = [];
+  const inks: MultiPolygon[] = [];
   let cover = ground;
   for (let gi = groups.length - 1; gi >= 0; gi--) {
     const nodes = groups[gi] ?? [];
@@ -406,31 +443,37 @@ function assembled(def: ShapeDef, g: Grown): Pieces {
       const list = nodes.filter((n) => n.piece === k && n.ring.length > 2).map((n) => [poly(n.ring)] as MultiPolygon);
       if (list.length) fill[k] = unionAll(list);
     }
-    for (const n of nodes) for (const st of n.strokes) if (st.ring.length > 2 && st.piece !== ink.piece) (lines[st.piece] ??= []).push([poly(st.ring)]);
-    const whole = unionAll(Object.values(fill));
-    // les zones : une pièce cède la place à celles qui la suivent dans l'ordre, puis à ce qui passe devant l'ensemble
+    for (const n of nodes) for (const st of n.strokes) if (st.ring.length > 2) (lines[st.piece] ??= []).push([poly(st.ring)]);
+    const whole = soften(unionAll(Object.values(fill)), r);
+    // les zones : la première pièce est le corps du chemin ; les suivantes s'y incluent, la dernière l'emporte
+    const first = order.find((k) => fill[k]);
     const kept: Record<string, MultiPolygon> = {};
     order.forEach((k, i) => {
-      if (!fill[k]) return;
+      if (!fill[k] || k === first) return;
       const above = unionAll(order.slice(i + 1).flatMap((q) => (fill[q] ? [fill[q]!] : [])));
-      kept[k] = minus(fill[k]!, above);
-      (zones[k] ??= []).push(minus(kept[k]!, cover));
+      kept[k] = bool('intersection', minus(fill[k]!, above), whole, []);
     });
-    // les stries restent dans la première zone (l'eau), sous l'écume
-    const first = order.find((k) => fill[k]);
+    const body = minus(whole, unionAll(Object.values(kept)));
+    if (first) (zones[first] ??= []).push(minus(body, cover));
+    for (const [k, z] of Object.entries(kept)) (zones[k] ??= []).push(minus(z, cover));
     for (const [k, list] of Object.entries(lines)) {
-      const inside = first && kept[first] ? bool('intersection', unionAll(list), kept[first]!, []) : unionAll(list);
-      (zones[k] ??= []).push(minus(inside, cover));
+      // les stries restent dans le corps, sous l'écume ; les coutures (traits à l'encre) dans tout le chemin
+      const inside = bool('intersection', unionAll(list), k === ink.piece ? whole : body, []);
+      if (k === ink.piece) inks.push(minus(inside, cover));
+      else (zones[k] ??= []).push(minus(inside, cover));
     }
-    if (w > 0) {
-      const edges = unionAll([inkOf(whole, w), ...order.filter((k) => k !== first && kept[k]).map((k) => inkOf(kept[k]!, w * 0.7))]);
-      (zones[ink.piece] ??= []).push(minus(edges, cover));
-    }
-    all.push(whole);
+    if (w > 0) inks.push(minus(unionAll([inkOf(whole, w), ...Object.values(kept).map((z) => inkOf(z, w * 0.7))]), cover));
     cover = unionAll([cover, whole]);
   }
-  if (ground.length && def.ground) (zones[def.ground.piece] ??= []).push(ground);
-  if (w > 0) (zones[ink.piece] ??= []).push(inkOf(cover, w));
+  // le chemin résultant : tout réuni, puis lissé (la nappe garde ses bords droits sous la ligne d'eau)
+  const result = soften(cover, r, (_x, y) => y > 1e-4);
+  const fillet = minus(result, cover);
+  if (def.ground && (ground.length || fillet.length)) (zones[def.ground.piece] ??= []).push(ground, fillet);
+  if (w > 0) {
+    // le trait des ensembles s'efface là où le lissage a comblé une jonction
+    const near = fillet.length ? unionAll([fillet, inkOf(fillet, w * 3)]) : [];
+    zones[ink.piece] = [minus(unionAll(inks), near), inkOf(result, w)];
+  }
   const out: Pieces['rings'] = {};
   let [x0, y0, x1, y1] = [0, 0, g.width, g.depth];
   for (const [k, list] of Object.entries(zones)) {
