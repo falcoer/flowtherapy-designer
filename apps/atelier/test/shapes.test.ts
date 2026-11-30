@@ -83,17 +83,15 @@ describe('moteur de formes en arbre', () => {
   });
   it('ajoute des couches avec le détail : chaque rang devant le précédent', () => {
     const layers = (detail: number) => new Set(grow(vagueEstampe, { detail, vagues: 1 }).nodes.map((n) => `${n.root}/${n.layer}`)).size;
-    // au premier niveau : la lame et ses vagues emboîtées, chacune sa couche
-    expect(layers(1)).toBe(4);
+    expect(layers(1)).toBe(1);
     expect(layers(2)).toBeGreaterThan(layers(1));
     expect(layers(3)).toBeGreaterThan(layers(2));
-    expect(layers(4)).toBeGreaterThan(layers(3));
   });
   it('une forme posée soulève le chemin qui la porte : le niveau n\'est plus plat', () => {
     const ys = (def: typeof vagueEstampe) => grow(def, { detail: 1 }).base.map((p) => p.y);
-    const flat = ys({ ...vagueEstampe, rules: vagueEstampe.rules.map(({ swell: _, ...r }) => r) });
+    const flat = ys(vagueEstampe);
     expect(Math.max(...flat) - Math.min(...flat)).toBe(0);
-    const dug = ys(vagueEstampe);
+    const dug = ys({ ...vagueEstampe, rules: vagueEstampe.rules.map((r) => (r.pose === 'lame' ? { ...r, swell: { rise: 0.2, dig: 0.1, width: 0.5 } } : r)) });
     // y vers le bas : une bosse (au-dessus de 0) et un creux (en dessous)
     expect(Math.min(...dug)).toBeLessThan(-0.05);
     expect(Math.max(...dug)).toBeGreaterThan(0.02);
@@ -122,6 +120,14 @@ describe('moteur de formes en arbre', () => {
     const sp = limb!.spine;
     expect(sp[sp.length - 1]!.d.x).toBeCloseTo(sp[0]!.d.x, 5);
     expect(Math.abs(sp[Math.floor(sp.length / 2)]!.d.x - sp[0]!.d.x)).toBeGreaterThan(0.3);
+  });
+  it('les bandes d\'une nappe suivent son profil et restent dans son corps', () => {
+    const g = grow(vagueEstampe, { detail: 1, vagues: 1 });
+    const lame = g.nodes.find((n) => n.form === 'lame')!;
+    expect(lame.strokes.map((st) => st.piece)).toEqual(['bandes', 'bandes', 'bandes', 'ecume']);
+    const p = pieces(vagueEstampe, g);
+    expect(p.rings.bandes!.length).toBeGreaterThanOrEqual(3);
+    expect(p.rings.ecume!.length).toBeGreaterThanOrEqual(1);
   });
   it('respecte le plafond de formes', () => {
     const g = grow({ ...plume, maxForms: 50 }, { detail: 4 });

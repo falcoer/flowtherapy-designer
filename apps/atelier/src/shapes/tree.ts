@@ -53,6 +53,12 @@ export interface FormDef {
   ribPiece?: string;
   /** Longueur des traits intérieurs : part du membre que chacun couvre au moins (0,6 par défaut ; près de 1 = d'un bout à l'autre, racine comprise). */
   ribSpan?: Expr;
+  /**
+   * Bandes : le membre est une nappe, et ses bandes en sont les lignes. Chacune court le long du membre (`from` → `to`,
+   * 0 au pied, 1 au bout) à une place fixe de son épaisseur (`at` : −1 = bord intérieur, 1 = bord extérieur) sur une
+   * largeur `width` (en parts de la demi-épaisseur). Elles suivent donc exactement son profil, effilées aux bouts.
+   */
+  bands?: { at: Expr; width: Expr; from?: Expr; to?: Expr; piece: string }[];
 }
 
 /** Une règle de pose : sur chaque forme `on` (« base » = le chemin de départ), poser des `pose`. */
@@ -291,6 +297,23 @@ function build(name: string, f: FormDef, at: Frame, size: number, angle: number,
       const ringR = strand(pts, (u) => rw * Math.sin(Math.PI * u));
       if (ringR.length) strokes.push({ piece: f.ribPiece ?? 'stries', ring: ringR });
     }
+  }
+  for (const b of f.bands ?? []) {
+    const [c, hw] = [evalExpr(b.at, env, 0), Math.max(0, evalExpr(b.width, env, 0.2)) / 2];
+    const [u0, u1] = [Math.max(0, evalExpr(b.from, env, 0)), Math.min(1, evalExpr(b.to, env, 1))];
+    const [k0, k1] = [Math.round(u0 * N), Math.round(u1 * N)];
+    if (k1 - k0 < 2 || !(hw > 0)) continue;
+    const edge = (sign: 1 | -1) =>
+      spine.slice(k0, k1 + 1).map((sp, j) => {
+        const v = j / (k1 - k0);
+        // effilée au bout, et au départ si elle ne part pas du pied
+        const pinch = Math.pow(Math.max(0, Math.min(1, (1 - v) * 3, k0 > 0 ? v * 3 : 1)), 0.6);
+        const o = half[k0 + j]! * Math.max(-1, Math.min(1, c + sign * hw * pinch));
+        return { x: sp.p.x + sp.n.x * o, y: sp.p.y + sp.n.y * o };
+      });
+    const [hi, lo] = [edge(1), edge(-1)];
+    const foot = tail > 0 && k0 === 0 ? [back(lo[0]!), back(hi[0]!)] : [];
+    strokes.push({ piece: b.piece, ring: [...foot, ...hi, ...lo.reverse()] });
   }
   return { form: name, root, depth, size, piece: f.piece, ring, spine, half, strokes };
 }
@@ -706,21 +729,27 @@ function assembled(def: ShapeDef, g: Grown): Pieces {
         const above = unionAll(order.slice(i + 1).flatMap((q) => (fill[q] ? [fill[q]!] : [])));
         kept[k] = bool('intersection', minus(fill[k]!, above), whole, []);
       });
-      const body = minus(whole, unionAll(Object.values(kept)));
+      let body = minus(whole, unionAll(Object.values(kept)));
+      const banded: MultiPolygon[] = [];
+      const inked: MultiPolygon[] = [];
+      for (const [k, list] of Object.entries(marks)) {
+        // les stries et les bandes restent dans le corps ; les coutures (traits à l'encre) dans tout le chemin
+        const within = bool('intersection', unionAll(list), k === ink.piece ? whole : body, []);
+        if (k === ink.piece) inked.push(within);
+        // une bande de la même pièce qu'une zone posée se fond en elle (l'ourlet d'écume et ses griffes : un seul contour)
+        else if (kept[k]) kept[k] = unionAll([kept[k]!, within]);
+        else banded.push(((zones[k] ??= []).push(minus(within, cover)), within));
+      }
+      if (banded.length || Object.keys(marks).some((k) => kept[k])) body = minus(whole, unionAll(Object.values(kept)));
       if (first) (zones[first] ??= []).push(minus(body, cover));
       for (const [k, z] of Object.entries(kept)) (zones[k] ??= []).push(minus(z, cover));
-      for (const [k, list] of Object.entries(marks)) {
-        // les stries restent dans le corps, sous l'écume ; les coutures (traits à l'encre) dans tout le chemin
-        const within = bool('intersection', unionAll(list), k === ink.piece ? whole : body, []);
-        if (k === ink.piece) inks.push(minus(within, cover));
-        else (zones[k] ??= []).push(minus(within, cover));
-      }
+      for (const z of inked) inks.push(minus(z, cover));
       if (w > 0) {
         const before = cover;
         const hidden = (x: number, y: number) => off(x, y) || inside(before, x, y);
         const melts = !!def.ground && first === def.ground.piece && !(nodes[0]?.layer ?? 0);
         const sunk = melts ? (x: number, y: number) => hidden(x, y) || inside(ground, x, y) : hidden;
-        lines.push(...edgesOf(whole, ink.piece, w, sunk), ...Object.values(kept).flatMap((z) => edgesOf(z, ink.piece, w * 0.7, hidden)));
+        lines.push(...edgesOf(whole, ink.piece, w, sunk), ...Object.values(kept).flatMap((z) => edgesOf(z, ink.piece, w * 0.7, hidden)), ...banded.flatMap((z) => edgesOf(z, ink.piece, w * 0.6, hidden)));
       }
       cover = unionAll([cover, whole]);
     }
