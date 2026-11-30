@@ -258,6 +258,26 @@ describe('dans le navigateur', () => {
       expect(r.opaque).toBe(1);
     });
   });
+  describe('surface inversée en 3D', () => {
+    t('un ensemble inversé donne une seule plaque, percée de toutes ses fenêtres', async () => {
+      const r = await run<Record<string, number>>(`
+        const px = await import('/src/parallax.tsx');
+        const a = shape([], { id: 'g1', invert: true, link: 'e', w: 0.2, h: 0.2, dx: -0.25 });
+        const b = shape([], { id: 'g2', invert: true, link: 'e', w: 0.2, h: 0.2, dx: 0.25 });
+        const k = 300 / f.width;
+        const plates = px.buildPlates({ ...doc, layers: [a, b] }, f, k);
+        const P = plates[plates.length - 1];
+        // alpha de la plaque à un point de la page (u, v en fraction)
+        const at = (u, v) => P.c.getContext('2d').getImageData(Math.round(u * f.width * k) - P.x, Math.round(v * f.height * k) - P.y, 1, 1).data[3];
+        return { n: plates.length, left: at(0.25, 0.5), right: at(0.75, 0.5), mid: at(0.5, 0.5) };
+      `);
+      // la feuille + une plaque pour l'ensemble
+      expect(r.n).toBe(2);
+      expect(r.left).toBe(0);
+      expect(r.right).toBe(0);
+      expect(r.mid).toBeGreaterThan(200);
+    });
+  });
   describe('double bord écarté', () => {
     t('un écart vide sépare les deux bandes, aussi au bord d’une fenêtre de cache', async () => {
       const r = await run<Record<string, number>>(`

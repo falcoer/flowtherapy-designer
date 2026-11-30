@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Doc, Layer } from './model';
 import { hexRGB, opacityOf } from './fx';
-import { drawLampTint, drawLayers, drawRelief, lampOf, levelOf, renderOrder, shadowVector } from './scene';
+import { drawLampTint, drawLayers, drawRelief, lampOf, levelOf, platesOf, renderOrder, shadowVector } from './scene';
 import { Gl3d, hasWebGL2, type GlView } from './gl3d';
 import { bevelLift, layerBox, volumeOn } from './model';
 
@@ -44,7 +44,7 @@ function crop(src: HTMLCanvasElement): { x: number; y: number; w: number; h: num
   return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
 
-function buildPlates(doc: Doc, f: Format, r: number): Plate[] {
+export function buildPlates(doc: Doc, f: Format, r: number): Plate[] {
   const [W, H] = [Math.round(f.width * r), Math.round(f.height * r)];
   const page = () => {
     const c = document.createElement('canvas');
@@ -54,7 +54,9 @@ function buildPlates(doc: Doc, f: Format, r: number): Plate[] {
     ctx.setTransform(r, 0, 0, r, 0, 0);
     return { c, ctx };
   };
-  const order = renderOrder(doc.layers).filter((l) => l.visible && opacityOf(l) > 0);
+  // surface inversée : chaque cache devient sa plaque percée de ses fenêtres, un ensemble une seule plaque
+  // (dessinées une à une, les pièces d'un ensemble se rebouchaient leurs fenêtres)
+  const order = platesOf(renderOrder(doc.layers).filter((l) => l.visible && opacityOf(l) > 0), f, doc.guides);
   // la feuille : les fonds, et la teinte de la lampe
   const base = page();
   base.ctx.fillStyle = '#fff';
