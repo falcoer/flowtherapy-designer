@@ -29,6 +29,8 @@ interface Morph {
   curl: number;
   sharp: number;
   foamS: number;
+  volL: number;
+  volN: number;
   shade: number;
   chaos: number;
   seed: number;
@@ -45,6 +47,8 @@ const DEF = {
   curl: 0.85,
   sharp: 0.3,
   foamS: 0.5,
+  volL: 0.45,
+  volN: 0.5,
   shade: 0.35,
   chaos: 0.6,
   seed: 1,
@@ -65,6 +69,8 @@ function morphOf(a: Anim): Morph {
     curl: unit(a, 'curl', DEF.curl),
     sharp: unit(a, 'sharp', DEF.sharp),
     foamS: unit(a, 'foamS', DEF.foamS),
+    volL: unit(a, 'volL', DEF.volL),
+    volN: unit(a, 'volN', DEF.volN),
     shade: unit(a, 'shade', DEF.shade),
     chaos: unit(a, 'chaos', DEF.chaos),
     seed: Math.max(1, Math.min(30, Math.round(numOf(a, 'seed', DEF.seed)))),
@@ -463,34 +469,41 @@ function foamOf(m: Morph, G: Guide[], h: number, r: () => number): MultiPolygon 
   } else if (m.foam === 'volute') {
     // volutes (estampe japonaise) : des boucles qui montent du dos, passent par-dessus et s'enroulent vers l'avant,
     // de plus en plus grosses vers le bout de la lèvre, chevauchées ; des gouttes rondes jaillissent devant
+    // chaque volute est une boucle pleine, gravée d'une spirale qui part du bord avant et s'enroule vers le cœur
     const volute = (g: Guide, rr: number, turns: number) => {
-      const c = { x: g.p.x + g.n.x * rr * 0.55, y: g.p.y + g.n.y * rr * 0.55 };
-      const th0 = Math.atan2(-g.n.y, -g.n.x);
+      const c = { x: g.p.x + g.n.x * rr * 0.5, y: g.p.y + g.n.y * rr * 0.5 };
+      pieces.push(poly(circle(c.x, c.y, rr, 26)));
+      // le pied, pour que la boucle tienne à la vague
+      pieces.push(poly(circle(g.p.x, g.p.y, rr * 0.6, 14)));
+      if (turns <= 0) return;
+      // la spirale gravée : du bord, côté avant et bas, vers le centre, dans le sens où la vague s'enroule
+      const th0 = Math.atan2(g.d.y + g.n.y * -0.6, g.d.x + g.n.x * -0.6);
       const pts: Pt[] = [];
-      const N = 34;
+      const N = 30;
       for (let k = 0; k <= N; k++) {
         const t = k / N;
-        const th = th0 + t * turns * Math.PI;
-        const rho = rr * (1 - 0.85 * Math.pow(t, 0.9));
+        const th = th0 - t * turns * Math.PI;
+        const rho = rr * (1.02 - 0.8 * t);
         pts.push({ x: c.x + Math.cos(th) * rho, y: c.y + Math.sin(th) * rho });
       }
-      const ring = strand(pts, (t) => rr * (0.75 * Math.pow(1 - t, 0.8) + 0.06));
-      if (ring.length) pieces.push(poly(ring));
-      // le pied de la volute, plein, pour qu'elle tienne à la vague
-      pieces.push(poly(circle(g.p.x + g.n.x * rr * 0.1, g.p.y + g.n.y * rr * 0.1, rr * 0.5, 14)));
+      const ring = strand(pts, (t) => rr * (0.16 * (1 - t) + 0.04));
+      if (ring.length) holes.push(poly(ring));
     };
+    // longueur de la spirale et nombre de volutes, réglables
+    const turns = 0.4 + 1.6 * m.volL;
+    const gap = 1.45 - 0.85 * m.volN;
     let s = s0;
     while (s < tot) {
       const g = at(G, L, s);
       const rr = F * (0.45 + 0.35 * r()) * (0.45 + 0.75 * g.w);
-      volute(g, rr, 1.7 + 0.35 * r());
-      s += rr * (1.05 + 0.4 * r());
+      volute(g, rr, turns * (0.85 + 0.3 * r()));
+      s += rr * gap * (0.85 + 0.3 * r());
     }
     // au bout : une grosse volute et une plus petite qui retombe
     const tip = at(G, L, tot);
-    volute(tip, F * 0.95, 1.9);
+    volute(tip, F * 0.95, turns * 1.1);
     const drop = at(G, L, tot * 0.93);
-    volute({ ...drop, n: { x: drop.d.x * 0.7 + drop.n.x * 0.3, y: drop.d.y * 0.7 + drop.n.y * 0.3 }, d: drop.d }, F * 0.55, 1.8);
+    volute({ ...drop, n: { x: drop.d.x * 0.7 + drop.n.x * 0.3, y: drop.d.y * 0.7 + drop.n.y * 0.3 }, d: drop.d }, F * 0.55, turns);
     // gouttes
     const nd = Math.round(6 + 16 * m.foamS);
     for (let k = 0; k < nd; k++) {
@@ -759,7 +772,7 @@ function cut(a: Anim, _phase: number, g: Progress, ctx: Context): string {
 }
 
 /** Les bulles de l'écume, de l'enroulement, de la crête et des lignes zooment sur la crête de la plus grande vague. */
-const FOCUS = new Set(['foam', 'foamS', 'curl', 'sharp', 'lines', 'shade']);
+const FOCUS = new Set(['foam', 'foamS', 'volL', 'volN', 'curl', 'sharp', 'lines', 'shade']);
 function focus(a: Anim, key: string) {
   if (!FOCUS.has(key)) return undefined;
   const m = morphOf(a);
@@ -822,6 +835,8 @@ export const wave: Generator = {
     shape('curl', 'Enroulement', 'De la houle ronde à la lèvre qui s’enroule en tube', DEF.curl),
     shape('sharp', 'Crête', 'Crête ronde ou pointue (creux plats)', DEF.sharp),
     shape('foamS', 'Taille écume', 'Taille de l’écume sur les crêtes', DEF.foamS),
+    shape('volL', 'Long. volutes', 'Écume en volutes : longueur de la spirale gravée dans chaque boucle (0 : boucles lisses)', DEF.volL),
+    shape('volN', 'Nb volutes', 'Écume en volutes : nombre de boucles le long de la crête (serrées ou espacées)', DEF.volN),
     { key: 'shade', name: 'Creux', title: 'Largeur de la face ombrée et du dessous de la lèvre (pièce « Creux »)', type: 'range', min: 0, max: 1, def: DEF.shade },
     shape('chaos', 'Aléatoire', 'Écarts de largeur, de hauteur et d’enroulement d’une vague à l’autre', DEF.chaos),
     { key: 'seed', name: 'Graine', title: 'Autre tirage de la suite de vagues et de leur écume', type: 'steps', min: 1, max: 30, def: DEF.seed, reshape: true },
