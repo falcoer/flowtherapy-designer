@@ -1286,7 +1286,8 @@ function AnimRows({ l, doc, anim: base, act, live, patch }: { l: Layer; doc: Doc
   };
   /** La forme que donneraient ces réglages, en vignette. */
   const face = (p: Partial<Anim>, key?: string) => {
-    const b = { ...a, ...p };
+    // la bulle montre le sticker entier, pas seulement la pièce choisie (l'écume d'une vague, l'iris d'un œil)
+    const { part: _part, ...b } = { ...a, ...p };
     // la bulle d'un type de pièce zoome sur cette pièce (la tête, le bout de l'aile…), celle d'une espèce montre tout
     return <ShapeFace d={glyphCut(b)} ratio={animRatio(b)} view={key ? gen?.focus?.(b, key) : undefined} />;
   };
