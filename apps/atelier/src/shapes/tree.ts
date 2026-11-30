@@ -18,6 +18,11 @@ export interface FormDef {
   disc?: boolean;
   /** Épaisseur à la base. */
   width: Expr;
+  /**
+   * Motif dessiné (nom dans `ShapeDef.motifs`) : la sous-forme n'est pas calculée, c'est un petit dessin posé tel quel,
+   * à la taille et à l'angle de la règle. `width` l'étire en hauteur (1 = tel que dessiné).
+   */
+  motif?: string;
   /** Courbure totale, en degrés : le membre tourne de sa direction de départ vers l'avant du chemin qui le porte. */
   bend?: Expr;
   /** Où la courbure se fait : 1 = régulière, > 1 = surtout vers le bout (une crosse, une volute). */
@@ -105,6 +110,18 @@ export interface ParamDef {
   step?: number;
 }
 
+/**
+ * Un motif dessiné, la « micro-représentation » qui décore la forme principale. Ses points sont en parts de sa taille :
+ * x le long de la direction de pose (0 au pied, 1 au bout), y vers l'extérieur du porteur. Le contour est fermé ;
+ * il descend un peu sous y = 0 pour entrer dans son porteur. `lines` : les traits à l'encre dessinés dedans.
+ */
+export interface Motif {
+  outline: [number, number][];
+  lines?: [number, number][][];
+  /** Épaisseur des traits du dedans, en part de la taille. */
+  lineWidth?: number;
+}
+
 export interface ShapeDef {
   name: string;
   params: ParamDef[];
@@ -113,6 +130,8 @@ export interface ShapeDef {
   /** Nappe sous la ligne de base (une eau) : sa profondeur et sa pièce. */
   ground?: { depth: Expr; piece: string };
   forms: Record<string, FormDef>;
+  /** Les petits dessins que les formes `motif` posent : voir `Motif`. */
+  motifs?: Record<string, Motif>;
   rules: Rule[];
   /**
    * Assemblage : les formes posées se fondent en un seul chemin (un contour résultant par ensemble posé sur la base),
@@ -194,13 +213,24 @@ function circle(c: Pt, r: number, n = 20): Pt[] {
 }
 
 /** Construit une sous-forme posée sur un repère. */
-function build(name: string, f: FormDef, at: Frame, size: number, angle: number, depth: number, env: Env, over: Rule['set'], root = 0): Node {
+function build(name: string, f: FormDef, at: Frame, size: number, angle: number, depth: number, env: Env, over: Rule['set'], root = 0, motifs: ShapeDef['motifs'] = undefined): Node {
   const val = (k: keyof NonNullable<Rule['set']>, def: number) => evalExpr(over?.[k] ?? (f[k] as Expr | undefined), env, def);
   const width = val('width', 0.3) * size;
   const strokes: Node['strokes'] = [];
   const cw = evalExpr(f.contour, env, 0) * size;
   // une petite forme n'a pas besoin d'autant de points qu'une grande : sa finesse suit sa taille dans l'ensemble
   const fine = Math.max(0.3, Math.min(1, 0.3 + (3 * size) / (env.unit || size || 1)));
+  const motif = f.motif ? motifs?.[f.motif] : undefined;
+  if (motif) {
+    const a = rad(angle);
+    const d = { x: at.d.x * Math.cos(a) + at.n.x * Math.sin(a), y: at.d.y * Math.cos(a) + at.n.y * Math.sin(a) };
+    const n = { x: -at.d.x * Math.sin(a) + at.n.x * Math.cos(a), y: -at.d.y * Math.sin(a) + at.n.y * Math.cos(a) };
+    const h = val('width', 1);
+    const put = ([x, y]: [number, number]): Pt => ({ x: at.p.x + (d.x * x + n.x * y * h) * size, y: at.p.y + (d.y * x + n.y * y * h) * size });
+    const lw = (motif.lineWidth ?? 0.03) * size;
+    for (const l of motif.lines ?? []) if (l.length > 1) strokes.push({ piece: f.contourPiece ?? 'encre', ring: strand(l.map(put), (u) => lw * (0.4 + 0.6 * Math.sin(Math.PI * u))) });
+    return { form: name, root, depth, size, piece: f.piece, ring: motif.outline.map(put), spine: [{ p: at.p, d, n }, { p: put([1, 0]), d, n }], half: [0, 0], strokes };
+  }
   if (f.disc) {
     const r = width / 2;
     const c = { x: at.p.x + at.n.x * r, y: at.p.y + at.n.y * r };
@@ -392,7 +422,7 @@ export function grow(def: ShapeDef, values: Record<string, number> = {}, t = 0, 
         const fr: Frame = lift ? { ...at.f, p: { x: at.f.p.x + at.f.n.x * lift, y: at.f.p.y + at.f.n.y * lift } } : at.f;
         const g = root >= 0 ? root : r.together ? (shared < 0 ? (shared = roots++) : shared) : roots++;
         const z = r.layer === undefined ? layer : Math.round(evalExpr(r.layer, env, layer));
-        const node = build(r.pose, f, fr, size, evalExpr(r.angle, env, 90), d, env, r.set, g);
+        const node = build(r.pose, f, fr, size, evalExpr(r.angle, env, 90), d, env, r.set, g, def.motifs);
         node.plan = plan;
         node.layer = z;
         nodes.push(node);

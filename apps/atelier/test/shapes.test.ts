@@ -98,6 +98,31 @@ describe('moteur de formes en arbre', () => {
     expect(Math.min(...dug)).toBeLessThan(-0.05);
     expect(Math.max(...dug)).toBeGreaterThan(0.02);
   });
+  it('pose un motif dessiné tel quel, à la taille et à l\'angle de la règle, et un profil qui change de sens', () => {
+    const def = {
+      name: 'essai',
+      params: [],
+      base: { length: 1 },
+      motifs: { carre: { outline: [[0, 0], [1, 0], [1, 1], [0, 1]] as [number, number][], lines: [[[0.2, 0.5], [0.8, 0.5]] as [number, number][]] } },
+      forms: { m: { motif: 'carre', width: 1, piece: 'a' }, s: { width: 0.1, turn: '-40*sin(pi*x)', piece: 'a' } },
+      rules: [
+        { on: 'base', pose: 'm', from: 0.5, to: 0.5, count: 1, size: 0.2, angle: 0 },
+        { on: 'base', pose: 's', from: 0.2, to: 0.2, count: 1, size: 0.5, angle: 90 },
+      ],
+      pieces: ['a'],
+    };
+    const [m, limb] = grow(def).nodes;
+    const xs = m!.ring.map((q) => q.x);
+    const ys = m!.ring.map((q) => q.y);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(0.2, 5);
+    // y vers le bas : le motif se dresse au-dessus de la base
+    expect(Math.min(...ys)).toBeCloseTo(-0.2, 5);
+    expect(m!.strokes).toHaveLength(1);
+    // le membre part droit, s'écarte, puis revient à sa direction de départ
+    const sp = limb!.spine;
+    expect(sp[sp.length - 1]!.d.x).toBeCloseTo(sp[0]!.d.x, 5);
+    expect(Math.abs(sp[Math.floor(sp.length / 2)]!.d.x - sp[0]!.d.x)).toBeGreaterThan(0.3);
+  });
   it('respecte le plafond de formes', () => {
     const g = grow({ ...plume, maxForms: 50 }, { detail: 4 });
     expect(g.nodes.length).toBeLessThanOrEqual(50);
