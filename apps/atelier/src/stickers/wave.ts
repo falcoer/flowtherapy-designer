@@ -189,6 +189,17 @@ interface One {
   c: number;
   /** Rang dans la suite (sert au déphasage de la houle et au tirage des détails). */
   i: number;
+  /**
+   * Écarts propres à cette vague (1 = comme les autres), tirés selon l'aléatoire : crête plus ou moins pointue,
+   * crête avancée ou reculée, lèvre plus ou moins longue, enroulée, levée, épaisse, écume plus ou moins grosse.
+   */
+  sharp: number;
+  lean: number;
+  reach: number;
+  wind: number;
+  lift: number;
+  thick: number;
+  foam: number;
 }
 
 /** État animé : houle (0..1 d'une boucle), déferlement (0..1 du geste), défilement (0..1 de la largeur). */
@@ -209,10 +220,20 @@ function suite(m: Morph, mo: Motion): { list: One[]; W: number } {
   const k = m.chaos;
   const list: One[] = [];
   let x = 0;
+  // second tirage pour la forme de chaque vague : la suite des largeurs et des hauteurs reste celle de la graine
+  const r2 = rng(m.seed * 389 + 71);
+  const v = (amp: number) => k * amp * (r2() - 0.5) * 2;
   for (let i = 0; i < m.count; i++) {
-    const len = Math.max(0.45, 1 + k * 0.9 * (r() - 0.5));
-    let h = H * Math.max(0.25, 1 + k * 1.1 * (r() - 0.5));
-    let c = clamp01(m.curl * (1 + k * 1.0 * (r() - 0.5)));
+    let len = Math.max(0.4, 1 + k * 1.1 * (r() - 0.5));
+    let h = H * Math.max(0.2, 1 + k * 1.5 * (r() - 0.5));
+    let c = clamp01(m.curl * (1 + k * 1.4 * (r() - 0.5)));
+    // parfois une petite vague intercalée, parfois une vague qui ne déferle pas (houle ronde)
+    if (m.count > 1 && r2() < 0.22 * k) {
+      h *= 0.4;
+      len *= 0.65;
+    }
+    if (r2() < 0.2 * k) c *= 0.15;
+    const shape = { sharp: v(0.45), lean: v(0.1), reach: 1 + v(0.45), wind: 1 + v(0.3), lift: v(0.35), thick: 1 + v(0.35), foam: 1 + v(0.6) };
     const [h0, c0] = [Math.min(h, len * 1.05), c];
     // houle : chaque vague monte et descend à son tour
     if (mo.swellOn) {
@@ -231,10 +252,10 @@ function suite(m: Morph, mo: Motion): { list: One[]; W: number } {
       h *= 1 + 0.15 * b;
       c = clamp01(c + (1 - c) * 0.85 * b);
     }
-    list.push({ x0: x, len, h: Math.min(h, len * 1.05), c, i });
+    list.push({ x0: x, len, h: Math.min(h, len * 1.05), c, i, ...shape });
     x += len;
     // après la dernière vague, de l'eau plate pour que sa lèvre et son écume tiennent dans la boîte (au repos)
-    if (i === m.count - 1) x += h0 * (0.95 * Math.pow(c0, 0.8) + 0.25 * m.foamS * (m.foam === 'none' ? 0 : 1));
+    if (i === m.count - 1) x += h0 * (0.95 * Math.pow(c0, 0.8) * shape.reach + 0.25 * m.foamS * shape.foam * (m.foam === 'none' ? 0 : 1));
   }
   return { list, W: x };
 }
@@ -284,9 +305,10 @@ function blendLines(a: Pt[], b: Pt[], k: number): Pt[] {
 
 const bump = (t: number) => (1 - Math.cos(Math.PI * clamp01(t))) / 2;
 
-function waveGeo(o: One, sharp: number): WaveGeo {
+function waveGeo(o: One, sharp0: number): WaveGeo {
+  const sharp = clamp01(sharp0 + o.sharp);
   const { x0, len, h, c } = o;
-  const pc = 0.5 + 0.18 * c;
+  const pc = Math.max(0.3, Math.min(0.78, 0.5 + 0.18 * c + o.lean));
   const top: Pt[] = [];
   const NB = 22;
   const NF = 22;
@@ -315,10 +337,10 @@ function waveGeo(o: One, sharp: number): WaveGeo {
   let lipFrom = 0;
   if (c > 0.03) {
     // la lèvre : une spirale qui part de la crête vers l'avant et plonge, de plus en plus serrée, effilée jusqu'au bout
-    const L = h * 1.15 * Math.pow(c, 0.8);
-    const turn = c * 1.6 * Math.PI;
-    const phi0 = -0.2 * c;
-    const T0 = h * (0.26 - 0.06 * c);
+    const L = h * 1.15 * Math.pow(c, 0.8) * o.reach;
+    const turn = c * 1.6 * Math.PI * o.wind;
+    const phi0 = -0.2 * c + o.lift;
+    const T0 = h * (0.26 - 0.06 * c) * o.thick;
     const N = 44;
     const C = top[crest]!;
     let n0 = { x: Math.sin(phi0), y: -Math.cos(phi0) };
@@ -602,7 +624,7 @@ function build(m: Morph, mo: Motion): Built {
         if (g.lip) shade.push(poly([...g.spine.slice(g.lipFrom), ...g.inner.slice(g.lipFrom).reverse()]));
       }
       const G = skinOf(g, o.h);
-      foam.push(foamOf(m, G, o.h, r));
+      foam.push(foamOf(m, G, o.h * o.foam, r));
       lines.push(...linesOf(m, G, o, D, r));
       const cr = g.top[g.crest]!;
       if (copy === 0 && o.h > bigH) {
