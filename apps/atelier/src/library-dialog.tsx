@@ -85,8 +85,8 @@ export function AddDialog({
   const fileRef = useRef<HTMLInputElement>(null);
   return (
     <div className={`bubble add-dialog ${dragging ? 'dragging' : ''} ${peek ? 'peek' : ''}`} style={band ? { height: `min(720px, calc(100dvh - 76px - ${band}px))` } : undefined}>
-      <div className="ad-top">
-        <div className="ad-tabs" role="tablist">
+      <div className="plus-top">
+        <div className="plus-tabs" role="tablist">
           {ADD_TABS.map(([k, label, icon]) => (
             <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => onTab(k)} title={label}>
               <Icon name={icon} />
@@ -94,11 +94,11 @@ export function AddDialog({
             </button>
           ))}
         </div>
-        <div className="ad-imports">
-          <button className="ad-import" onClick={() => fileRef.current?.click()} title="Importer un fichier : photo, image, SVG, personnage (.zip ou plusieurs vues)" aria-label="Importer un fichier">
+        <div className="plus-imports">
+          <button className="plus-import" onClick={() => fileRef.current?.click()} title="Importer un fichier : photo, image, SVG, personnage (.zip ou plusieurs vues)" aria-label="Importer un fichier">
             <Icon name="file-add" />
           </button>
-          <button className={`ad-import ${link !== null ? 'on' : ''}`} onClick={() => setLink(link === null ? '' : null)} title="Importer un lien : l’adresse d’une image, ou d’une page qui en montre une" aria-label="Importer un lien">
+          <button className={`plus-import ${link !== null ? 'on' : ''}`} onClick={() => setLink(link === null ? '' : null)} title="Importer un lien : l’adresse d’une image, ou d’une page qui en montre une" aria-label="Importer un lien">
             <Icon name="link-add" />
           </button>
           <input
@@ -117,7 +117,7 @@ export function AddDialog({
       </div>
       {link !== null && (
         <form
-          className="ad-link"
+          className="plus-link"
           onSubmit={(e) => {
             e.preventDefault();
             if (!link.trim() || linkBusy) return;
@@ -134,13 +134,13 @@ export function AddDialog({
           </button>
         </form>
       )}
-      <div className="ad-body">
+      <div className="plus-body">
         {tab === 'biblio' && <Blocks reload={reload} onInsert={onInsert} onDragState={onDragState} onToast={onToast} extra={extra} />}
         {tab === 'texte' && texte}
         {tab === 'photo' && photo}
         {tab === 'modele' && modele}
         {tab === 'video' && (
-          <div className="lib-empty ad-soon">
+          <div className="lib-empty plus-soon">
             <Icon name="film" />
             <p>Les vidéos arrivent bientôt : un calque vidéo à poser dans la scène, comme une photo.</p>
           </div>
