@@ -34,6 +34,22 @@ const FUNCS: Record<string, (...a: number[]) => number> = {
   hypot: Math.hypot,
   frac,
   clamp01: (x: number) => Math.max(0, Math.min(1, x)),
+  /** clamp(x, lo, hi) : x ramené entre lo et hi (0 et 1 par défaut). */
+  clamp: (x: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x)),
+  /** mix(a, b, k) : de a (k = 0) à b (k = 1). */
+  mix: (a: number, b: number, k: number) => a + (b - a) * k,
+  /** smooth(x) : de 0 à 1 en douceur sur [0, 1]. */
+  smooth: (x: number) => {
+    const t = Math.max(0, Math.min(1, x));
+    return t * t * (3 - 2 * t);
+  },
+  /** bell(x) : cloche, 0 aux bords de [0, 1], 1 au milieu. */
+  bell: (x: number) => Math.sin(Math.PI * Math.max(0, Math.min(1, x))),
+  /** wave(x, k) : ondulation irrégulière et continue entre −1 et 1 le long de x ; `k` (une graine, un rang) en change le dessin. */
+  wave: (x: number, k = 0) => {
+    const h = (n: number) => frac(Math.sin(n * 127.1 + k * 311.7) * 43758.5453);
+    return 0.55 * Math.sin(2 * Math.PI * ((1.3 + 1.4 * h(1)) * x + h(2))) + 0.45 * Math.sin(2 * Math.PI * ((3.1 + 2.2 * h(3)) * x + h(4)));
+  },
 };
 const CONSTS: Record<string, number> = { PI: Math.PI };
 
