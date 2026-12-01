@@ -6412,10 +6412,12 @@ export function App() {
               }}
               onPointerCancel={() => (pullDrag.current = null)}
               aria-expanded={isEdit(tool)}
+              aria-label="Attributs"
               title={isEdit(tool) ? 'Ranger les attributs : rabattre ou toucher' : 'Attributs (T) : tirer vers le haut ou toucher pour régler le support, les bords, le vernis et le volume'}
             >
               <span className="attr-grip" aria-hidden="true" />
-              <span>Attributs</span>
+              <span className="attr-grip" aria-hidden="true" />
+              <span className="attr-grip" aria-hidden="true" />
             </button>
           )}
           {isEdit(tool) && !sel && (
