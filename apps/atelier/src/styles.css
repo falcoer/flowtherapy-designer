@@ -3637,3 +3637,9 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 }
 @media (max-height: 520px) and (min-width: 541px) { .ap-grid.with-level { grid-template-columns: 34px 150px minmax(0, 1fr); } }
 @media (max-height: 520px) and (min-width: 541px) { .atelier .ap-level .vslider { width: 34px; border-radius: 17px; } .ap-level .vs-label { display: none; } }
+/* téléphone étroit : les onglets défilent, la croix reste au bout, toujours visible */
+@media (max-width: 540px) {
+  .ap-grid.with-level .ap-tabs { overflow-x: auto; scrollbar-width: none; }
+  .ap-grid.with-level .ap-tabs::-webkit-scrollbar { display: none; }
+  .ap-grid.with-level .ap-close { position: sticky; right: 0; background: var(--chrome-solid); }
+}
