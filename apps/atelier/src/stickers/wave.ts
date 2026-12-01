@@ -55,23 +55,27 @@ interface Morph {
   span: number;
 }
 
-/** Réglages de départ : la grande vague de Kanagawa. */
+/**
+ * Réglages de départ : le style Frise, le plus simple et le plus rapide à calculer (sans écume, un
+ * liseré). Les styles plus riches (Kanagawa et son écume ramifiée…) se choisissent ensuite. Une vague
+ * déjà posée garde ses réglages : ils sont écrits dans ses données à la pose.
+ */
 const DEF = {
-  foam: 'volute',
-  lines: 'print',
-  count: 3,
-  height: 0.8,
-  depth: 0.3,
-  curl: 0.85,
-  sharp: 0.3,
-  foamS: 0.5,
+  foam: 'none',
+  lines: 'contour',
+  count: 4,
+  height: 0.4,
+  depth: 0.35,
+  curl: 0.6,
+  sharp: 0,
+  foamS: 0.3,
   volT: 2,
   volN: 0.5,
   foamR: 0.5,
   foamJ: 0.6,
   foamSeed: 1,
-  shade: 0.35,
-  chaos: 0.6,
+  shade: 0.5,
+  chaos: 0.25,
   seed: 1,
   mirror: 0,
 } as const;
