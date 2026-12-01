@@ -319,11 +319,17 @@ export function CoupePanel({
   anim,
   onImageDrop,
   onImageDrag,
+  onLibHover,
+  onLibDrop,
 }: {
   /** L'image d'une photo lâchée en (x, y) : rangée dans la palette, ou revêtement de la forme ou du réglage visé. */
   onImageDrop?: (from: Layer, x: number, y: number) => void;
   /** Le doigt pendant ce glisser (null à la fin), pour éclairer la cible. */
   onImageDrag?: (x: number | null, y?: number) => void;
+  /** Une pastille portée vers le ＋ ou le dialogue de la bibliothèque (null à la fin). */
+  onLibHover?: (x: number | null, y?: number) => void;
+  /** Lâchée dans la bibliothèque : le réglage y devient un bloc ; true si elle y a été prise. */
+  onLibDrop?: (p: SlotPayload, from: Layer, x: number, y: number, name: string) => boolean;
   /** Onglet Animation : la frise générale (animations propres des stickers, consignes de mouvement), reçoit les réglages du sticker choisi. */
   anim?: React.ReactElement<{ settings?: (act: Act | null) => React.ReactNode }>;
   /** Liste des objets de la page, à gauche du panneau. */
@@ -566,11 +572,13 @@ export function CoupePanel({
     return row && row.dataset.layer !== l.id ? row : null;
   };
   const slotName = (p: SlotPayload) => {
+    if (p.kind === 'volume') return 'Volume';
     if (p.kind === 'edge') return edgeName(p.k, l);
     const fx = p.kind === 'material' ? l.material : p.kind === 'varnish' ? varnishOf(l) : undefined;
     return fx?.preset ?? (fx ? fxOf(fx.id)?.name : undefined) ?? '';
   };
   const slotDrop = (p: SlotPayload, x: number, y: number) => {
+    if (onLibDrop?.(p, l, x, y, p.kind === 'volume' ? 'Volume' : slotName(p))) return;
     // l'image d'une photo : l'atelier la range dans la palette ou en revêt la forme visée
     if (p.kind === 'image') return void onImageDrop?.(l, x, y);
     const zone = paletteAt(x, y);
@@ -603,6 +611,7 @@ export function CoupePanel({
       if (!d.on && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8) d.on = true;
       if (!d.on) return;
       setSlotGhost({ x: e.clientX, y: e.clientY, p });
+      onLibHover?.(e.clientX, e.clientY);
       if (p.kind === 'image') return onImageDrag?.(e.clientX, e.clientY);
       slotHeat(paletteAt(e.clientX, e.clientY) ?? rowAt(e.clientX, e.clientY));
     },
@@ -611,6 +620,7 @@ export function CoupePanel({
       slotDrag.current = null;
       setSlotGhost(null);
       slotHeat(null);
+      onLibHover?.(null);
       if (d?.p.kind === 'image') onImageDrag?.(null);
       if (!d?.on) return;
       slotDragged.current = true;
@@ -620,6 +630,7 @@ export function CoupePanel({
       slotDrag.current = null;
       setSlotGhost(null);
       slotHeat(null);
+      onLibHover?.(null);
     },
     onClick: () => {
       // le toucher qui termine un glisser n'ouvre ni l'assistant ni la palette
@@ -639,6 +650,7 @@ export function CoupePanel({
       );
     if (p.kind === 'tint') return <span className="drag-dot" style={{ ...at, background: swatch(doc.guides[l.guide]) }} />;
     if (p.kind === 'image') return <span className="drag-dot" style={{ ...at, background: `url("${l.src}") center / cover no-repeat #888` }} />;
+    if (p.kind === 'volume') return <span className="drag-dot" style={{ ...at, background: 'radial-gradient(circle at 35% 30%,#fff,#b9b2c9 55%,#6f6880)' }} />;
     const fx = p.kind === 'material' ? l.material : varnishOf(l);
     if (!fx) return null;
     return <span className={`drag-dot matter-dot ${p.kind === 'material' ? 'shape-matter' : 'shape-varnish'}`} style={{ ...at, background: p.kind === 'material' ? matterSwatch(fx) : varnishSwatch(fx), backgroundSize: 'cover' }} />;
@@ -934,7 +946,13 @@ export function CoupePanel({
     const plate = (key: string, label: string, glyph: React.ReactNode, sub: string, on: boolean, content: React.ReactNode, x?: React.ReactNode, slotClick?: () => void) => (
       <div key={key} className={`ap-ecard ${on ? '' : 'empty'}`}>
         <div className="ap-ecard-h">
-          <button className={`ap-slot shape-depth ${on ? '' : 'empty'}`} onClick={slotClick} disabled={!slotClick} aria-label={label}>
+          <button
+            className={`ap-slot shape-depth ${on ? '' : 'empty'}`}
+            {...(on ? slotBind({ kind: 'volume' }, slotClick) : { onClick: slotClick })}
+            disabled={!slotClick && !on}
+            aria-label={label}
+            title={on ? `${label} : glisse la pastille sur un autre objet pour lui donner ce volume, ou sur le ＋ pour le ranger dans la bibliothèque` : undefined}
+          >
             {glyph}
           </button>
           <span className="ap-ecard-t">

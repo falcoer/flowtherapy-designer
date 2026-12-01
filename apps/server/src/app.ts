@@ -9,6 +9,7 @@ import { cookie, readCookie, registerAuth, type AuthConfig } from './auth.js';
 import { Exporter, type ExportKind } from './export.js';
 import { invitationMail, proposalMail, reviewMail, type Mail, type Mailer } from './mail.js';
 import { Library } from './library.js';
+import { fetchLink } from './link-fetch.js';
 import { FontInstaller, installedFonts } from './fonts.js';
 import { CACHE_PROFILES, type CacheProfile } from './media.js';
 import { Postiz, PostizError, POSTIZ_PROVIDERS, postizOutcome, settlePending, type PostizConfig, type PostizMedia } from './postiz.js';
@@ -674,6 +675,24 @@ export async function buildApp(opts: AppOptions) {
     }
   });
 
+  /** Importer un lien : le fichier au bout du lien (ou l'image d'aperçu d'une page), relayé tel quel. */
+  app.get<{ Querystring: { url?: string } }>('/api/link', { preHandler: needs('viewer') }, async (req, reply) => {
+    try {
+      const f = await fetchLink(req.query.url ?? '');
+      // relayé tel quel, jamais exécuté sur l'origine de l'atelier (un SVG pourrait porter un script)
+      return reply
+        .type(f.type)
+        .header('x-file-name', encodeURIComponent(f.name))
+        .header('Cache-Control', 'no-store')
+        .header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+        .header('X-Content-Type-Options', 'nosniff')
+        .header('Content-Disposition', 'attachment')
+        .send(f.data);
+    } catch (err) {
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+  });
+
   app.post('/api/library/reindex', { preHandler: adminOnly }, async () => ({ count: await lib.reindex() }));
 
   app.get<{ Params: { id: string; profile: string } }>('/cache/images/:id/:profile', async (req, reply) => {
@@ -775,6 +794,14 @@ export async function buildApp(opts: AppOptions) {
         return reply.code(400).send({ error: (err as Error).message });
       }
     });
+    if (kind === 'objets')
+      app.patch<{ Params: { id: string }; Body: { title?: string; section?: string } }>(`${base}/:id`, write, async (req, reply) => {
+        try {
+          return { ok: true, meta: await storeOf(req).patchMeta(req.params.id, req.body ?? {}) };
+        } catch (err) {
+          return reply.code(400).send({ error: (err as Error).message });
+        }
+      });
     app.get<{ Params: { id: string }; Querystring: { t?: string; v?: string } }>(`${base}/:id/thumb.png`, read, async (req, reply) => {
       // ?t=n : la vignette de la publication n
       const t = req.query.t === undefined ? undefined : Number(req.query.t);
