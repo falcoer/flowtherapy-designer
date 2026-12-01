@@ -3554,24 +3554,24 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .hand-left .bubble.add-dialog { right: auto; left: calc(var(--edge-l) + var(--corner) + 6px); }
 .add-dialog.dragging { opacity: 0.5; pointer-events: none; transition: opacity 0.15s; }
 .add-dialog.dragging .lib-section, .add-dialog.dragging .lib-new { pointer-events: auto; }
-.ad-top { display: flex; align-items: center; gap: 8px; flex: none; }
-.ad-tabs { display: flex; gap: 2px; padding: 3px; border-radius: 13px; background: var(--line); overflow-x: auto; scrollbar-width: none; min-width: 0; flex: 1 1 auto; }
-.ad-tabs::-webkit-scrollbar { display: none; }
-.ad-tabs button { display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1 0 auto; height: 36px; padding: 0 10px; border-radius: 10px; font-size: 12.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
-.ad-tabs button svg { width: 19px; height: 19px; flex: none; }
-.ad-tabs button.on { background: var(--chrome-solid); color: var(--accent); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
-.ad-imports { display: flex; gap: 6px; margin-left: auto; flex: none; }
-.ad-import { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
-.ad-import.on { background: var(--accent); color: #fff; }
-.ad-link { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); flex: none; }
-.ad-link input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--chrome-solid); color: var(--ink); font-size: 14px; }
-.ad-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
-.ad-body > .forms-scroll, .ad-body > .lib-scroll { flex: 1 1 auto; }
-.ad-soon { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding-top: 48px; }
-.ad-soon svg { width: 42px; height: 42px; opacity: 0.5; }
+.plus-top { display: flex; align-items: center; gap: 8px; flex: none; }
+.plus-tabs { display: flex; gap: 2px; padding: 3px; border-radius: 13px; background: var(--line); overflow-x: auto; scrollbar-width: none; min-width: 0; flex: 1 1 auto; }
+.plus-tabs::-webkit-scrollbar { display: none; }
+.plus-tabs button { display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1 0 auto; height: 36px; padding: 0 10px; border-radius: 10px; font-size: 12.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.plus-tabs button svg { width: 19px; height: 19px; flex: none; }
+.plus-tabs button.on { background: var(--chrome-solid); color: var(--accent); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.plus-imports { display: flex; gap: 6px; margin-left: auto; flex: none; }
+.plus-import { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
+.plus-import.on { background: var(--accent); color: #fff; }
+.plus-link { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); flex: none; }
+.plus-link input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--chrome-solid); color: var(--ink); font-size: 14px; }
+.plus-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.plus-body > .forms-scroll, .plus-body > .lib-scroll { flex: 1 1 auto; }
+.plus-soon { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding-top: 48px; }
+.plus-soon svg { width: 42px; height: 42px; opacity: 0.5; }
 @container (max-width: 560px) {
-  .ad-tabs button:not(.on) span { display: none; }
-  .ad-tabs button { padding: 0 9px; }
+  .plus-tabs button:not(.on) span { display: none; }
+  .plus-tabs button { padding: 0 9px; }
 }
 /* bibliothèque : sections de blocs, la zone de dépôt en tête */
 .lib-drop { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
@@ -3609,9 +3609,9 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .drag-dot.pal-ghost { width: 64px; height: 28px; margin: -14px 0 0 -32px; border-radius: 8px; }
 .atelier .bubble.add-dialog.peek { z-index: 13; }
 @container (max-width: 420px) {
-  .ad-tabs button span { display: none; }
-  .ad-tabs button { padding: 0 8px; }
-  .ad-import { width: 38px; height: 38px; }
+  .plus-tabs button span { display: none; }
+  .plus-tabs button { padding: 0 8px; }
+  .plus-import { width: 38px; height: 38px; }
   .lib-new { font-size: 11.5px; padding: 8px 10px; }
   .lib-row { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
 }
