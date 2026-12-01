@@ -590,15 +590,14 @@ const flowerSpec = (): Spec => ({
     range('length', 'Longueur', 'Pétales courts ou longs', 0.5),
     range('width', 'Largeur', 'Pétales fins ou larges', 0.5),
     range('pointy', 'Pointe', 'Pétales ronds ou pointus', 0.2),
-    { key: 'heart', name: 'Cœur', title: 'Un cœur rond, détaché des pétales par un fin jour', type: 'check', on: 1, off: 0, def: 1, reshape: true },
     { key: 'stem', name: 'Tige', title: 'Une tige et deux feuilles', type: 'check', on: 1, off: 0, def: 0, reshape: true },
     tiltParam(),
   ],
   presets: [
-    { id: 'daisy', name: 'Marguerite', set: { petals: 12, length: 0.7, width: 0.25, pointy: 0.1, heart: 1 } },
-    { id: 'simple', name: 'Simple', set: { petals: 5, length: 0.45, width: 0.75, pointy: 0, heart: 1 } },
-    { id: 'star', name: 'Étoilée', set: { petals: 6, length: 0.6, width: 0.4, pointy: 0.9, heart: 1 } },
-    { id: 'stem', name: 'Avec tige', set: { petals: 6, length: 0.5, width: 0.5, pointy: 0.2, heart: 1, stem: 1 } },
+    { id: 'daisy', name: 'Marguerite', set: { petals: 12, length: 0.7, width: 0.25, pointy: 0.1 } },
+    { id: 'simple', name: 'Simple', set: { petals: 5, length: 0.45, width: 0.75, pointy: 0 } },
+    { id: 'star', name: 'Étoilée', set: { petals: 6, length: 0.6, width: 0.4, pointy: 0.9 } },
+    { id: 'stem', name: 'Avec tige', set: { petals: 6, length: 0.5, width: 0.5, pointy: 0.2, stem: 1 } },
   ],
   moves: [
     { id: 'spin', name: 'Tourne', note: 'la fleur tourne doucement', loop: true, cycle: 4, start: false },
@@ -607,7 +606,10 @@ const flowerSpec = (): Spec => ({
   parts: [
     { id: 'stem', name: 'Tige', tint: 2 },
     { id: 'petals', name: 'Pétales' },
+    { id: 'petals2', name: 'Second rang', tint: 3 },
+    { id: 'petals3', name: 'Troisième rang', tint: 4 },
     { id: 'heart', name: 'Cœur', tint: 1 },
+    { id: 'seeds', name: 'Graines', tint: 2 },
   ],
   probes: [0, 0.5],
   geom: (a, mo, part) =>
@@ -641,38 +643,26 @@ const flowerSpec = (): Spec => ({
       }
       let petals = uni(outer);
       if (notches.length) petals = minus(petals, uni(notches));
-      if (d >= 2) {
-        // un second rang de pétales, plus courts, entre ceux du premier, détachés par un fin jour
-        const inner: MultiPolygon[] = [];
-        const halo: MultiPolygon[] = [];
-        for (let i = 0; i < n; i++) {
-          const t = a0 + (2 * Math.PI * (i + 0.5)) / n;
-          inner.push(petal(t, len * open * 0.62, pw * 0.8));
-          halo.push(petal(t, len * open * 0.62 + 0.06, pw * 0.8 + 0.06));
-        }
-        petals = uni([minus(petals, uni(halo)), uni(inner)]);
-      }
-      const gap = numOf(a, 'heart', 1) > 0;
-      if (gap) petals = minus(petals, oval(0, 0, hr + 0.04, hr + 0.04, 0, 48));
-      let heart = oval(0, 0, hr, hr, 0, 48);
-      if (d === 3) {
-        // graines du cœur en spirale
-        const seeds: MultiPolygon[] = [];
+      // rangs suivants : des pièces détachées posées par-dessus, entre les pétales du rang d'avant (pas de jour vide)
+      const row = (L: number, w: number, off: number) => uni(Array.from({ length: n }, (_, i) => petal(a0 + (2 * Math.PI * (i + off)) / n, L, w)));
+      const petals2 = d >= 2 ? row(len * open * 0.62, pw * 0.8, 0.5) : [];
+      const petals3 = d === 3 ? row(len * open * 0.34, pw * 0.6, 0) : [];
+      const heart = oval(0, 0, hr, hr, 0, 48);
+      // graines du cœur en spirale, posées sur le cœur
+      const seeds: MultiPolygon[] = [];
+      if (d === 3)
         for (let k = 1; k <= 13; k++) {
           const rr = hr * 0.78 * Math.sqrt(k / 13);
           const t = k * 2.39996 + spin;
-          seeds.push(oval(Math.cos(t) * rr, Math.sin(t) * rr, hr * 0.065, hr * 0.065, 0, 12));
+          seeds.push(oval(Math.cos(t) * rr, Math.sin(t) * rr, hr * 0.075, hr * 0.075, 0, 12));
         }
-        heart = minus(heart, uni(seeds));
-      }
       let stalk: MultiPolygon = [];
       if (numOf(a, 'stem', 0) > 0) {
         const R = hr * 0.5 + len;
         const saw = d === 3 ? { k: 6, depth: 0.25 } : undefined;
         stalk = uni([stem([{ x: 0, y: hr }, { x: 0.05, y: R + 1 }, { x: 0, y: R + 1.9 }], () => 0.07), blade({ x: 0.03, y: R + 1.2 }, { x: 0.55, y: R + 0.85 }, 0.22, -0.1, 16, saw), blade({ x: 0.01, y: R + 1.5 }, { x: -0.5, y: R + 1.2 }, 0.2, 0.1, 16, saw)]);
-        if (d >= 2) stalk = minus(stalk, oval(0, 0, hr + 0.04, hr + 0.04, 0, 48));
       }
-      return { stem: stalk, petals, heart };
+      return { stem: stalk, petals, petals2, petals3, heart, seeds: uni(seeds) };
     }),
   sig: { input: 'closed', extent: 'inside', rules: ['petaled'] },
   read: (_a, g) => {
@@ -693,20 +683,19 @@ const flowerSpec = (): Spec => ({
 const sunSpec = (): Spec => ({
   kind: 'sun',
   name: 'Soleil',
-  hint: 'rayons lus dans le contour ; longueur, style des rayons et anneau se règlent ensuite',
+  hint: 'rayons lus dans le contour ; longueur, style des rayons et détail se règlent ensuite',
   size: 0.4,
   params: [
     detailParam(),
     { key: 'rays', name: 'Rayons', title: 'Nombre de rayons', type: 'steps', min: 6, max: 24, def: 12, reshape: true },
     range('length', 'Longueur', 'Rayons courts ou longs', 0.5),
     { key: 'style', name: 'Style', title: 'Rayons pointus, ronds ou en flammes', type: 'steps', min: 0, max: 2, def: 0, reshape: true },
-    { key: 'gap', name: 'Anneau', title: 'Un fin jour entre le disque et les rayons', type: 'check', on: 1, off: 0, def: 1, reshape: true },
     tiltParam(),
   ],
   presets: [
-    { id: 'classic', name: 'Classique', set: { rays: 12, length: 0.5, style: 0, gap: 1 } },
-    { id: 'soft', name: 'Doux', set: { rays: 10, length: 0.4, style: 1, gap: 1 } },
-    { id: 'flame', name: 'Flammes', set: { rays: 16, length: 0.6, style: 2, gap: 0 } },
+    { id: 'classic', name: 'Classique', set: { rays: 12, length: 0.5, style: 0 } },
+    { id: 'soft', name: 'Doux', set: { rays: 10, length: 0.4, style: 1 } },
+    { id: 'flame', name: 'Flammes', set: { rays: 16, length: 0.6, style: 2 } },
   ],
   moves: [
     { id: 'spin', name: 'Tourne', note: 'les rayons tournent', loop: true, cycle: 4, start: false },
@@ -715,6 +704,7 @@ const sunSpec = (): Spec => ({
   parts: [
     { id: 'rays', name: 'Rayons', tint: 1 },
     { id: 'disc', name: 'Disque' },
+    { id: 'core', name: 'Cœur du disque', tint: 2 },
   ],
   probes: [0, 0.5],
   geom: (a, mo, part) =>
@@ -724,9 +714,9 @@ const sunSpec = (): Spec => ({
       let len = 0.3 + 0.6 * unit(a, 'length', 0.5);
       if (mo.shine! >= 0) len *= 0.8 + 0.2 * Math.cos(2 * Math.PI * mo.shine!);
       const style = clamp(Math.round(numOf(a, 'style', 0)), 0, 2);
-      const gap = numOf(a, 'gap', 1) > 0;
       const R = 0.6;
-      const r0 = gap ? R + 0.07 : R - 0.05;
+      // les rayons partent sous le disque : le disque est une pièce posée dessus
+      const r0 = R - 0.05;
       const spin = mo.spin! >= 0 ? (2 * Math.PI * mo.spin!) / n : 0;
       const a0 = deg(numOf(a, 'tilt', 0)) - Math.PI / 2 + spin;
       const half = (Math.PI / n) * 0.55;
@@ -741,10 +731,10 @@ const sunSpec = (): Spec => ({
         if (d >= 2) rays.push(ray(t + Math.PI / n, len * 0.5, half * 0.6));
         if (d === 3) for (const s of [0.5, 1.5]) rays.push(ray(t + (s * Math.PI) / n, len * 0.28, half * 0.3));
       }
-      let disc = oval(0, 0, R, R, 0, 72);
-      if (d === 3) disc = minus(disc, minus(oval(0, 0, R * 0.8, R * 0.8, 0, 72), oval(0, 0, R * 0.75, R * 0.75, 0, 72)));
-      const beams = gap ? minus(uni(rays), oval(0, 0, r0, r0, 0, 72)) : uni(rays);
-      return { rays: beams, disc };
+      const disc = oval(0, 0, R, R, 0, 72);
+      // détail 3 : un second disque posé sur le premier
+      const core = d === 3 ? oval(0, 0, R * 0.72, R * 0.72, 0, 72) : [];
+      return { rays: uni(rays), disc, core };
     }),
   sig: { input: 'closed', extent: 'inside', rules: ['rayed'] },
   read: (_a, g) => {
@@ -778,20 +768,19 @@ function lotusPetal(B: Pt, L: number, w: number, a: number, pointy: number): Pt[
 const lotusSpec = (): Spec => ({
   kind: 'lotus',
   name: 'Lotus',
-  hint: 'pétales lus dans le contour ; ouverture, pointe, jours et feuilles couchées se règlent ensuite',
+  hint: 'pétales lus dans le contour ; ouverture, pointe, détail et feuilles couchées se règlent ensuite',
   size: 0.45,
   params: [
     detailParam(),
     { key: 'petals', name: 'Pétales', title: 'Nombre de pétales (impair : un pétale au milieu)', type: 'steps', min: 3, max: 9, def: 5, reshape: true },
     range('open', 'Ouverture', 'Fleur fermée ou grande ouverte', 0.55),
     range('pointy', 'Pointe', 'Pétales ronds ou pointus', 0.6),
-    { key: 'gaps', name: 'Jours', title: 'Un fin jour entre les pétales', type: 'check', on: 1, off: 0, def: 1, reshape: true },
     { key: 'leaves', name: 'Feuilles', title: 'Deux feuilles couchées à la base', type: 'check', on: 1, off: 0, def: 1, reshape: true },
   ],
   presets: [
-    { id: 'lotus', name: 'Lotus', set: { petals: 5, open: 0.55, pointy: 0.6, gaps: 1, leaves: 1 } },
-    { id: 'bud', name: 'Bouton', set: { petals: 3, open: 0.2, pointy: 0.8, gaps: 1, leaves: 0 } },
-    { id: 'wide', name: 'Épanoui', set: { petals: 7, open: 0.9, pointy: 0.4, gaps: 1, leaves: 1 } },
+    { id: 'lotus', name: 'Lotus', set: { petals: 5, open: 0.55, pointy: 0.6, leaves: 1 } },
+    { id: 'bud', name: 'Bouton', set: { petals: 3, open: 0.2, pointy: 0.8, leaves: 0 } },
+    { id: 'wide', name: 'Épanoui', set: { petals: 7, open: 0.9, pointy: 0.4, leaves: 1 } },
   ],
   moves: [
     { id: 'bloom', name: 'Éclosion', note: 'les pétales s’ouvrent et se referment', loop: true, cycle: 3, start: false },
@@ -799,7 +788,10 @@ const lotusSpec = (): Spec => ({
   ],
   parts: [
     { id: 'leaves', name: 'Feuilles', tint: 2 },
-    { id: 'petals', name: 'Pétales' },
+    { id: 'back', name: 'Pétales du fond', tint: 3 },
+    { id: 'outer', name: 'Pétales extérieurs' },
+    { id: 'middle', name: 'Pétales du milieu', tint: 4 },
+    { id: 'center', name: 'Pétale du centre' },
   ],
   probes: [0, 0.25, 0.5, 0.75],
   geom: (a, mo, part) =>
@@ -811,34 +803,24 @@ const lotusSpec = (): Spec => ({
       const pointy = unit(a, 'pointy', 0.6);
       const B = { x: 0, y: 0 };
       const spread = 0.35 + 1.15 * open;
-      const gaps = numOf(a, 'gaps', 1) > 0;
-      // pétales du fond vers l'avant : au détail 2, un rang de pétales derrière, entre ceux de devant ; puis les plus inclinés, le pétale du milieu devant
+      // les pétales en rangs, chacun une pièce posée sur celle de derrière (pas de jour vide) : au détail 2, un rang au fond,
+      // entre les pétales de devant ; puis les plus inclinés, ceux du milieu, et le pétale (ou la paire) du centre devant
       const us = (k: number) => Array.from({ length: k }, (_, i) => (k === 1 ? 0 : -1 + (2 * i) / (k - 1)));
-      const back = d >= 2 && n > 1 ? us(n).slice(0, -1).map((u) => u + 1 / (n - 1)) : [];
-      const list = [
-        ...back.sort((x, y) => Math.abs(y) - Math.abs(x)).map((u) => ({ ang: u * spread * 1.12, L: 1.5 * (1 - 0.25 * Math.abs(u)), w: 0.27 })),
-        ...us(n).sort((x, y) => Math.abs(y) - Math.abs(x)).map((u) => ({ ang: u * spread, L: 1.4 * (1 - 0.3 * Math.abs(u)), w: 0.32 * (1 - 0.1 * Math.abs(u)), front: true })),
-      ];
-      let body: MultiPolygon = [];
-      for (const p of list) {
-        let petal: MultiPolygon = [ring(lotusPetal(B, p.L, p.w, p.ang, pointy))];
-        // détail 3 : la nervure du milieu des pétales de devant
-        if (d === 3 && 'front' in p) petal = minus(petal, rot(capsule({ x: 0, y: -p.L * 0.12 }, { x: 0, y: -p.L * 0.7 }, 0.03), p.ang));
-        if (gaps && body.length) {
-          // le pétale de devant, entouré d'un fin jour, recouvre ceux de derrière
-          const halo: MultiPolygon = [ring(lotusPetal({ x: B.x, y: B.y + 0.05 }, p.L + 0.08, p.w + 0.05, p.ang, pointy))];
-          body = uni([minus(body, halo), petal]);
-        } else body = uni([body, petal]);
-      }
+      const petal = (u: number, L: number, w: number, k = 1): MultiPolygon => [ring(lotusPetal(B, L, w, u * spread * k, pointy))];
+      const back = d >= 2 && n > 1 ? uni(us(n).slice(0, -1).map((u) => u + 1 / (n - 1)).map((u) => petal(u, 1.5 * (1 - 0.25 * Math.abs(u)), 0.27, 1.12))) : [];
+      const front = us(n);
+      const ranks = [...new Set(front.map((u) => Math.round(Math.abs(u) * 1000)))].sort((x, y) => x - y);
+      const rankOf = (u: number) => ranks.indexOf(Math.round(Math.abs(u) * 1000));
+      const rowOf = (pick: (r: number) => boolean) => uni(front.filter((u) => pick(rankOf(u))).map((u) => petal(u, 1.4 * (1 - 0.3 * Math.abs(u)), 0.32 * (1 - 0.1 * Math.abs(u)))));
       let leaves: MultiPolygon = [];
       if (numOf(a, 'leaves', 1) > 0) {
         const saw = d === 3 ? { k: 5, depth: 0.18 } : undefined;
         const lv = [blade({ x: -0.05, y: 0.06 }, { x: -1.25, y: -0.05 }, 0.3, 0.06, 16, saw), blade({ x: 0.05, y: 0.06 }, { x: 1.25, y: -0.05 }, 0.3, -0.06, 16, saw)];
         if (d >= 2) lv.push(blade({ x: -0.1, y: 0.1 }, { x: -0.85, y: 0.12 }, 0.2, 0.04, 16, saw), blade({ x: 0.1, y: 0.1 }, { x: 0.85, y: 0.12 }, 0.2, -0.04, 16, saw));
-        leaves = gaps ? minus(uni(lv), oval(0, -0.4, 0.62, 0.5, 0, 40)) : uni(lv);
+        leaves = uni(lv);
       }
       const tilt = (g: MultiPolygon) => (mo.float! >= 0 && g.length ? rot(g, 0.06 * Math.sin(2 * Math.PI * mo.float!), { x: 0, y: 0.1 }) : g);
-      return { leaves: tilt(leaves), petals: tilt(body) };
+      return { leaves: tilt(leaves), back: tilt(back), outer: tilt(rowOf((r) => r >= 2)), middle: tilt(rowOf((r) => r === 1)), center: tilt(rowOf((r) => r === 0)) };
     }),
   sig: { input: 'closed', extent: 'inside', rules: ['fanned'] },
   read: (_a, g) => {

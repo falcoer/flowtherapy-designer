@@ -57,14 +57,12 @@ describe('végétaux (lot 5)', () => {
   });
 
   it('végétaux en pièces : chaque pièce dessinée, chaque niveau de détail différent', () => {
-    const PARTS: Record<string, string[]> = { tree: ['trunk', 'foliage'], fir: ['trunk', 'foliage'], palm: ['trunk', 'fronds', 'nuts'], cactus: ['body', 'spines', 'flower'], flower: ['stem', 'petals', 'heart'], sun: ['rays', 'disc'], lotus: ['leaves', 'petals'] };
+    const PARTS: Record<string, string[]> = { tree: ['trunk', 'foliage'], fir: ['trunk', 'foliage'], palm: ['trunk', 'fronds', 'nuts'], cactus: ['body', 'spines', 'flower'], flower: ['stem', 'petals', 'petals2', 'petals3', 'heart', 'seeds'], sun: ['rays', 'disc', 'core'], lotus: ['leaves', 'back', 'outer', 'middle', 'center'] };
     for (const k of KINDS) {
       expect(SHAPE_GENERATORS[k]!.parts!.map((x) => x.id), k).toEqual(PARTS[k]);
       const full = { stem: 1, leaves: 1 };
-      for (const id of PARTS[k]!) {
-        const cuts = [1, 2, 3].map((detail) => cutOf(k, { ...full, part: id, detail }));
-        for (const c of cuts) expect(c.length, `${k} ${id}`).toBeGreaterThan(30);
-      }
+      // au détail 3, chaque pièce est dessinée (les rangs et les graines n'arrivent qu'avec le détail)
+      for (const id of PARTS[k]!) expect(cutOf(k, { ...full, part: id, detail: 3 }).length, `${k} ${id}`).toBeGreaterThan(30);
       const whole = [1, 2, 3].map((detail) => cutOf(k, { ...full, detail }));
       expect(new Set(whole).size, k).toBe(3);
     }
