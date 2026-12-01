@@ -30,9 +30,9 @@ export type PathDef = { polar: { n: Expr; cx: Expr; cy: Expr; th: Expr; rho: Exp
 
 export type ShapeDef =
   /** Disque : centre, rayon, nombre de côtés. */
-  | { circle: readonly [Expr, Expr, Expr]; seg?: number; hole?: boolean }
+  | { circle: readonly [Expr, Expr, Expr]; seg?: number; hole?: boolean; shade?: boolean }
   /** Trait effilé le long d'un chemin ; `width` en fonction de t (0 → 1 le long du trait). */
-  | { strand: PathDef; width: Expr; hole?: boolean };
+  | { strand: PathDef; width: Expr; hole?: boolean; shade?: boolean };
 
 export interface ChildDef {
   /** Condition (évaluée avant tout le reste de l'enfant) ; l'enfant voit `depth`, `npts`, ptx(i) / pty(i) du dernier chemin, et son angle pang(i). */
@@ -70,7 +70,7 @@ export type BrickDef =
   /** `n` instances (1 par défaut), chacune à l'abscisse `s` (qui peut être tirée au hasard). */
   | { at: Put & { s: Expr; n?: Expr } }
   /** Bande continue : n+1 points d'abscisse `s` (selon k et N), bord `a` et bord `b`, refermée. */
-  | { band: { n: Expr; s: Expr; vars?: Lets; a: Pair; b: Pair; hole?: boolean } };
+  | { band: { n: Expr; s: Expr; vars?: Lets; a: Pair; b: Pair; hole?: boolean; shade?: boolean } };
 
 /** Constante du module, ou recherche d'une abscisse : on avance de `step` tant que `while` est vrai au point. */
 export type ConstDef = readonly [string, Expr] | { seek: string; from?: Expr; while: Expr; step: Expr };
@@ -96,6 +96,8 @@ export interface Instance {
 export interface Drawn {
   pieces: Pt[][];
   holes: Pt[][];
+  /** Formes de la seconde teinte (`shade`) : l'ombre posée sur les pièces, à part pour être peinte d'une autre couleur. */
+  shades: Pt[][];
   instances: Instance[];
 }
 
@@ -139,7 +141,7 @@ const sub = (v: Vars, more?: Vars): Vars => Object.assign(Object.create(v) as Va
 
 /** Exécute un module sur un guide : les formes (pleines et trous) dans l'ordre de pose, et la liste des instances. */
 export function runModule<F>(mod: ModuleDef, guide: Guide<F>, o: RunOpts<F>): Drawn {
-  const out: Drawn = { pieces: [], holes: [], instances: [] };
+  const out: Drawn = { pieces: [], holes: [], shades: [], instances: [] };
   const legacy = o.rand;
   const sd = typeof o.seed === 'object' ? o.seed : seedsOf(o.seed ?? 0);
   const place = legacy ?? rng(sd.place);
@@ -177,14 +179,16 @@ export function runModule<F>(mod: ModuleDef, guide: Guide<F>, o: RunOpts<F>): Dr
     const e = lets(sub(env, { ...frame, ...args, depth }), p.vars, d);
     let last: Pt[] = [];
     for (const sh of p.shapes) {
-      const dst = sh.hole ? out.holes : out.pieces;
+      const dst = sh.shade ? out.shades : sh.hole ? out.holes : out.pieces;
       if ('circle' in sh) {
         const [x, y, r] = sh.circle.map((c) => evaluate(c, e, d)) as [number, number, number];
         dst.push(circle(x, y, r, sh.seg));
       } else {
-        last = pathOf(sh.strand, e, d);
+        const path = pathOf(sh.strand, e, d);
+        // une ombre ne déplace pas le point d'attache des enfants
+        if (!sh.shade) last = path;
         const w = sub(e);
-        const ring = strand(last, (t) => {
+        const ring = strand(path, (t) => {
           w.t = t;
           return evaluate(sh.width, w, d);
         });
@@ -274,7 +278,7 @@ export function runModule<F>(mod: ModuleDef, guide: Guide<F>, o: RunOpts<F>): Dr
         ea.push({ x: evaluate(B.a[0], v, d), y: evaluate(B.a[1], v, d) });
         eb.push({ x: evaluate(B.b[0], v, d), y: evaluate(B.b[1], v, d) });
       }
-      (B.hole ? out.holes : out.pieces).push([...ea, ...eb.reverse()]);
+      (B.shade ? out.shades : B.hole ? out.holes : out.pieces).push([...ea, ...eb.reverse()]);
     }
   });
   return out;

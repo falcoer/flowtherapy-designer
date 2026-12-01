@@ -46,6 +46,9 @@ describe('vague paramétrable', () => {
     // plus de ramification, plus de contour
     expect(cutOf({ ...c, foamR: 1 }, 'foam').length).toBeGreaterThan(cutOf({ ...c, foamR: 0 }, 'foam').length);
     expect(rings(cutOf(c, 'foam'))).toBeGreaterThan(0);
+    // seconde teinte : le dessous des langues, seulement pour les écumes ramifiées
+    expect(cutOf(c, 'foamShade').length).toBeGreaterThan(100);
+    expect(cutOf({ ...c, foam: 'volute' }, 'foamShade')).toBe('');
   }, 60000);
 
   it('la découpe reste dans sa boîte', () => {

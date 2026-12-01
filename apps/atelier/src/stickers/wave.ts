@@ -477,7 +477,7 @@ export const FOAM_FROM_PATTERNS = { on: true };
 /** Les caches distinguent les deux écumes (pour la comparaison). */
 const foamKey = () => (FOAM_FROM_PATTERNS.on ? 'p' : 'a');
 /** L'écume d'une vague, en morceaux à réunir avec ceux des autres vagues. */
-function foamOf(m: Morph, G: Guide[], h: number, r: () => number, i: number): MultiPolygon[] {
+function foamOf(m: Morph, G: Guide[], h: number, r: () => number, i: number, shades: MultiPolygon[]): MultiPolygon[] {
   if (!FOAM_FROM_PATTERNS.on && !RAMIFIED.has(m.foam)) return [foamOfLegacy(m, G, h, r)];
   if (m.foam === 'none' || m.foamS < 0.01) return [];
   const mod = FOAM_MODULES[m.foam];
@@ -494,6 +494,7 @@ function foamOf(m: Morph, G: Guide[], h: number, r: () => number, i: number): Mu
     registry: FOAM_PATTERNS,
   });
   // écume ramifiée : ses pièces brutes, réunies une seule fois avec celles des autres vagues (deux fois moins de calcul)
+  shades.push(...d.shades.map((p) => [poly(p)]));
   if (ram && !d.holes.length) return d.pieces.map((p) => [poly(p)]);
   return [minus(union(...d.pieces.map(poly)), d.holes.length ? union(...d.holes.map(poly)) : NONE)];
 }
@@ -711,6 +712,8 @@ interface Built {
   water: MultiPolygon;
   shade: MultiPolygon;
   foam: MultiPolygon;
+  /** Seconde teinte de l'écume (le dessous des langues ramifiées), posée sur l'écume. */
+  foamShade: MultiPolygon;
   lines: MultiPolygon;
   W: number;
   D: number;
@@ -724,6 +727,7 @@ function build(m: Morph, mo: Motion): Built {
   const water: MultiPolygon[] = [];
   const shade: Polygon[] = [];
   const foam: MultiPolygon[] = [];
+  const foamShade: MultiPolygon[] = [];
   const lines: Polygon[] = [];
   let big: Built['big'] = [0, -1, 1, 0];
   let bigH = -1;
@@ -758,7 +762,7 @@ function build(m: Morph, mo: Motion): Built {
         if (g.lip) shade.push(poly([...g.spine.slice(g.lipFrom), ...g.inner.slice(g.lipFrom).reverse()]));
       }
       const G = skinOf(g, o.h);
-      foam.push(...foamOf(m, G, o.h * o.foam, r, o.i));
+      foam.push(...foamOf(m, G, o.h * o.foam, r, o.i, foamShade));
       lines.push(...linesOf(m, G, o, D, r));
       const cr = g.top[g.crest]!;
       if (copy === 0 && o.h > bigH) {
@@ -769,10 +773,12 @@ function build(m: Morph, mo: Motion): Built {
   }
   const clip: MultiPolygon = [poly([{ x: 0, y: -50 }, { x: W, y: -50 }, { x: W, y: 50 }, { x: 0, y: 50 }])];
   const wat = inter(uni(water), clip);
+  const fo = inter(uni(foam), clip);
   return {
     water: wat,
     shade: inter(shade.length ? union(...shade) : NONE, wat),
-    foam: inter(uni(foam), clip),
+    foam: fo,
+    foamShade: foamShade.length ? inter(uni(foamShade), fo) : NONE,
     lines: inter(lines.length ? union(...lines) : NONE, wat),
     W,
     D,
@@ -844,7 +850,7 @@ function cut(a: Anim, _phase: number, g: Progress, ctx: Context): string {
   return cached(`wv|${foamKey()}|${part}|${keyOf(m)}|${mo.swell}|${mo.brk}|${mo.roll}|${mo.swellOn}`, () => {
     const f = frameOf(m);
     const b = built(m, mo);
-    const geom = part === 'water' ? b.water : part === 'shade' ? b.shade : part === 'foam' ? b.foam : part === 'lines' ? b.lines : uni([minus(b.water, b.lines), b.foam]);
+    const geom = part === 'water' ? b.water : part === 'shade' ? b.shade : part === 'foam' ? b.foam : part === 'foamShade' ? b.foamShade : part === 'lines' ? b.lines : uni([minus(b.water, b.lines), b.foam]);
     const rs = rings(geom).map((R) => R.map((p) => ({ x: (m.mirror ? f.w - p.x : p.x) / f.w, y: (p.y - f.y0) / f.h })));
     return ringsToPath(rs, 0.0003, 30, false);
   });
@@ -963,6 +969,8 @@ export const wave: Generator = {
     { id: 'shade', name: 'Creux', tint: 1 },
     { id: 'foam', name: 'Écume', tint: 2 },
     { id: 'lines', name: 'Lignes', tint: 2 },
+    // écumes ramifiées : le dessous des langues et de l'artère, dans une seconde teinte (vide pour les autres écumes)
+    { id: 'foamShade', name: 'Écume ombrée', tint: 1 },
   ],
   cut,
   focus,

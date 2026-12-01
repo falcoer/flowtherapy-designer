@@ -105,6 +105,23 @@ export const FOAM_PATTERNS: Registry = {
         },
         width: 'wid * pow(1 - t, 0.3 + 0.8 * sharp) * (1 + bam * sin(t * bfq * PI + bph) * (0.4 + 0.6 * t)) + wid * 0.04',
       },
+      // seconde teinte : le même bras décalé vers son dessous (côté où il ploie), plus mince ; il ne
+      // compte que là où il tombe sur l'écume
+      {
+        shade: true,
+        strand: {
+          walk: {
+            n: 'NS',
+            x: 'px - nx * wid * 0.35 + dx * wid * 0.42',
+            y: 'py - ny * wid * 0.35 + dy * wid * 0.42',
+            a: 'a0',
+            da: '(bend * 1.6 * (1 - pow(k / N, 1.5)) - flick * 3.2 * pow(k / N, 2.2)) * PI / N',
+            vx: 'cos(a) * len / N',
+            vy: 'sin(a) * len / N',
+          },
+        },
+        width: 'wid * 0.42 * pow(1 - t, 0.6 + 0.8 * sharp) * (1 + bam * sin(t * bfq * PI + bph + 1))',
+      },
     ],
     children: [
       {
@@ -300,6 +317,20 @@ export const FOAM_MODULES: Record<string, ModuleDef> = {
           b: ['px - nx * dn', 'py - ny * dn'],
         },
       },
+      // son dessous dans la seconde teinte
+      {
+        band: {
+          shade: true,
+          n: 'max(12, round((tot - s0) / (F * 0.08)))',
+          s: 's0 + (tot - s0) * k / N',
+          vars: [
+            ['th', 'F * 0.5 * (0.2 + 0.8 * w) * (0.75 + 0.3 * sin(s / (F * 0.9) + ph1) + 0.15 * sin(s / (F * 0.33) + ph2))'],
+            ['dn', 'min(F * 0.5 * 0.5, room * 0.8) * (0.2 + 0.8 * w)'],
+          ],
+          a: ['px - nx * dn * 0.1', 'py - ny * dn * 0.1'],
+          b: ['px - nx * dn', 'py - ny * dn'],
+        },
+      },
       {
         along: {
           from: 's0',
@@ -348,6 +379,20 @@ export const FOAM_MODULES: Record<string, ModuleDef> = {
           b: ['px - nx * dn', 'py - ny * dn'],
         },
       },
+      // son dessous dans la seconde teinte
+      {
+        band: {
+          shade: true,
+          n: 'max(12, round((tot - s0) / (F * 0.08)))',
+          s: 's0 + (tot - s0) * k / N',
+          vars: [
+            ['th', 'F * 0.45 * (0.2 + 0.8 * w) * (0.75 + 0.3 * sin(s / (F * 0.9) + ph1) + 0.15 * sin(s / (F * 0.33) + ph2))'],
+            ['dn', 'min(F * 0.45 * 0.5, room * 0.8) * (0.2 + 0.8 * w)'],
+          ],
+          a: ['px - nx * dn * 0.1', 'py - ny * dn * 0.1'],
+          b: ['px - nx * dn', 'py - ny * dn'],
+        },
+      },
       {
         along: {
           from: 's0',
@@ -380,6 +425,20 @@ export const FOAM_MODULES: Record<string, ModuleDef> = {
             ['dn', 'min(F * 0.35 * 0.5, room * 0.8) * (0.2 + 0.8 * w)'],
           ],
           a: ['px + nx * th', 'py + ny * th'],
+          b: ['px - nx * dn', 'py - ny * dn'],
+        },
+      },
+      // son dessous dans la seconde teinte
+      {
+        band: {
+          shade: true,
+          n: 'max(12, round((tot - s0) / (F * 0.08)))',
+          s: 's0 + (tot - s0) * k / N',
+          vars: [
+            ['th', 'F * 0.5 * (0.2 + 0.8 * w) * (0.75 + 0.3 * sin(s / (F * 0.9) + ph1) + 0.15 * sin(s / (F * 0.33) + ph2))'],
+            ['dn', 'min(F * 0.35 * 0.5, room * 0.8) * (0.2 + 0.8 * w)'],
+          ],
+          a: ['px - nx * dn * 0.1', 'py - ny * dn * 0.1'],
           b: ['px - nx * dn', 'py - ny * dn'],
         },
       },
