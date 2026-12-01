@@ -2546,7 +2546,7 @@ function surfaceLight(l: Layer, doc: Doc, k: number): Omit<BumpLight, 'lx' | 'ly
 export const borderBands = (b: NonNullable<Layer['border']>) => (b.style === 'double' ? 2 + Math.max(0, b.gap ?? 0) : 1);
 export const borderOut = (l: Layer, f: Format) => (l.border && l.border.width > 0 ? l.border.width * Math.min(f.width, f.height) * borderBands(l.border) : 0);
 
-const bevelCache = new Map<string, { key: string; c: HTMLCanvasElement; W: number; H: number; field: Float32Array; gw: number; gh: number; s: number }>();
+const bevelCache = new Map<string, { key: string; shade: string; c: HTMLCanvasElement; W: number; H: number; field: Float32Array; mask: Float32Array; gw: number; gh: number; s: number }>();
 /**
  * Biseau : la distance au bord de la découpe (bord ajouté compris si demandé) donne une hauteur,
  * arrondie ou en chanfrein, puis le même éclairage que le relief sculpté.
@@ -2569,9 +2569,16 @@ function bevelFor(l: Layer, doc: Doc, f: Format, path: Path2D, b: { cx: number; 
   const soft = bevelSoftOf(l);
   const axis = l.bevelAxis;
   const lift = bevelLift(l);
-  const key = JSON.stringify([cutId(l), b.w, b.h, l.rot ?? 0, l.trim, out, l.border?.style, width.toFixed(4), toCenter.toFixed(3), soft, axis, lift, l.volume, gw, gh, lightKey(L)]);
+  // la carte de hauteurs ne dépend que de la forme : un objet qu'on déplace (la lampe le voit sous un autre angle) n'en refait que l'éclairage
+  const key = JSON.stringify([cutId(l), b.w, b.h, l.rot ?? 0, l.trim, out, l.border?.style, width.toFixed(4), toCenter.toFixed(3), soft, axis, lift, l.volume, gw, gh]);
+  const shade = lightKey(L);
   let hit = bevelCache.get(l.id);
-  if (hit?.key !== key) {
+  if (hit?.key === key) {
+    if (hit.shade !== shade) {
+      hit.c = shadeField(gw, gh, hit.field, L, 1, hit.mask, 0.65);
+      hit.shade = shade;
+    }
+  } else {
     const m = document.createElement('canvas');
     m.width = gw;
     m.height = gh;
@@ -2630,7 +2637,7 @@ function bevelFor(l: Layer, doc: Doc, f: Format, path: Path2D, b: { cx: number; 
       const K = soften(Hk, gw, gh, 1);
       for (let n = 0; n < Hs.length; n++) Hs[n] += K[n]!;
     }
-    hit = { key, c: shadeField(gw, gh, Hs, L, 1, mask, 0.65), W, H, field: Hs, gw, gh, s };
+    hit = { key, shade, c: shadeField(gw, gh, Hs, L, 1, mask, 0.65), W, H, field: Hs, mask, gw, gh, s };
     if (bevelCache.size > 64) bevelCache.clear();
     bevelCache.set(l.id, hit);
   }
