@@ -4,7 +4,7 @@ import type { Extent, GestureRead, GestureSig } from '../gesture-match';
 import type { Pt } from '../model';
 import { mix, rng } from '../scatter';
 import { fillet } from './basic';
-import { cached, frac, numOf, type Anim, type Context, type Generator, type Gesture, type Param, type Preset, type Progress } from './kit';
+import { cached, frac, numOf, type Anim, type Context, type Generator, type Gesture, type Guide, type Param, type Preset, type Progress } from './kit';
 
 /*
  * Surfaces libres (lot 3) : tache, cœur, goutte, feuille, lune, demi-cercle, parallélogramme. Chacune est une description
@@ -132,6 +132,11 @@ export interface Spec {
    * une forme qui épouse le trait le reprend à son échelle.
    */
   place?: (f: { x0: number; y0: number; w: number; h: number }, g: GestureRead, ext: Extent, set: Partial<Anim>) => { x: number; y: number; w: number; h: number };
+  /**
+   * Tracé gardé, éditable après la pose (Generator.guide) : `read` le donne dans les unités de la géométrie (là où
+   * `geom` le dessine), `write` en refait les réglages.
+   */
+  guide?: { read: (a: Anim) => Pt[]; write: (a: Anim, P: Pt[]) => Partial<Anim>; closed?: boolean; dense?: boolean };
 }
 
 const COMMON: Gesture[] = [
@@ -216,11 +221,36 @@ export function make(spec: Spec): Generator {
     },
     gesture: spec.sig,
     fromGesture,
+    ...(spec.guide ? { guide: guideOf(spec.guide, frameOf) } : {}),
     hint: spec.hint,
     size: spec.size,
     ...(spec.parts ? { parts: spec.parts } : {}),
   };
 }
+
+/** Le tracé d'une forme faite par `make`, ramené à sa boîte : le cadre fait le lien entre unités de la forme et boîte. */
+function guideOf(gd: NonNullable<Spec['guide']>, frameOf: (a: Anim) => { x0: number; y0: number; w: number; h: number }): Guide {
+  return {
+    points: (a) => {
+      const f = frameOf(a);
+      return gd.read(a).map((p) => ({ x: (p.x - f.x0) / f.w, y: (p.y - f.y0) / f.h }));
+    },
+    set: (a, pts) => {
+      const f = frameOf(a);
+      const r3 = (x: number) => Math.round(x * 1000) / 1000;
+      return gd.write(a, pts.map((p) => ({ x: r3(f.x0 + p.x * f.w), y: r3(f.y0 + p.y * f.h) })));
+    },
+    units: (a) => {
+      const f = frameOf(a);
+      return { w: f.w, h: f.h };
+    },
+    ...(gd.closed ? { closed: true } : {}),
+    ...(gd.dense ? { dense: true } : {}),
+  };
+}
+
+/** Un chemin en texte (« x,y;x,y… ») et retour : la forme du réglage `path` ou `outline`. */
+export const encPts = (P: Pt[]) => P.map((p) => `${Math.round(p.x * 1000) / 1000},${Math.round(p.y * 1000) / 1000}`).join(';');
 
 export const range = (key: string, name: string, title: string, def: number, min = 0, max = 1): Param => ({ key, name, title, type: 'range', min, max, def, reshape: true });
 export const tiltParam = (def = 0): Param => range('tilt', 'Rotation', 'Tourne la forme (en degrés)', def, -180, 180);
@@ -361,6 +391,7 @@ const blobSpec = (): Spec => ({
     const r3 = (x: number) => Math.round(x * 1000) / 1000;
     return { outline: C.map((p) => `${r3((p.x - ext.x0) / H)},${r3((p.y - ext.y0) / H)}`).join(';') };
   },
+  guide: { read: outlineOf, write: (_a, P) => ({ outline: encPts(P) }), closed: true, dense: true },
 });
 
 // --- cœur ---

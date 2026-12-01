@@ -3281,8 +3281,6 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .anim-bar { left: auto; right: calc(max(12px, env(safe-area-inset-right, 0px)) + 52px); transform: none; max-width: calc(100vw - 64px - 210px); animation: anim-out 0.16s ease-out; transform-origin: right center; }
 .hand-left .anim-bar { right: auto; left: calc(max(12px, env(safe-area-inset-left, 0px)) + 52px); transform-origin: left center; }
 @keyframes anim-out { from { opacity: 0; transform: scaleX(0.3); } to { opacity: 1; transform: none; } }
-.anim-bar .anim-bones { margin-left: 6px; }
-.anim-bar .anim-bones.on { background: var(--accent); color: #fff; }
 @media (max-width: 560px) {
   .anim-bar, .anim-bar.with-band { left: 8px; right: calc(max(12px, env(safe-area-inset-right, 0px)) + 52px); max-width: none; justify-content: space-between; }
   .hand-left .anim-bar, .hand-left .anim-bar.with-band { left: calc(max(12px, env(safe-area-inset-left, 0px)) + 52px); right: 8px; }
@@ -3305,12 +3303,10 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .anim-head output { min-width: 96px; font-variant-numeric: tabular-nums; opacity: 0.75; }
 .anim-head label { display: flex; align-items: center; gap: 4px; margin-left: 6px; }
 .anim-head input { width: 46px; padding: 2px 4px; border: 1px solid rgba(127,127,127,0.35); border-radius: 6px; background: transparent; color: inherit; font: inherit; font-variant-numeric: tabular-nums; }
-.anim-head .anim-bones { margin-left: auto; }
 /* barre d'animation autonome : toute la largeur de l'écran moins la roue de la brosse (et le bouton du coin) */
 @media (min-width: 561px) {
   .anim-bar, .anim-bar.with-band { left: calc(max(12px, env(safe-area-inset-left, 0px)) + 176px + 12px); right: calc(max(12px, env(safe-area-inset-right, 0px)) + 52px); max-width: none; justify-content: flex-start; }
   .hand-left .anim-bar, .hand-left .anim-bar.with-band { left: calc(max(12px, env(safe-area-inset-left, 0px)) + 52px); right: calc(max(12px, env(safe-area-inset-right, 0px)) + 176px + 12px); }
-  .anim-bar .anim-bones { margin-left: auto; }
 }
 .fr-head > .anim-head { flex: 1 1 auto; }
 /* replié : seul le bouton de lecture ; déployé, la barre part de lui et il dépasse de son bout */
@@ -3490,6 +3486,16 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .rig-pt.l { background: #e0a800; }
 .rig-pt.r { background: #12a6ad; }
 .rig-pt em { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 3px); font: 600 10px/1.2 system-ui, sans-serif; font-style: normal; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9); white-space: nowrap; pointer-events: none; }
+
+/* tracé d'une forme à reprendre (bouton squelette de la barre d'édition) : le chemin et ses poignées */
+.bar .bone-btn.on { background: var(--accent); color: #fff; }
+.guide-overlay .guide-line { fill: none; stroke: #fff; stroke-width: 2; stroke-dasharray: 6 5; opacity: 0.95; filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.8)); }
+.guide-pt { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; pointer-events: auto; touch-action: none; cursor: grab; background: #7a5cff; border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.35); }
+/* zone de prise plus large que le point : au doigt, on attrape sans viser */
+.guide-pt::before { content: ''; position: absolute; inset: -12px; border-radius: 50%; }
+.guide-pt.end { background: #ff5c8a; }
+.guide-pt.held { cursor: grabbing; transform: scale(1.25); }
+@media (pointer: coarse) { .guide-pt { width: 26px; height: 26px; margin: -13px 0 0 -13px; } }
 
 /* vues d'un personnage en plusieurs angles */
 .view-row { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 8px; }

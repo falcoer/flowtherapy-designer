@@ -235,8 +235,13 @@ export interface Generator {
    * (extrémités déjà accrochées aux marges). Le trait sert de guide (la crête d'une vague).
    */
   fromGesture?: (a: Anim, g: GestureRead, ext: Extent) => { set: Partial<Anim>; box: { x: number; y: number; w: number; h: number } };
+  /**
+   * Tracé de la forme, éditable après la pose (bouton os de la barre d'édition) : le chemin dont elle est née (flèche,
+   * ruban, contour d'une tache) ou ses sommets (montagne). Les poignées se glissent, la forme se refait avec ses réglages.
+   */
+  guide?: Guide;
   /** Consigne de mouvement ajoutée au plan général, à une avancée du cycle. */
-  order?: (a: Anim, phase: number, g: Progress, ctx: Context) => Order;
+  order?:(a: Anim, phase: number, g: Progress, ctx: Context) => Order;
   /** Durée naturelle d'un cycle en « unités de vitesse » : sert seulement aux anciens documents réglés en vitesse. */
   legacyUnits?: (a: Anim) => number;
   /** Retouche des données quand on cale le cycle d'un ancien document. */
@@ -252,6 +257,32 @@ export interface Generator {
   /** Vignette : un texte, ou la découpe à cette avancée du cycle. */
   glyphText?: string;
   glyphPhase?: number;
+}
+
+/**
+ * Tracé éditable d'une forme (Generator.guide). Les points sont en coordonnées 0..1 de la boîte (un point glissé peut
+ * en sortir) ; `units` donne la taille de la boîte dans les unités de la forme, pour que la boîte suive la forme refaite
+ * à la même échelle (une flèche prolongée grandit au lieu de rétrécir dans sa boîte).
+ */
+export interface Guide {
+  points: (a: Anim) => Array<{ x: number; y: number }>;
+  /** Réglages qui donnent ces points (même nombre, même ordre que `points`). */
+  set: (a: Anim, pts: Array<{ x: number; y: number }>) => Partial<Anim>;
+  units: (a: Anim) => { w: number; h: number };
+  /** Contour fermé (la tache) : le dernier point rejoint le premier. */
+  closed?: boolean;
+  /** Points séparés (les sommets d'une montagne) : pas de chemin qui les relie, pas de bouts à prolonger. */
+  spots?: boolean;
+  /**
+   * Tracé à main levée, en beaucoup de points : seules quelques poignées se montrent (les coudes, les bouts), et tirer
+   * une poignée emmène en douceur le chemin jusqu'aux poignées voisines (le détail du trait reste). Sinon chaque point est une poignée.
+   */
+  dense?: boolean;
+  /**
+   * Point de la forme qui reste en place sur la page quand le tracé change (coordonnées de la boîte) : le pied gauche
+   * d'une montagne. Absent : le point du tracé le plus loin de la poignée tirée.
+   */
+  anchor?: (a: Anim) => { x: number; y: number };
 }
 
 /**
