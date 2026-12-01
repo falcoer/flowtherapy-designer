@@ -35,8 +35,12 @@ export type ShapeDef =
   | { strand: PathDef; width: Expr; hole?: boolean };
 
 export interface ChildDef {
-  /** Condition (évaluée avant tout le reste de l'enfant) ; l'enfant voit `depth`, `npts`, ptx(i) / pty(i) du dernier chemin. */
+  /** Condition (évaluée avant tout le reste de l'enfant) ; l'enfant voit `depth`, `npts`, ptx(i) / pty(i) du dernier chemin, et son angle pang(i). */
   when?: Expr;
+  /** Nombre de copies de l'enfant (1 par défaut) : chacune voit son numéro `j` et le total `J` (les doigts d'une griffe). */
+  n?: Expr;
+  /** Variables de la copie, calculées avant son repère et ses réglages (un tirage partagé par les deux). */
+  vars?: Lets;
   pattern: string;
   frame?: FrameOver;
   args?: Readonly<Record<string, Expr>>;
@@ -189,14 +193,32 @@ export function runModule<F>(mod: ModuleDef, guide: Guide<F>, o: RunOpts<F>): Dr
     }
     for (const c of p.children ?? []) {
       const pts = last;
-      const cd: Draws = { ...d, fn: { ptx: (i) => pts[i]!.x, pty: (i) => pts[i]!.y } };
-      const ce = sub(e, { npts: pts.length });
+      const n = pts.length;
+      const pi = (i: number) => Math.max(0, Math.min(n - 1, Math.round(i)));
+      const cd: Draws = {
+        ...d,
+        fn: {
+          ptx: (i) => pts[pi(i)]!.x,
+          pty: (i) => pts[pi(i)]!.y,
+          // direction du chemin au point i (entre ses voisins)
+          pang: (i) => {
+            const [a, b] = [pts[pi(i - 1)]!, pts[pi(i + 1)]!];
+            return Math.atan2(b.y - a.y, b.x - a.x);
+          },
+        },
+      };
+      const ce = sub(e, { npts: n });
       if (c.when !== undefined && !evaluate(c.when, ce, cd)) continue;
-      // l'enfant se pose dans le repère de son parent (déplacé), sans les variables internes du parent
-      const cf = over(frame, c.frame, ce, cd);
-      const ca: Vars = {};
-      for (const [k, x] of Object.entries(c.args ?? {})) ca[k] = evaluate(x, ce, cd);
-      place1(c.pattern, cf, ca, d, depth + 1, inst);
+      const J = c.n === undefined ? 1 : evaluate(c.n, ce, cd);
+      for (let j = 0; j < J; j++) {
+        const cj = c.n === undefined ? ce : lets(sub(ce, { j, J }), c.vars, cd);
+        if (c.n === undefined && c.vars) lets(cj, c.vars, cd);
+        // l'enfant se pose dans le repère de son parent (déplacé), sans les variables internes du parent
+        const cf = over(frame, c.frame, cj, cd);
+        const ca: Vars = {};
+        for (const [k, x] of Object.entries(c.args ?? {})) ca[k] = evaluate(x, cj, cd);
+        place1(c.pattern, cf, ca, d, depth + 1, inst);
+      }
     }
   };
   const argsOf = (put: Put, v: Vars, d: Draws) => {

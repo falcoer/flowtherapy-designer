@@ -214,3 +214,35 @@ describe('patterns', () => {
     expect(() => evaluate('x', {}, d)).toThrow();
   });
 });
+
+describe('patterns : enfants en éventail', () => {
+  it('n copies d’un enfant, chacune avec j et J, posées sur le chemin du parent', () => {
+    const reg: Registry = {
+      tige: {
+        id: 'tige',
+        name: 'Tige',
+        args: ['lvl'],
+        shapes: [{ strand: { walk: { n: 6, x: 'px', y: 'py', a: 'atan2(ny, nx)', da: 0, vx: 'cos(a) * 0.1', vy: 'sin(a) * 0.1' } }, width: 0.01 }],
+        children: [
+          {
+            when: 'lvl >= 1',
+            n: 3,
+            vars: [['ang', 'pang(4) + 0.3 * (j - (J - 1) / 2)']],
+            pattern: 'tige',
+            frame: { px: 'ptx(4)', py: 'pty(4)', nx: 'cos(ang)', ny: 'sin(ang)' },
+            args: { lvl: 'lvl - 1' },
+          },
+        ],
+      },
+    };
+    const d = runModule({ id: 'm', name: 'm', bricks: [{ at: { s: 0, pattern: 'tige', args: { lvl: 2 } } }] }, polyline([{ x: 0, y: 0 }, { x: 1, y: 0 }]), {
+      frame: (f) => ({ px: f.p.x, py: f.p.y, dx: f.t.x, dy: f.t.y, nx: f.n.x, ny: f.n.y }),
+      inputs: {},
+      seed: 1,
+      registry: reg,
+    });
+    // 1 tige, 3 doigts, 9 petits doigts
+    expect(d.pieces.length).toBe(13);
+    expect(d.instances.filter((i) => i.depth === 2).length).toBe(9);
+  });
+});

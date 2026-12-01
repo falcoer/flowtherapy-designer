@@ -5,7 +5,8 @@ import type { ModuleDef, PatternDef, Registry } from '../pattern';
  * Ces descriptions remplacent le code de `foamOfLegacy` (wave.ts), à résultat identique (même suite
  * aléatoire, mêmes formules, dans le même ordre). Variables du repère : px py, dx dy (sens de la
  * crête), nx ny (vers le haut de l'eau), w (part de lèvre libre), room (épaisseur d'eau dessous).
- * Réglages lus : foamS, volT, volN, h (hauteur de la vague × part d'écume).
+ * Réglages lus : foamS, volT, volN, h (hauteur de la vague × part d'écume), ram (Ramification) et irr
+ * (Irrégularité) pour les griffes ramifiées.
  */
 
 const P = (p: PatternDef) => p;
@@ -67,7 +68,90 @@ export const FOAM_PATTERNS: Registry = {
       },
     ],
   }),
+  /*
+   * Griffe ramifiée (Kanagawa) : une tige qui monte de la lèvre, se penche vers l'avant et s'enroule
+   * en crochet ; avant le bout, des doigts s'en détachent du côté du dos et s'enroulent à leur tour.
+   * Chaque doigt est la même griffe un niveau plus bas (`lvl`) : la ramification de l'outil Ramures,
+   * en formes pleines. Réglages : len (longueur de la tige), wid (épaisseur au pied), bend (enroulement,
+   * en demi-tours environ), lvl (niveaux de doigts restants), fan (doigts par niveau), tilt (penchée
+   * vers l'avant au départ), spread (écart des doigts), sharp (pointe effilée de 0 à 1).
+   * Le repère : n = sortie de la tige, d = côté vers lequel elle s'enroule.
+   */
+  rameau: P({
+    id: 'rameau',
+    name: 'Griffe ramifiée',
+    args: ['len', 'wid', 'bend', 'lvl', 'fan', 'tilt', 'spread', 'sharp'],
+    vars: [
+      ['a0', 'atan2(ny, nx) + tilt'],
+      ['NS', 'max(7, round(6 + 2 * lvl + 5 * bend))'],
+    ],
+    shapes: [
+      {
+        strand: {
+          walk: {
+            n: 'NS',
+            x: 'px - nx * wid * 0.35',
+            y: 'py - ny * wid * 0.35',
+            a: 'a0',
+            // la courbure se resserre vers le bout : un crochet, pas un arc
+            da: 'bend * PI * 2.2 * pow(k / N, 1.7) / N',
+            vx: 'cos(a) * len / N',
+            vy: 'sin(a) * len / N',
+          },
+        },
+        width: 'wid * pow(1 - t, 0.55 + 0.9 * sharp) + wid * 0.04',
+      },
+    ],
+    children: [
+      {
+        when: 'lvl >= 1 && npts > 5',
+        n: 'fan',
+        vars: [
+          // les doigts partent du dernier tiers de la tige, comme d'une paume, en éventail serré du côté du dos ;
+          // la tige continue et fait le doigt de devant
+          ['u', 'clamp01(0.5 + 0.34 * (j + 0.5) / J + (rnd - 0.5) * 0.1)'],
+          ['i', 'round((npts - 1) * u)'],
+          ['ang', 'pang(i) - spread * (0.3 + 0.55 * (1 - (j + 0.5) / J)) * (0.75 + 0.5 * rnd)'],
+          ['kl', '(1 - u) * (1.05 + 0.5 * rnd) + 0.08'],
+        ],
+        pattern: 'rameau',
+        frame: { px: 'ptx(i)', py: 'pty(i)', nx: 'cos(ang)', ny: 'sin(ang)', dx: 'cos(ang + PI / 2)', dy: 'sin(ang + PI / 2)' },
+        args: {
+          len: 'len * kl',
+          wid: 'wid * max(0.25, pow(1 - u, 0.55 + 0.9 * sharp)) * 0.95',
+          bend: 'bend * (1.05 + 0.5 * rnd)',
+          lvl: 'lvl - 1',
+          fan: 'max(1, fan - 1)',
+          tilt: 0,
+          spread: 'spread * 0.85',
+          sharp: 'sharp',
+        },
+      },
+    ],
+  }),
+  /** Embrun : une gouttelette qui se détache d'un bout de griffe, un peu en avant. */
+  embrun: P({
+    id: 'embrun',
+    name: 'Embrun',
+    args: ['dist', 'fwd', 'r'],
+    shapes: [{ circle: ['px + nx * dist + dx * fwd', 'py + ny * dist + dy * fwd', 'r'], seg: 9 }],
+  }),
 };
+
+/*
+ * Répartition irrégulière des griffes le long de la crête (les modules ramifiés) : un pas qui se
+ * resserre en grappes et s'ouvre en trous, une taille qui ondule lentement (deux ondes de phases
+ * tirées de la graine) et grandit vers le bout de la lèvre. `irr` (Irrégularité) dose les deux.
+ * Variables : env (0..1, l'onde lente), gap (trou ou non après cette griffe).
+ */
+const CLUSTER = [
+  ['ph1', 'rnd * 2 * PI'],
+  ['ph2', 'rnd * 2 * PI'],
+  ['lam', 'F * (2.6 + 2 * rnd)'],
+] as const;
+const envOf = 'clamp01(0.55 + irr * (0.3 * sin(s / lam + ph1) + 0.2 * sin(s / (lam * 0.37) + ph2)))';
+/** pas après une griffe de largeur `wid` : serré dans une grappe, un trou de temps en temps */
+const stepOf = (k: string) => `wid * ${k} * (0.75 + 0.6 * rnd) * (1 - 0.35 * irr * env) + (rnd < 0.12 + 0.3 * irr * (1 - env)) * F * (0.4 + 1.6 * rnd) * irr`;
 
 const BASE = [
   ['F', '(0.025 + 0.22 * foamS) * (0.35 + h)'],
@@ -186,6 +270,139 @@ export const FOAM_MODULES: Record<string, ModuleDef> = {
           pattern: 'griffe',
           args: { len: 'len', wid: 'wid', bend: 'bend' },
           step: 'wid * (1.1 + 0.6 * rnd)',
+        },
+      },
+    ],
+  },
+  // griffes : des mains de doigts recourbés, ramifiées (Ramification), en grappes le long de la crête ;
+  // une plus grande au bout de la lèvre, des embruns aux bouts
+  claws: {
+    id: 'claws',
+    name: 'Griffes',
+    consts: [...BASE, ...CLUSTER, ['lv', 'round(1 + 2 * ram)'], ['fn', '2 + round(2 * ram)']],
+    bricks: [
+      // l'ourlet : une bordure blanche continue d'où partent les griffes, épaissie vers le bout
+      {
+        band: {
+          n: 'max(12, round((tot - s0) / (F * 0.08)))',
+          s: 's0 + (tot - s0) * k / N',
+          vars: [
+            ['th', 'F * 0.5 * (0.15 + 0.55 * w) * (0.8 + 0.25 * sin(s / (F * 0.7) + ph1))'],
+            ['dn', 'min(F * 0.5 * 0.5, room * 0.8) * (0.2 + 0.8 * w)'],
+          ],
+          a: ['px + nx * th', 'py + ny * th'],
+          b: ['px - nx * dn', 'py - ny * dn'],
+        },
+      },
+      {
+        along: {
+          from: 's0',
+          vars: [
+            ['env', envOf],
+            ['len', 'F * (1.3 + 1.1 * rnd) * (0.35 + 0.75 * w) * (0.55 + 0.7 * env)'],
+            ['wid', 'len * (0.2 + 0.07 * rnd)'],
+          ],
+          pattern: 'rameau',
+          args: { len: 'len', wid: 'wid', bend: '0.75 + 0.35 * rw', lvl: '(rw < 0.25 + 0.75 * w) * lv', fan: 'fn - (rnd < 0.4)', tilt: '0.35 + 0.35 * rw', spread: 0.95, sharp: 0.55 },
+          step: stepOf('0.95'),
+        },
+      },
+      { at: { s: 'tot * 0.97', pattern: 'rameau', args: { len: 'F * 2.6', wid: 'F * 0.55', bend: 0.95, lvl: 'lv + 1', fan: 'fn', tilt: 0.55, spread: 1, sharp: 0.55 } } },
+      {
+        at: {
+          n: 'round(5 + 14 * foamS)',
+          s: 's0 + (tot - s0) * pow(rnd, 0.35)',
+          vars: [
+            ['dist', 'F * (1.6 + 1.8 * rw)'],
+            ['fwd', '(rw - 0.1) * F * 1.6'],
+            ['r', 'F * (0.04 + 0.08 * rnd)'],
+          ],
+          pattern: 'embrun',
+          args: { dist: 'dist', fwd: 'fwd', r: 'r' },
+        },
+      },
+    ],
+  },
+  // serres : peu de griffes, longues et très enroulées, un seul doigt de côté ; trous francs entre elles
+  talons: {
+    id: 'talons',
+    name: 'Serres',
+    consts: [...BASE, ...CLUSTER, ['lv', '(ram > 0.3) + (ram > 0.8)']],
+    bricks: [
+      // l'ourlet : une bordure blanche continue d'où partent les griffes, épaissie vers le bout
+      {
+        band: {
+          n: 'max(12, round((tot - s0) / (F * 0.08)))',
+          s: 's0 + (tot - s0) * k / N',
+          vars: [
+            ['th', 'F * 0.45 * (0.15 + 0.55 * w) * (0.8 + 0.25 * sin(s / (F * 0.7) + ph1))'],
+            ['dn', 'min(F * 0.45 * 0.5, room * 0.8) * (0.2 + 0.8 * w)'],
+          ],
+          a: ['px + nx * th', 'py + ny * th'],
+          b: ['px - nx * dn', 'py - ny * dn'],
+        },
+      },
+      {
+        along: {
+          from: 's0',
+          vars: [
+            ['env', envOf],
+            ['len', 'F * (1.4 + 1 * rnd) * (0.35 + 0.75 * w) * (0.6 + 0.6 * env)'],
+            ['wid', 'len * (0.22 + 0.06 * rnd)'],
+          ],
+          pattern: 'rameau',
+          args: { len: 'len', wid: 'wid', bend: '1.05 + 0.4 * rw', lvl: 'lv', fan: 1, tilt: '0.5 + 0.3 * rw', spread: 1, sharp: 0.85 },
+          step: stepOf('1.5'),
+        },
+      },
+      { at: { s: 'tot * 0.97', pattern: 'rameau', args: { len: 'F * 2.2', wid: 'F * 0.55', bend: 1.2, lvl: 'lv + 1', fan: 2, tilt: 0.6, spread: 1, sharp: 0.85 } } },
+    ],
+  },
+  // dentelle : beaucoup de petites griffes très ramifiées, fines, et une pluie d'embruns
+  lace: {
+    id: 'lace',
+    name: 'Dentelle',
+    consts: [...BASE, ...CLUSTER, ['lv', '1 + round(1.4 * ram)'], ['fn', '3 + round(ram)']],
+    bricks: [
+      // l'ourlet : une bordure blanche continue d'où partent les griffes, épaissie vers le bout
+      {
+        band: {
+          n: 'max(12, round((tot - s0) / (F * 0.08)))',
+          s: 's0 + (tot - s0) * k / N',
+          vars: [
+            ['th', 'F * 0.35 * (0.15 + 0.55 * w) * (0.8 + 0.25 * sin(s / (F * 0.7) + ph1))'],
+            ['dn', 'min(F * 0.35 * 0.5, room * 0.8) * (0.2 + 0.8 * w)'],
+          ],
+          a: ['px + nx * th', 'py + ny * th'],
+          b: ['px - nx * dn', 'py - ny * dn'],
+        },
+      },
+      {
+        along: {
+          from: 's0',
+          vars: [
+            ['env', envOf],
+            ['len', 'F * (0.9 + 0.9 * rnd) * (0.35 + 0.75 * w) * (0.5 + 0.8 * env)'],
+            ['wid', 'len * (0.15 + 0.05 * rnd)'],
+          ],
+          pattern: 'rameau',
+          args: { len: 'len', wid: 'wid', bend: '0.65 + 0.4 * rw', lvl: '(rw < 0.2 + 0.8 * w) * lv', fan: 'fn - (rnd < 0.5)', tilt: '0.3 + 0.4 * rw', spread: 0.85, sharp: 0.35 },
+          step: stepOf('0.85'),
+        },
+      },
+      { at: { s: 'tot * 0.97', pattern: 'rameau', args: { len: 'F * 2.2', wid: 'F * 0.4', bend: 0.85, lvl: 'lv', fan: 'fn', tilt: 0.5, spread: 0.9, sharp: 0.35 } } },
+      {
+        at: {
+          n: 'round(14 + 40 * foamS)',
+          s: 's0 + (tot - s0) * pow(rnd, 0.4)',
+          vars: [
+            ['far', 'pow(rw, 1.3)'],
+            ['dist', 'F * (1.2 + 2.6 * far)'],
+            ['fwd', '(rw - 0.15) * F * 2 * far'],
+            ['r', 'max(0.003, F * (0.03 + 0.07 * rnd) * (1 - 0.6 * far))'],
+          ],
+          pattern: 'embrun',
+          args: { dist: 'dist', fwd: 'fwd', r: 'r' },
         },
       },
     ],
