@@ -5828,6 +5828,18 @@ export function App() {
       </svg>
     </button>
   );
+  /** Montrer ou cacher l'objet choisi : dans la barre d'édition du haut, à côté du squelette. */
+  const eyeBtn = sel && (
+    <button
+      className={`btn eye-btn ${sel.visible ? '' : 'on'}`}
+      aria-pressed={!sel.visible}
+      onClick={() => patchPicked({ visible: !sel.visible })}
+      title={sel.visible ? `Cacher « ${sel.name} »` : `Montrer « ${sel.name} » (caché)`}
+      aria-label={sel.visible ? 'Cacher' : 'Montrer'}
+    >
+      <Icon name={sel.visible ? 'eye' : 'eyeoff'} />
+    </button>
+  );
   const startGuide = () => {
     if (!sel?.anim) return;
     const set = sel.anim.set;
@@ -5981,6 +5993,7 @@ export function App() {
             }}
           >
             <div className="bar-center" hidden={!!space}>
+              {!lefty && eyeBtn}
               {skel && !lefty && boneBtn}
               {(touchScreen || fingerMode !== 'auto') && (
                 <button
@@ -6021,6 +6034,7 @@ export function App() {
                 <Icon name="trash" />
               </button>
               {skel && lefty && boneBtn}
+              {lefty && eyeBtn}
             </div>
             <div className="bar-left">
               {/* fil d'Ariane : l'activité › la campagne (ses récentes, toutes) › la composition ouverte */}
@@ -6385,32 +6399,14 @@ export function App() {
               </div>
             </aside>
           )}
-          {/* menu de gauche des attributs : l'assistant, la hauteur, montrer ou cacher, ranger dans la bibliothèque */}
+          {/* menu de gauche des attributs : la hauteur, ranger dans la bibliothèque (l'assistant est dans la palette, l'œil dans la barre du haut) */}
           {isEdit(tool) && sel && (
             <aside className="height-bar edit-rail" style={bandH ? ({ '--band': `${bandH}px` } as React.CSSProperties) : undefined}>
-              <button
-                className={`btn small wand-btn ${wizard ? 'on' : ''}`}
-                onClick={() => setWizard(!wizard)}
-                title="Assistant : matière, vernis, volume et bords de l’objet choisis sur des aperçus, avec tous leurs réglages"
-                aria-label="Assistant"
-                aria-pressed={wizard}
-              >
-                <WandGlyph />
-              </button>
               {sel.kind !== 'surface' && (
                 <div className="rail-height" title="Hauteur : au-dessus de 0 l'objet se soulève (ombre), en dessous il se creuse">
                   <VSlider label="Hauteur" center value={0.5 + (sel.height - (sel.inner ?? 0)) / 2} onChange={(v) => setPickedLevel(sel, Math.abs(v - 0.5) < 0.03 ? 0 : Math.round((v * 2 - 1) * 100) / 100)} />
                 </div>
               )}
-              <button
-                className={`btn small ${sel.visible ? '' : 'on'}`}
-                aria-pressed={!sel.visible}
-                onClick={() => patchPicked({ visible: !sel.visible })}
-                title={sel.visible ? `Cacher « ${sel.name} »` : `Montrer « ${sel.name} » (caché)`}
-                aria-label={sel.visible ? 'Cacher' : 'Montrer'}
-              >
-                <Icon name={sel.visible ? 'eye' : 'eyeoff'} />
-              </button>
               {sel.kind !== 'surface' && (
                 <button className="btn small" onClick={() => void saveToLibrary(sel)} title="Ajouter à la bibliothèque (Objets) : l'objet et ses pièces, avec tous leurs réglages" aria-label="Ajouter à la bibliothèque">
                   <Icon name="library" />
@@ -7549,6 +7545,16 @@ export function App() {
               onDrag={(i, x, y) => setDragGuide(i === null ? null : { i, x, y })}
               onDrop={dropGuide}
               tabReq={palTabReq}
+              wizardOn={wizard && isEdit(tool)}
+              onWizard={
+                sel
+                  ? () => {
+                      if (wizard && isEdit(tool)) return setWizard(false);
+                      if (!isEdit(tool)) setTool(lastEdit.current);
+                      setWizard(true);
+                    }
+                  : undefined
+              }
               onLoadSet={(k, entries) => {
                 const key = k === 'material' ? 'materials' : k === 'varnish' ? 'varnishes' : 'edges';
                 const have = new Set(((doc[key] ?? []) as Array<{ name: string }>).map((e) => e.name));
@@ -8286,7 +8292,12 @@ function PaletteBubble({
   onEditing,
   tabReq,
   onLoadSet,
+  onWizard,
+  wizardOn,
 }: {
+  /** Ouvrir ou fermer l'assistant d'apparence de l'objet choisi (absent sans objet choisi). */
+  onWizard?: () => void;
+  wizardOn?: boolean;
   /** Charger un jeu enregistré de matières, de vernis ou de bords : ses entrées rejoignent celles du document. */
   onLoadSet?: (kind: 'material' | 'varnish' | 'edge', entries: Array<PaletteMatter | PaletteEdge>) => void;
   /** Onglet demandé de l'extérieur (toucher la teinte dans les attributs). */
@@ -8462,6 +8473,16 @@ function PaletteBubble({
     <div className={`bubble palette-bubble ${edit ? 'editing' : ''}`}>
       <div className="pal-head">
         <div className="b-title">Palette</div>
+        <button
+          className={`pal-wand ${wizardOn ? 'on' : ''}`}
+          aria-pressed={!!wizardOn}
+          disabled={!onWizard}
+          onClick={onWizard}
+          title={onWizard ? 'Assistant : matière, vernis, volume et bords de l’objet choisis sur des aperçus, avec tous leurs réglages' : 'Assistant : choisis d’abord un objet'}
+          aria-label="Assistant"
+        >
+          <WandGlyph />
+        </button>
         <button
           className={`pal-edit ${edit ? 'on' : ''}`}
           aria-pressed={edit}
