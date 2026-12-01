@@ -6,7 +6,9 @@ import type { ModuleDef, PatternDef, Registry } from '../pattern';
  * aléatoire, mêmes formules, dans le même ordre). Variables du repère : px py, dx dy (sens de la
  * crête), nx ny (vers le haut de l'eau), w (part de lèvre libre), room (épaisseur d'eau dessous).
  * Réglages lus : foamS, volT, volN, h (hauteur de la vague × part d'écume), ram (Ramification) et irr
- * (Irrégularité) pour les griffes ramifiées.
+ * (Irrégularité) pour les griffes ramifiées, et roll (enroulement vers l'avant du guide : les langues
+ * se dressent puis s'enroulent de plus en plus fort vers le bout ; faible sur la vague, dont la lèvre
+ * s'enroule déjà, plein pour l'élément Écume).
  */
 
 const P = (p: PatternDef) => p;
@@ -336,15 +338,15 @@ export const FOAM_MODULES: Record<string, ModuleDef> = {
           from: 's0',
           vars: [
             ['env', envOf],
-            ['len', 'F * (1.3 + 1.7 * pow(rnd, 1.3)) * (0.35 + 0.75 * w) * (0.55 + 0.7 * env)'],
+            ['len', 'F * (1.3 + 1.7 * pow(rnd, 1.3)) * (0.35 + 0.75 * w) * (0.55 + 0.7 * env) * (1 + roll * 0.9 * pow(s / tot, 1.5))'],
             ['wid', 'len * (0.24 + 0.2 * pow(rnd, 0.7))'],
           ],
           pattern: 'rameau',
-          args: { len: 'len', wid: 'wid', bend: '0.15 + 0.25 * rw', flick: '0.3 + 0.35 * rnd', side: 1, lvl: '(rw < 0.25 + 0.75 * w) * lv', fan: 'fn - (rnd < 0.4)', tilt: '0.45 + 0.45 * rw', spread: 0.8, sharp: 0.4 },
+          args: { len: 'len', wid: 'wid', bend: '(0.15 + roll * 0.9 * pow(s / tot, 1.3)) * (0.85 + 0.3 * rw)', flick: '(0.3 + 0.35 * rnd) * (1 - 0.6 * roll * s / tot)', side: 1, lvl: '(rw < 0.25 + 0.75 * w) * lv', fan: 'fn - (rnd < 0.4)', tilt: '0.45 + 0.3 * rw - roll * 0.9 * s / tot', spread: 0.8, sharp: 0.4 },
           step: stepOf('(wid * 1.5 + F * 0.15)'),
         },
       },
-      { at: { s: 'tot * 0.97', pattern: 'rameau', args: { len: 'F * 2.4', wid: 'F * 0.75', bend: 0.3, flick: 0.5, side: 1, lvl: 'lv', fan: 'fn', tilt: 0.7, spread: 0.8, sharp: 0.4 } } },
+      { at: { s: 'tot * 0.97', pattern: 'rameau', args: { len: 'F * 2.4', wid: 'F * 0.75', bend: '0.3 + 0.8 * roll', flick: '0.5 - 0.3 * roll', side: 1, lvl: 'lv', fan: 'fn', tilt: '0.7 - 0.4 * roll', spread: 0.8, sharp: 0.4 } } },
       {
         at: {
           n: 'round(5 + 14 * foamS)',
@@ -398,15 +400,15 @@ export const FOAM_MODULES: Record<string, ModuleDef> = {
           from: 's0',
           vars: [
             ['env', envOf],
-            ['len', 'F * (1.3 + 1.8 * pow(rnd, 1.3)) * (0.35 + 0.75 * w) * (0.6 + 0.6 * env)'],
+            ['len', 'F * (1.3 + 1.8 * pow(rnd, 1.3)) * (0.35 + 0.75 * w) * (0.6 + 0.6 * env) * (1 + roll * 1 * pow(s / tot, 1.5))'],
             ['wid', 'len * (0.18 + 0.18 * pow(rnd, 0.7))'],
           ],
           pattern: 'rameau',
-          args: { len: 'len', wid: 'wid', bend: '0.2 + 0.25 * rw', flick: '0.55 + 0.35 * rnd', side: 1, lvl: 'lv', fan: 1, tilt: '0.45 + 0.35 * rw', spread: 0.9, sharp: 0.85 },
+          args: { len: 'len', wid: 'wid', bend: '(0.2 + roll * 1.1 * pow(s / tot, 1.3)) * (0.85 + 0.3 * rw)', flick: '(0.55 + 0.35 * rnd) * (1 - 0.7 * roll * s / tot)', side: 1, lvl: 'lv', fan: 1, tilt: '0.45 + 0.25 * rw - roll * 1 * s / tot', spread: 0.9, sharp: 0.85 },
           step: stepOf('(wid * 1.6 + F * 0.2)'),
         },
       },
-      { at: { s: 'tot * 0.97', pattern: 'rameau', args: { len: 'F * 1.8', wid: 'F * 0.6', bend: 0.3, flick: 0.7, side: 1, lvl: 'lv', fan: 2, tilt: 0.7, spread: 0.9, sharp: 0.85 } } },
+      { at: { s: 'tot * 0.97', pattern: 'rameau', args: { len: 'F * 1.8', wid: 'F * 0.6', bend: '0.3 + 1 * roll', flick: '0.7 - 0.45 * roll', side: 1, lvl: 'lv', fan: 2, tilt: '0.7 - 0.45 * roll', spread: 0.9, sharp: 0.85 } } },
     ],
   },
   // dentelle : beaucoup de petites griffes très ramifiées, fines, et une pluie d'embruns
@@ -447,15 +449,15 @@ export const FOAM_MODULES: Record<string, ModuleDef> = {
           from: 's0',
           vars: [
             ['env', envOf],
-            ['len', 'F * (0.8 + 1.3 * pow(rnd, 1.3)) * (0.35 + 0.75 * w) * (0.5 + 0.8 * env)'],
+            ['len', 'F * (0.8 + 1.3 * pow(rnd, 1.3)) * (0.35 + 0.75 * w) * (0.5 + 0.8 * env) * (1 + roll * 0.8 * pow(s / tot, 1.5))'],
             ['wid', 'len * (0.15 + 0.15 * pow(rnd, 0.7))'],
           ],
           pattern: 'rameau',
-          args: { len: 'len', wid: 'wid', bend: '0.15 + 0.25 * rw', flick: '0.25 + 0.35 * rnd', side: 1, lvl: '(rw < 0.2 + 0.8 * w) * lv', fan: 'fn - (rnd < 0.5)', tilt: '0.45 + 0.45 * rw', spread: 0.75, sharp: 0.35 },
+          args: { len: 'len', wid: 'wid', bend: '(0.15 + roll * 0.8 * pow(s / tot, 1.3)) * (0.85 + 0.3 * rw)', flick: '(0.25 + 0.35 * rnd) * (1 - 0.6 * roll * s / tot)', side: 1, lvl: '(rw < 0.2 + 0.8 * w) * lv', fan: 'fn - (rnd < 0.5)', tilt: '0.45 + 0.3 * rw - roll * 0.9 * s / tot', spread: 0.75, sharp: 0.35 },
           step: stepOf('(wid * 1.15 + F * 0.06)'),
         },
       },
-      { at: { s: 'tot * 0.97', pattern: 'rameau', args: { len: 'F * 1.6', wid: 'F * 0.45', bend: 0.3, flick: 0.45, side: 1, lvl: 'lv', fan: 'fn', tilt: 0.7, spread: 0.8, sharp: 0.35 } } },
+      { at: { s: 'tot * 0.97', pattern: 'rameau', args: { len: 'F * 1.6', wid: 'F * 0.45', bend: '0.3 + 0.7 * roll', flick: '0.45 - 0.25 * roll', side: 1, lvl: 'lv', fan: 'fn', tilt: '0.7 - 0.4 * roll', spread: 0.8, sharp: 0.35 } } },
       {
         at: {
           n: 'round(14 + 40 * foamS)',

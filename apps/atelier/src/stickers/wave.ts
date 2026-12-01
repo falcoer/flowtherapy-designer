@@ -488,7 +488,7 @@ function foamOf(m: Morph, G: Guide[], h: number, r: () => number, i: number, sha
   const ram = RAMIFIED.has(m.foam);
   const d = runModule(mod, along(G, L), {
     frame: (g) => ({ px: g.p.x, py: g.p.y, dx: g.d.x, dy: g.d.y, nx: g.n.x, ny: g.n.y, w: g.w, room: g.room }),
-    inputs: { foamS: m.foamS, volT: m.volT, volN: m.volN, h, ram: m.foamR, irr: m.foamJ },
+    inputs: { foamS: m.foamS, volT: m.volT, volN: m.volN, h, ram: m.foamR, irr: m.foamJ, roll: 0.3 },
     rand: ram ? undefined : r,
     seed: ram ? mix(m.seed, m.foamSeed, i) : undefined,
     registry: FOAM_PATTERNS,

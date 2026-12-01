@@ -123,7 +123,7 @@ function foam(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Targ
   // F de la vague = 0.135 × (0.35 + h) quand foamS = 0.5
   const d = runModule(FOAM_MODULES[mod]!, guide, {
     frame: (f) => ({ px: f.p.x, py: f.p.y, dx: f.t.x, dy: f.t.y, nx: f.n.x, ny: f.n.y, w: clamp(0.6 + 0.5 * (f.s / Math.max(1e-6, L))), room: F }),
-    inputs: { foamS: 0.5, volT: 2, volN: 0.5, h: F / 0.135 - 0.35, ram: clamp(s.branches ?? 0.5), irr: clamp(s.converge ?? 0.6) },
+    inputs: { foamS: 0.5, volT: 2, volN: 0.5, h: F / 0.135 - 0.35, ram: clamp(s.branches ?? 0.5), irr: clamp(s.converge ?? 0.6), roll: 1 },
     seed: s.seed,
     registry: FOAM_PATTERNS,
   });
