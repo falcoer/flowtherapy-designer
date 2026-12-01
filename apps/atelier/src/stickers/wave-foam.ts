@@ -69,21 +69,21 @@ export const FOAM_PATTERNS: Registry = {
     ],
   }),
   /*
-   * Griffe ramifiée (Kanagawa) : une tige qui monte de la lèvre, se penche vers l'avant et s'enroule
-   * en crochet ; avant le bout, des doigts s'en détachent du côté du dos et s'enroulent à leur tour.
-   * Chaque doigt est la même griffe un niveau plus bas (`lvl`) : la ramification de l'outil Ramures,
-   * en formes pleines. Réglages : len (longueur de la tige), wid (épaisseur au pied), bend (enroulement,
-   * en demi-tours environ), lvl (niveaux de doigts restants), fan (doigts par niveau), tilt (penchée
-   * vers l'avant au départ), spread (écart des doigts), sharp (pointe effilée de 0 à 1).
-   * Le repère : n = sortie de la tige, d = côté vers lequel elle s'enroule.
+   * Langue d'écume ramifiée (Kanagawa) : un bras qui sort de l'artère de la crête vers l'avant, ploie
+   * (`bend`) puis rebique en arrière au bout (`flick`) ; le long du bras, des bras plus petits s'en
+   * détachent du côté `side` (+1 : vers l'avant et le bas, -1 : vers le dos) et rebiquent à leur tour.
+   * Chaque petit bras est la même langue un niveau plus bas (`lvl`) : la ramification de l'outil
+   * Ramures, en formes pleines. Réglages : len (longueur), wid (épaisseur au pied), lvl (niveaux
+   * restants), fan (bras par niveau), tilt (penchée vers l'avant au départ), spread (écart des bras),
+   * sharp (pointe effilée de 0 à 1). Le repère : n = sortie du bras, d = côté vers lequel il ploie.
    */
   rameau: P({
     id: 'rameau',
     name: 'Griffe ramifiée',
-    args: ['len', 'wid', 'bend', 'lvl', 'fan', 'tilt', 'spread', 'sharp'],
+    args: ['len', 'wid', 'bend', 'flick', 'side', 'lvl', 'fan', 'tilt', 'spread', 'sharp'],
     vars: [
       ['a0', 'atan2(ny, nx) + tilt'],
-      ['NS', 'max(7, round(6 + 2 * lvl + 5 * bend))'],
+      ['NS', 'max(8, round(8 + 2 * lvl + 4 * (bend + flick)))'],
       // épaisseur irrégulière le long du bras : des renflements et des étranglements, propres à chaque bras
       ['bph', 'rnd * 2 * PI'],
       ['bfq', '2 + 3 * rnd'],
@@ -97,8 +97,8 @@ export const FOAM_PATTERNS: Registry = {
             x: 'px - nx * wid * 0.35',
             y: 'py - ny * wid * 0.35',
             a: 'a0',
-            // la courbure se resserre vers le bout : un crochet, pas un arc
-            da: 'bend * PI * 2.2 * pow(k / N, 1.7) / N',
+            // le bras ploie vers l'avant sur sa longueur, puis rebique en arrière vers le bout
+            da: '(bend * 1.6 * (1 - pow(k / N, 1.5)) - flick * 3.2 * pow(k / N, 2.2)) * PI / N',
             vx: 'cos(a) * len / N',
             vy: 'sin(a) * len / N',
           },
@@ -111,12 +111,12 @@ export const FOAM_PATTERNS: Registry = {
         when: 'lvl >= 1 && npts > 5',
         n: 'fan',
         vars: [
-          // les doigts partent du dernier tiers de la tige, comme d'une paume, en éventail serré du côté du dos ;
-          // la tige continue et fait le doigt de devant
-          ['u', 'clamp01(0.5 + 0.34 * (j + 0.5) / J + (rnd - 0.5) * 0.1)'],
+          // les petits bras partent tout le long du bras (comme les ramures le long d'un tronc), plus
+          // longs près du pied ; le bras continue et fait le dernier
+          ['u', 'clamp01(0.22 + 0.6 * (j + 0.5) / J + (rnd - 0.5) * 0.14)'],
           ['i', 'round((npts - 1) * u)'],
-          ['ang', 'pang(i) - spread * (0.3 + 0.55 * (1 - (j + 0.5) / J)) * (0.75 + 0.5 * rnd)'],
-          ['kl', '(1 - u) * (0.55 + 1 * rnd) + 0.06'],
+          ['ang', 'pang(i) + side * spread * (0.45 + 0.5 * rnd)'],
+          ['kl', '(1 - u) * (0.45 + 0.6 * rnd) + 0.08'],
         ],
         pattern: 'rameau',
         frame: { px: 'ptx(i)', py: 'pty(i)', nx: 'cos(ang)', ny: 'sin(ang)', dx: 'cos(ang + PI / 2)', dy: 'sin(ang + PI / 2)' },
@@ -124,6 +124,8 @@ export const FOAM_PATTERNS: Registry = {
           len: 'len * kl',
           wid: 'wid * max(0.35, pow(1 - u, 0.55 + 0.9 * sharp)) * (0.6 + 0.65 * rnd)',
           bend: 'bend * (0.8 + 0.6 * rnd)',
+          flick: 'flick * (0.8 + 0.6 * rnd)',
+          side: 'side',
           lvl: 'lvl - 1',
           fan: 'max(1, fan - 1)',
           tilt: 0,
@@ -285,13 +287,13 @@ export const FOAM_MODULES: Record<string, ModuleDef> = {
     name: 'Griffes',
     consts: [...BASE, ...CLUSTER, ['lv', '1 + (ram > 0.7)'], ['fn', '2 + round(1.5 * ram)']],
     bricks: [
-      // l'ourlet : une bordure blanche continue d'où partent les griffes, épaissie vers le bout
+      // l'artère : une bordure continue le long de la crête, d'épaisseur irrégulière, d'où partent les langues
       {
         band: {
           n: 'max(12, round((tot - s0) / (F * 0.08)))',
           s: 's0 + (tot - s0) * k / N',
           vars: [
-            ['th', 'F * 0.5 * (0.15 + 0.55 * w) * (0.8 + 0.25 * sin(s / (F * 0.7) + ph1))'],
+            ['th', 'F * 0.5 * (0.2 + 0.8 * w) * (0.75 + 0.3 * sin(s / (F * 0.9) + ph1) + 0.15 * sin(s / (F * 0.33) + ph2))'],
             ['dn', 'min(F * 0.5 * 0.5, room * 0.8) * (0.2 + 0.8 * w)'],
           ],
           a: ['px + nx * th', 'py + ny * th'],
@@ -303,15 +305,15 @@ export const FOAM_MODULES: Record<string, ModuleDef> = {
           from: 's0',
           vars: [
             ['env', envOf],
-            ['len', 'F * (0.9 + 1.4 * pow(rnd, 1.3)) * (0.35 + 0.75 * w) * (0.55 + 0.7 * env)'],
-            ['wid', 'len * (0.2 + 0.2 * pow(rnd, 0.7))'],
+            ['len', 'F * (1.3 + 1.7 * pow(rnd, 1.3)) * (0.35 + 0.75 * w) * (0.55 + 0.7 * env)'],
+            ['wid', 'len * (0.24 + 0.2 * pow(rnd, 0.7))'],
           ],
           pattern: 'rameau',
-          args: { len: 'len', wid: 'wid', bend: '0.25 + 0.35 * rw', lvl: '(rw < 0.25 + 0.75 * w) * lv', fan: 'fn - (rnd < 0.4)', tilt: '0.65 + 0.35 * rw', spread: 0.7, sharp: 0.3 },
-          step: stepOf('(wid * 1.25 + F * 0.12)'),
+          args: { len: 'len', wid: 'wid', bend: '0.15 + 0.25 * rw', flick: '0.3 + 0.35 * rnd', side: 1, lvl: '(rw < 0.25 + 0.75 * w) * lv', fan: 'fn - (rnd < 0.4)', tilt: '0.45 + 0.45 * rw', spread: 0.8, sharp: 0.4 },
+          step: stepOf('(wid * 1.5 + F * 0.15)'),
         },
       },
-      { at: { s: 'tot * 0.97', pattern: 'rameau', args: { len: 'F * 1.6', wid: 'F * 0.6', bend: 0.45, lvl: 'lv', fan: 'fn', tilt: 0.75, spread: 0.75, sharp: 0.3 } } },
+      { at: { s: 'tot * 0.97', pattern: 'rameau', args: { len: 'F * 2.4', wid: 'F * 0.75', bend: 0.3, flick: 0.5, side: 1, lvl: 'lv', fan: 'fn', tilt: 0.7, spread: 0.8, sharp: 0.4 } } },
       {
         at: {
           n: 'round(5 + 14 * foamS)',
@@ -333,13 +335,13 @@ export const FOAM_MODULES: Record<string, ModuleDef> = {
     name: 'Serres',
     consts: [...BASE, ...CLUSTER, ['lv', '(ram > 0.3) + (ram > 0.8)']],
     bricks: [
-      // l'ourlet : une bordure blanche continue d'où partent les griffes, épaissie vers le bout
+      // l'artère : une bordure continue le long de la crête, d'épaisseur irrégulière, d'où partent les langues
       {
         band: {
           n: 'max(12, round((tot - s0) / (F * 0.08)))',
           s: 's0 + (tot - s0) * k / N',
           vars: [
-            ['th', 'F * 0.45 * (0.15 + 0.55 * w) * (0.8 + 0.25 * sin(s / (F * 0.7) + ph1))'],
+            ['th', 'F * 0.45 * (0.2 + 0.8 * w) * (0.75 + 0.3 * sin(s / (F * 0.9) + ph1) + 0.15 * sin(s / (F * 0.33) + ph2))'],
             ['dn', 'min(F * 0.45 * 0.5, room * 0.8) * (0.2 + 0.8 * w)'],
           ],
           a: ['px + nx * th', 'py + ny * th'],
@@ -351,15 +353,15 @@ export const FOAM_MODULES: Record<string, ModuleDef> = {
           from: 's0',
           vars: [
             ['env', envOf],
-            ['len', 'F * (0.9 + 1.4 * pow(rnd, 1.3)) * (0.35 + 0.75 * w) * (0.6 + 0.6 * env)'],
+            ['len', 'F * (1.3 + 1.8 * pow(rnd, 1.3)) * (0.35 + 0.75 * w) * (0.6 + 0.6 * env)'],
             ['wid', 'len * (0.18 + 0.18 * pow(rnd, 0.7))'],
           ],
           pattern: 'rameau',
-          args: { len: 'len', wid: 'wid', bend: '0.6 + 0.35 * rw', lvl: 'lv', fan: 1, tilt: '0.6 + 0.3 * rw', spread: 0.9, sharp: 0.85 },
+          args: { len: 'len', wid: 'wid', bend: '0.2 + 0.25 * rw', flick: '0.55 + 0.35 * rnd', side: 1, lvl: 'lv', fan: 1, tilt: '0.45 + 0.35 * rw', spread: 0.9, sharp: 0.85 },
           step: stepOf('(wid * 1.6 + F * 0.2)'),
         },
       },
-      { at: { s: 'tot * 0.97', pattern: 'rameau', args: { len: 'F * 1.6', wid: 'F * 0.6', bend: 0.7, lvl: 'lv', fan: 2, tilt: 0.7, spread: 0.9, sharp: 0.85 } } },
+      { at: { s: 'tot * 0.97', pattern: 'rameau', args: { len: 'F * 1.8', wid: 'F * 0.6', bend: 0.3, flick: 0.7, side: 1, lvl: 'lv', fan: 2, tilt: 0.7, spread: 0.9, sharp: 0.85 } } },
     ],
   },
   // dentelle : beaucoup de petites griffes très ramifiées, fines, et une pluie d'embruns
@@ -368,13 +370,13 @@ export const FOAM_MODULES: Record<string, ModuleDef> = {
     name: 'Dentelle',
     consts: [...BASE, ...CLUSTER, ['lv', '1 + round(1.4 * ram)'], ['fn', '3 + round(ram)']],
     bricks: [
-      // l'ourlet : une bordure blanche continue d'où partent les griffes, épaissie vers le bout
+      // l'artère : une bordure continue le long de la crête, d'épaisseur irrégulière, d'où partent les langues
       {
         band: {
           n: 'max(12, round((tot - s0) / (F * 0.08)))',
           s: 's0 + (tot - s0) * k / N',
           vars: [
-            ['th', 'F * 0.35 * (0.15 + 0.55 * w) * (0.8 + 0.25 * sin(s / (F * 0.7) + ph1))'],
+            ['th', 'F * 0.5 * (0.2 + 0.8 * w) * (0.75 + 0.3 * sin(s / (F * 0.9) + ph1) + 0.15 * sin(s / (F * 0.33) + ph2))'],
             ['dn', 'min(F * 0.35 * 0.5, room * 0.8) * (0.2 + 0.8 * w)'],
           ],
           a: ['px + nx * th', 'py + ny * th'],
@@ -386,15 +388,15 @@ export const FOAM_MODULES: Record<string, ModuleDef> = {
           from: 's0',
           vars: [
             ['env', envOf],
-            ['len', 'F * (0.55 + 1 * pow(rnd, 1.3)) * (0.35 + 0.75 * w) * (0.5 + 0.8 * env)'],
+            ['len', 'F * (0.8 + 1.3 * pow(rnd, 1.3)) * (0.35 + 0.75 * w) * (0.5 + 0.8 * env)'],
             ['wid', 'len * (0.15 + 0.15 * pow(rnd, 0.7))'],
           ],
           pattern: 'rameau',
-          args: { len: 'len', wid: 'wid', bend: '0.25 + 0.35 * rw', lvl: '(rw < 0.2 + 0.8 * w) * lv', fan: 'fn - (rnd < 0.5)', tilt: '0.6 + 0.4 * rw', spread: 0.75, sharp: 0.35 },
+          args: { len: 'len', wid: 'wid', bend: '0.15 + 0.25 * rw', flick: '0.25 + 0.35 * rnd', side: 1, lvl: '(rw < 0.2 + 0.8 * w) * lv', fan: 'fn - (rnd < 0.5)', tilt: '0.45 + 0.45 * rw', spread: 0.75, sharp: 0.35 },
           step: stepOf('(wid * 1.15 + F * 0.06)'),
         },
       },
-      { at: { s: 'tot * 0.97', pattern: 'rameau', args: { len: 'F * 1.4', wid: 'F * 0.45', bend: 0.4, lvl: 'lv', fan: 'fn', tilt: 0.7, spread: 0.8, sharp: 0.35 } } },
+      { at: { s: 'tot * 0.97', pattern: 'rameau', args: { len: 'F * 1.6', wid: 'F * 0.45', bend: 0.3, flick: 0.45, side: 1, lvl: 'lv', fan: 'fn', tilt: 0.7, spread: 0.8, sharp: 0.35 } } },
       {
         at: {
           n: 'round(14 + 40 * foamS)',
