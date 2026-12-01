@@ -679,7 +679,15 @@ export async function buildApp(opts: AppOptions) {
   app.get<{ Querystring: { url?: string } }>('/api/link', { preHandler: needs('viewer') }, async (req, reply) => {
     try {
       const f = await fetchLink(req.query.url ?? '');
-      return reply.type(f.type).header('x-file-name', encodeURIComponent(f.name)).header('Cache-Control', 'no-store').send(f.data);
+      // relayé tel quel, jamais exécuté sur l'origine de l'atelier (un SVG pourrait porter un script)
+      return reply
+        .type(f.type)
+        .header('x-file-name', encodeURIComponent(f.name))
+        .header('Cache-Control', 'no-store')
+        .header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+        .header('X-Content-Type-Options', 'nosniff')
+        .header('Content-Disposition', 'attachment')
+        .send(f.data);
     } catch (err) {
       return reply.code(400).send({ error: (err as Error).message });
     }

@@ -129,7 +129,7 @@ describe('API', () => {
 
   it('refuse un lien vers une adresse privée', async () => {
     const { app } = await setup();
-    for (const url of ['http://127.0.0.1/x.png', 'http://192.168.1.2/x.png', 'file:///etc/passwd', 'pas un lien']) {
+    for (const url of ['http://127.0.0.1/x.png', 'http://192.168.1.2/x.png', 'http://[::ffff:127.0.0.1]/x.png', 'http://[::1]/x.png', 'http://localhost/x.png', 'file:///etc/passwd', 'pas un lien']) {
       const r = await app.inject(`/api/link?url=${encodeURIComponent(url)}`);
       expect(r.statusCode).toBe(400);
     }
