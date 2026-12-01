@@ -14,12 +14,21 @@ export interface ObjetDoc {
   guides: Guide[];
   /** Centre de chaque couche par rapport au centre de l'objet, en fraction du petit côté. */
   at: Array<[number, number]>;
+  /** Bibliothèque : la section du bloc, et ce qu'il porte (sans `block` : un objet). */
+  section?: string;
+  block?: BlockKind;
+  /** Bord rangé seul : lequel (bord, lueur, rognage). */
+  edge?: 'border' | 'glow' | 'trim';
 }
+/** Ce qu'un bloc de la bibliothèque porte : un objet à poser, ou un réglage à donner à un objet. */
+export type BlockKind = 'objet' | 'color' | 'palette' | 'material' | 'varnish' | 'edge' | 'volume';
 export interface ObjetMeta {
   id: string;
   title: string;
   updated: string;
   by?: string;
+  section?: string;
+  block?: BlockKind;
 }
 export interface ObjetEntry extends ObjetMeta {
   thumb: string;
@@ -39,6 +48,30 @@ function remapGuides(l: Layer, map: (i: number) => number): Layer {
     ...(l.glow ? { glow: { ...l.glow, guide: map(l.glow.guide) } } : {}),
   };
 }
+
+/** Guides d'une couche réduite à un réglage, renumérotés à partir de 0 (pour un bloc de bibliothèque). */
+export function packAttrs(l: Layer, doc: Doc): { layer: Layer; guides: Guide[] } {
+  const used: number[] = [];
+  const map = (i: number) => {
+    if (!used.includes(i)) used.push(i);
+    return used.indexOf(i);
+  };
+  const layer = remapGuides(l, map);
+  return { layer, guides: used.map((i) => doc.guides[i] ?? doc.guides[0]!) };
+}
+/** Les guides d'un bloc versés dans la palette du document (ceux qu'elle a déjà ne sont pas doublés) ; `idx` renumérote. */
+export function mergeGuides(have: Guide[], add: Guide[], from?: string): { guides: Guide[]; idx: number[] } {
+  const guides = [...have];
+  const key = (g: Guide) => JSON.stringify({ ...g, from: undefined });
+  const idx = add.map((g) => {
+    const i = guides.findIndex((h) => key(h) === key(g));
+    if (i >= 0) return i;
+    guides.push(g.role || !from ? g : { ...g, from });
+    return guides.length - 1;
+  });
+  return { guides, idx };
+}
+export const reguide = (l: Layer, idx: number[]) => remapGuides(l, (g) => idx[g] ?? 0);
 
 /** Prépare un objet pour la bibliothèque. */
 export function packObjet(ls: Layer[], doc: Doc, f: Format): ObjetDoc {
@@ -134,7 +167,7 @@ const slug = (t: string) =>
   }-${Math.random().toString(36).slice(2, 6)}`;
 
 export async function listObjets(): Promise<ObjetEntry[]> {
-  const local: ObjetEntry[] = readLocal().map(({ doc: _d, ...m }) => ({ ...m, local: true }));
+  const local: ObjetEntry[] = readLocal().map(({ doc: d, ...m }) => ({ ...m, ...(d.section ? { section: d.section } : {}), ...(d.block ? { block: d.block } : {}), local: true }));
   if (!(await isOnline())) return local;
   try {
     const list = await call<ObjetMeta[]>('/api/objets');
@@ -154,8 +187,7 @@ export async function readObjet(e: ObjetEntry): Promise<ObjetDoc> {
 }
 
 /** Range l'objet ; répond où il a été rangé. */
-export async function saveObjet(title: string, doc: ObjetDoc, thumb: string): Promise<'serveur' | 'navigateur'> {
-  const id = slug(title);
+export async function saveObjet(title: string, doc: ObjetDoc, thumb: string, id = slug(title)): Promise<'serveur' | 'navigateur'> {
   if (await isOnline()) {
     await call(`/api/objets/${id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title, doc, thumb }, compact) });
     return 'serveur';
@@ -168,3 +200,13 @@ export async function removeObjet(e: ObjetEntry) {
   if (e.local) return writeLocal(readLocal().filter((x) => x.id !== e.id));
   await call(`/api/objets/${e.id}`, { method: 'DELETE' });
 }
+
+/** Renomme un bloc, ou le range dans une autre section. */
+export async function patchObjet(e: ObjetEntry, p: { title?: string; section?: string }) {
+  if (e.local)
+    return writeLocal(
+      readLocal().map((x) => (x.id !== e.id ? x : { ...x, ...(p.title !== undefined ? { title: p.title } : {}), doc: p.section !== undefined ? { ...x.doc, section: p.section || undefined } : x.doc })),
+    );
+  await call(`/api/objets/${e.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(p) });
+}
+export const newObjetId = slug;

@@ -7,7 +7,9 @@ import { addEntry, bare, isVarnish, listOf, varnishOf } from './palettes';
  * ou l'un de ses bords. Lâché sur un autre objet, celui-ci en reçoit une copie ; lâché sur la palette,
  * le réglage y devient une entrée à soi (« Mes matières », « Mes vernis », « Mes bords »).
  */
-export type SlotPayload = { kind: 'tint' } | { kind: 'varnish' } | { kind: 'material' } | { kind: 'edge'; k: 'border' | 'glow' | 'trim' } | { kind: 'image' };
+export type SlotPayload = { kind: 'tint' } | { kind: 'varnish' } | { kind: 'material' } | { kind: 'edge'; k: 'border' | 'glow' | 'trim' } | { kind: 'image' } | { kind: 'volume' };
+/** Le volume d'un objet : forme bombée, biseau, extrusion. */
+const VOLUME = ['volume', 'extrude', 'bevel', 'bevelProfile', 'bevelSoft', 'bevelAxis', 'bevelHeight', 'bevelBorder'] as const;
 // `image` : l'image d'une photo, tirée pour devenir un revêtement (palette, forme, réglage) : l'atelier s'en charge.
 export type PaletteTab = 'color' | 'material' | 'varnish' | 'edge';
 
@@ -24,6 +26,7 @@ export function slotFilled(l: Layer, p: SlotPayload): boolean {
   if (p.kind === 'tint') return l.kind !== 'photo';
   if (p.kind === 'image') return l.kind === 'photo' && !!l.src;
   if (p.kind === 'varnish') return !!varnishOf(l);
+  if (p.kind === 'volume') return l.kind !== 'surface' && (!!l.volume || (l.bevel ?? 0) > 0.001 || (l.extrude ?? 0) > 0.001);
   if (p.kind === 'material') return !!l.material;
   return !!l[p.k];
 }
@@ -38,6 +41,12 @@ export function slotOnto(from: Layer, to: Layer, p: SlotPayload): { patch?: Part
   if (p.kind === 'varnish') {
     const v = active(varnishOf(from)!);
     return { patch: { fx: [...(to.fx ?? []).filter((x) => !isVarnish(x)), v] }, msg: `« ${to.name} » prend le vernis de « ${from.name} »` };
+  }
+  if (p.kind === 'volume') {
+    if (to.kind === 'surface') return { msg: 'La surface de fond n’a pas de volume' };
+    const patch: Record<string, unknown> = {};
+    for (const k of VOLUME) patch[k] = from[k] === undefined ? undefined : JSON.parse(JSON.stringify(from[k]));
+    return { patch: patch as Partial<Layer>, msg: `« ${to.name} » prend le volume de « ${from.name} »` };
   }
   if (p.kind === 'material') {
     const m = active(from.material!);
@@ -61,6 +70,7 @@ export function slotToPalette(d: Doc, from: Layer, p: SlotPayload, name: string,
   const fresh = (prefix: string) => `${prefix}${id ?? `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`}`;
   if (p.kind === 'tint') return { msg: `« ${d.guides[from.guide]?.name ?? 'Cette teinte'} » est déjà une couleur de la palette`, tab: 'color' };
   if (p.kind === 'image') return { msg: '', tab: 'color' };
+  if (p.kind === 'volume') return { msg: 'Le volume se range dans la bibliothèque : glisse la pastille sur le ＋', tab: 'color' };
   if (p.kind === 'varnish' || p.kind === 'material') {
     const tab = p.kind;
     const book = p.kind === 'material' ? 'Mes matières' : 'Mes vernis';
