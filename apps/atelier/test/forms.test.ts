@@ -188,3 +188,39 @@ describe('du geste à la forme', () => {
     expect(mid).toBeLessThan(4);
   });
 });
+
+describe("posées dans l'atelier (adaptateur vers les générateurs)", () => {
+  const ctx = { each: () => [] };
+  const g0 = () => 0;
+  it('chaque pièce a sa découpe, dans la boîte', async () => {
+    const { FORM_GENERATORS, newAnim } = await import('../src/stickers');
+    for (const gen of FORM_GENERATORS) {
+      const a = newAnim(gen, { detail: 2 });
+      expect(gen.parts!.length).toBeGreaterThan(1);
+      for (const p of gen.parts!) {
+        const d = gen.cut({ ...a, part: p.id }, 0, g0, ctx);
+        if (p.id === 'stries' && gen.kind === 'plume') continue;
+        expect(d.length).toBeGreaterThan(10);
+        const nums = (d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+        for (const v of nums) expect(v).toBeGreaterThan(-0.05), expect(v).toBeLessThan(1.05);
+      }
+      expect(gen.ratio(a)).toBeGreaterThan(0.1);
+    }
+  });
+  it('naît d’un trait : une vague par bosse de la houle, la plume le long du trait', async () => {
+    const { readGesture: readStroke } = await import('../src/gesture-match');
+    const { vagueEstampe: vg, plume: pl } = await import('../src/stickers/generated');
+    const { newAnim } = await import('../src/stickers');
+    const b = (u: number, c: number, w: number) => Math.exp(-Math.pow((u - c) / w, 2));
+    const houle = Array.from({ length: 90 }, (_, i) => ({ x: 40 + 6.2 * i, y: 300 - 150 * b(i / 89, 0.22, 0.09) - 105 * b(i / 89, 0.75, 0.08) }));
+    const ext = { x0: 40, x1: 600, y0: 150, y1: 300, pins: {} };
+    const r = vg.fromGesture!(newAnim(vg), readStroke(houle), ext);
+    expect(String(r.set.path).split('|')[1]!.split(';')).toHaveLength(2);
+    expect(r.box.w).toBeGreaterThan(400);
+    const trait = Array.from({ length: 40 }, (_, i) => ({ x: 100 + 3 * i, y: 400 - 8 * i }));
+    const q = pl.fromGesture!(newAnim(pl), readStroke(trait), { x0: 100, x1: 220, y0: 90, y1: 400, pins: {} });
+    expect(typeof q.set.path).toBe('string');
+    expect(q.box.h).toBeGreaterThan(250);
+    expect(pl.cut({ ...newAnim(pl), ...q.set, part: 'tige' }, 0, g0, ctx).length).toBeGreaterThan(10);
+  });
+});

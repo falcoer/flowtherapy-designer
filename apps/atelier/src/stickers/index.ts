@@ -9,6 +9,7 @@ import { bird } from './bird';
 import { cloud } from './cloud';
 import { countdown } from './countdown';
 import { eye } from './eye';
+import { plume, vagueEstampe } from './generated';
 import { humanoid } from './humanoid';
 import type { Anim, Generator } from './kit';
 import { letters } from './letters';
@@ -34,6 +35,10 @@ export const RIG = rig;
  * bouton : la vague, la montagne, le nuage, l'arche, et les surfaces simples (rond, ovale, rectangle arrondi, losange, polygone).
  */
 export const SHAPE_GENERATORS: Record<string, Generator> = { wave, mountain, cloud, arch, circle, oval, rounded, diamond, polystar, blob, heart, drop, leaf, moon, semicircle: half, parallelogram, rule, arrow, spiral, banner, road, lightning, infinity, tree, fir, palm, cactus, flower, sun, lotus, ring: ring_, cross, speech, balloon, pennant, seal };
+
+/** Formes décrites en patterns (stickers/forms.ts, posées par l'adaptateur generated.ts) : leur propre rangée du rayon Formes. */
+export const FORM_GENERATORS: Generator[] = [vagueEstampe, plume];
+for (const g of FORM_GENERATORS) SHAPE_GENERATORS[g.kind] = g;
 
 const byKind = new Map([...GENERATORS, ...ANIMATORS, ...Object.values(SHAPE_GENERATORS), rig].map((g) => [g.kind, g]));
 /** Générateur qui anime une sorte d'objet (« text », ou une forme : « shape:drop »), s'il y en a un. */
