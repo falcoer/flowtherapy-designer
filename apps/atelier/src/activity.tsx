@@ -195,7 +195,7 @@ export function UserButton({ me, on, onClick }: { me: Me | null; on: boolean; on
 }
 
 /** Menu de l'utilisateur : son profil, ses préférences, puis la déconnexion tout en bas. */
-export function UserMenu(p: { me: Me | null; onPrefs: () => void; onCatalog: () => void }) {
+export function UserMenu(p: { me: Me | null; onPrefs: () => void; onCatalog: () => void; stats?: boolean; onStats?: () => void }) {
   const { me } = p;
   return (
     <div className="bubble user-menu" onPointerDown={(e) => e.stopPropagation()}>
@@ -229,6 +229,13 @@ export function UserMenu(p: { me: Me | null; onPrefs: () => void; onCatalog: () 
           <Icon name="settings" />
           <span>Configuration globale</span>
           <small>formats, diffusion, polices, éléments</small>
+        </button>
+      )}
+      {me?.admin && p.onStats && (
+        <button className={`row ${p.stats ? 'on' : ''}`} onClick={p.onStats} aria-pressed={!!p.stats}>
+          <Icon name="stats" />
+          <span>Statistiques</span>
+          <small>{p.stats ? 'affichées · toucher pour masquer' : 'temps de rendu, images par seconde'}</small>
         </button>
       )}
       {/* toujours en bas du menu ; sans compte (accès local ou mot de passe), il n'y a pas de session à fermer */}

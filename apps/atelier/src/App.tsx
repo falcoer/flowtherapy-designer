@@ -99,6 +99,7 @@ import { analyse, analysisSize, EdgeGrid, edgeMap, type EdgeMap, type EdgeMode }
 import { FanButton } from './fan';
 import { anchorKind, loadMarkColors, marksOfFrame, markColor, pinKind, saveMarkColors, setMarkColors, type MarkKind } from './marks';
 import { MarkLegend } from './marks-ui';
+import { noteRender, RenderStats, setStatsPref, statsPref } from './render-stats';
 import type { MultiPolygon } from 'polygon-clipping';
 import { maskImage, segmentSubject, setSubjectImage, SUBJECT_SIZE, subjectGeom, type SubjectCrop, type SubjectMask, type SubjectStroke } from './subject';
 import {
@@ -1158,6 +1159,8 @@ export function App() {
   const bgTap = useRef<{ id: number; x: number; y: number; t: number } | null>(null);
   const bgLeave = useRef(0);
   const [bubble, setBubble] = useState<Bubble>(null);
+  /** Statistiques de rendu (administrateurs) : le panneau reste ouvert d'une visite à l'autre. */
+  const [statsOn, setStatsOn] = useState(statsPref);
   // Publier : les comptes reliés par l'activité, et l'état des programmations relu chez Postiz à l'ouverture
   const pubPz = usePostizAccounts(bubble === 'export' && !!online && !!me?.team);
   // la frise du plan, en tête de la page de la campagne, programme aussi : mêmes comptes, même relecture de Postiz
@@ -2287,7 +2290,11 @@ export function App() {
     let js = 0;
     queueMicrotask(() => (js = performance.now() - t0));
     requestAnimationFrame((t1) =>
-      requestAnimationFrame((t2) => (drawCost.current = 0.6 * drawCost.current + 0.4 * (js + Math.max(0, t2 - t1 - 17)))),
+      requestAnimationFrame((t2) => {
+        const paint = Math.max(0, t2 - t1 - 17);
+        drawCost.current = 0.6 * drawCost.current + 0.4 * (js + paint);
+        noteRender(js, paint);
+      }),
     );
     c.width = Math.round(vp.w * dpr);
     c.height = Math.round(vp.h * dpr);
@@ -7421,7 +7428,27 @@ export function App() {
               }}
             />
           )}
-          {bubble === 'user' && <UserMenu me={me} onPrefs={() => setBubble('prefs')} onCatalog={() => setBubble('catalog')} />}
+          {bubble === 'user' && (
+            <UserMenu
+              me={me}
+              onPrefs={() => setBubble('prefs')}
+              onCatalog={() => setBubble('catalog')}
+              stats={statsOn}
+              onStats={() => {
+                setStatsOn(!statsOn);
+                setStatsPref(!statsOn);
+                setBubble(null);
+              }}
+            />
+          )}
+          {statsOn && me?.admin && (
+            <RenderStats
+              onClose={() => {
+                setStatsOn(false);
+                setStatsPref(false);
+              }}
+            />
+          )}
           {bubble === 'catalog' && me?.admin && online && <CatalogPanel onClose={() => setBubble(null)} onSaved={(c) => (setCatalog(c), setCatalogTick((n) => n + 1))} onElements={setElStore} guide={doc.guides[guide]} />}
           {bubble === 'prefs' && (
             <PrefsPanel
