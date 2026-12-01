@@ -1,12 +1,16 @@
 import { buffer, drawBlurred, rng, type Target } from './brush';
 import { guideColor, type Guide, type Stroke } from './model';
+import { runModule } from './pattern';
+import { polyline } from './scatter';
+import { FOAM_MODULES, FOAM_PATTERNS, foamModelOf } from './stickers/wave-foam';
 
 /**
  * Moteur Ramification, autres rendus que les Ramures : l'Électricité (arcs brisés qui fourchent,
- * cœur blanc et halo de la couleur) et le Givre (cristaux à bras réguliers, aiguilles à 60°).
+ * cœur blanc et halo de la couleur), le Givre (cristaux à bras réguliers, aiguilles à 60°) et
+ * l'Écume (l'écume ramifiée de la vague, posée le long du geste).
  * Les réglages sont ceux des Ramures : `branches` = bras ou arcs, `converge` = désordre, `grow` = poussée.
  */
-export type Ramify = 'bolt' | 'frost';
+export type Ramify = 'bolt' | 'frost' | 'foam';
 
 type Seg = { x1: number; y1: number; x2: number; y2: number; w: number; f: number };
 
@@ -88,7 +92,87 @@ const q8 = (f: number) => Math.round(clamp(f) * 8) / 8;
 
 export function ramifyInk(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Target) {
   if (s.ramify === 'frost') return frost(dst, s, guides, t);
+  if (s.ramify === 'foam') return foam(dst, s, guides, t);
   return bolt(dst, s, guides, t);
+}
+
+/**
+ * Écume : le geste devient l'artère de l'écume (celle de la vague Kanagawa, stickers/wave-foam.ts) ;
+ * des langues en partent vers le haut du geste, ploient vers l'avant (le sens du tracé) et rebiquent,
+ * avec leurs petites langues (Ramification) et leurs grappes et trous (Irrégularité). Trois teintes
+ * tirées de la couleur : le corps (début du dégradé), le dessous des langues (milieu) et un liseré
+ * (fin). Avec une couleur pleine, le dessous est la couleur assombrie et le liseré plus sombre encore.
+ * Un tracé de droite à gauche est lu à l'envers : l'écume monte toujours au-dessus du trait.
+ */
+function foam(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Target) {
+  const g = guides[s.guide];
+  const F = Math.max(2, s.size * t.pxPerMin * 2.2);
+  let pts = s.pts.map((p) => ({ x: p.x * t.pw, y: p.y * t.ph }));
+  // un simple toucher : une courte crête horizontale
+  if (pts.length < 2 || Math.hypot(pts[pts.length - 1]!.x - pts[0]!.x, pts[pts.length - 1]!.y - pts[0]!.y) < F * 0.5) {
+    const c = pts[0] ?? { x: 0, y: 0 };
+    pts = [
+      { x: c.x - F * 1.5, y: c.y },
+      { x: c.x + F * 1.5, y: c.y },
+    ];
+  }
+  if (pts[pts.length - 1]!.x < pts[0]!.x) pts.reverse();
+  const guide = polyline(resample(pts, Math.max(1, F * 0.15)));
+  const L = guide.length;
+  const [mod] = foamModelOf(s.focus ?? 0);
+  // F de la vague = 0.135 × (0.35 + h) quand foamS = 0.5
+  const d = runModule(FOAM_MODULES[mod]!, guide, {
+    frame: (f) => ({ px: f.p.x, py: f.p.y, dx: f.t.x, dy: f.t.y, nx: f.n.x, ny: f.n.y, w: clamp(0.6 + 0.5 * (f.s / Math.max(1e-6, L))), room: F }),
+    inputs: { foamS: 0.5, volT: 2, volN: 0.5, h: F / 0.135 - 0.35, ram: clamp(s.branches ?? 0.5), irr: clamp(s.converge ?? 0.6), roll: 1 },
+    seed: s.seed,
+    registry: FOAM_PATTERNS,
+  });
+  if (!d.pieces.length) return;
+  const path = (rings: Array<Array<{ x: number; y: number }>>) => {
+    const p = new Path2D();
+    for (const R of rings) {
+      R.forEach((q, i) => (i ? p.lineTo(q.x, q.y) : p.moveTo(q.x, q.y)));
+      p.closePath();
+    }
+    return p;
+  };
+  const body = path(d.pieces);
+  const solid = !g || g.type !== 'gradient';
+  const c0 = guideColor(g, 0);
+  const mid = solid ? darken(c0, 0.3) : guideColor(g, 0.5);
+  const edge = solid ? darken(c0, 0.65) : guideColor(g, 1);
+  const { c: buf, ctx: bx } = buffer('a', t.pw, t.ph);
+  bx.lineJoin = 'round';
+  // le liseré : le contour élargi, recouvert ensuite par le corps
+  bx.strokeStyle = edge;
+  bx.lineWidth = Math.max(1, F * 0.07);
+  bx.stroke(body);
+  bx.fillStyle = c0;
+  bx.fill(body);
+  if (d.shades.length) {
+    bx.save();
+    bx.clip(body);
+    bx.fillStyle = mid;
+    bx.fill(path(d.shades));
+    bx.restore();
+  }
+  if (d.holes.length) {
+    bx.globalCompositeOperation = 'destination-out';
+    bx.fill(path(d.holes));
+    bx.globalCompositeOperation = 'source-over';
+  }
+  dst.save();
+  dst.globalAlpha = s.opacity;
+  dst.drawImage(buf, 0, 0);
+  dst.restore();
+}
+
+/** Couleur #rrggbb assombrie (k = 0 : la couleur, 1 : noir). */
+function darken(c: string, k: number) {
+  if (!/^#[0-9a-f]{6}/i.test(c)) return c;
+  const n = parseInt(c.slice(1, 7), 16);
+  const f = (v: number) => Math.round(v * (1 - k));
+  return `rgb(${f((n >> 16) & 255)},${f((n >> 8) & 255)},${f(n & 255)})`;
 }
 
 /**
