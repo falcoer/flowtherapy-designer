@@ -55,23 +55,27 @@ interface Morph {
   span: number;
 }
 
-/** Réglages de départ : la grande vague de Kanagawa. */
+/**
+ * Réglages de départ : le style Frise, le plus simple et le plus rapide à calculer (sans écume, un
+ * liseré). Les styles plus riches (Kanagawa et son écume ramifiée…) se choisissent ensuite. Une vague
+ * déjà posée garde ses réglages : ils sont écrits dans ses données à la pose.
+ */
 const DEF = {
-  foam: 'volute',
-  lines: 'print',
-  count: 3,
-  height: 0.8,
-  depth: 0.3,
-  curl: 0.85,
-  sharp: 0.3,
-  foamS: 0.5,
+  foam: 'none',
+  lines: 'contour',
+  count: 4,
+  height: 0.4,
+  depth: 0.35,
+  curl: 0.6,
+  sharp: 0,
+  foamS: 0.3,
   volT: 2,
   volN: 0.5,
   foamR: 0.5,
   foamJ: 0.6,
   foamSeed: 1,
-  shade: 0.35,
-  chaos: 0.6,
+  shade: 0.5,
+  chaos: 0.25,
   seed: 1,
   mirror: 0,
 } as const;
@@ -326,6 +330,8 @@ interface WaveGeo {
   outer: Pt[];
   inner: Pt[];
   thick: number[];
+  /** Part du rouleau (0 : lèvre simple, 1 : rouleau inscrit dans son cercle). */
+  roll: number;
 }
 
 const smooth01 = (x: number) => {
@@ -333,7 +339,7 @@ const smooth01 = (x: number) => {
   return t * t * (3 - 2 * t);
 };
 /** Deux lignes reprises au même nombre de points (le long de leur longueur), mêlées : 0 = la première, 1 = la seconde. */
-function blendLines(a: Pt[], b: Pt[], k: number): Pt[] {
+function blendLines(a: Pt[], b: Pt[], k: number, n = 40): Pt[] {
   const re = (R: Pt[], n: number) => {
     const L = [0];
     for (let i = 1; i < R.length; i++) L.push(L[i - 1]! + Math.hypot(R[i]!.x - R[i - 1]!.x, R[i]!.y - R[i - 1]!.y));
@@ -348,12 +354,98 @@ function blendLines(a: Pt[], b: Pt[], k: number): Pt[] {
     }
     return out;
   };
-  const n = 40;
   const [A, B] = [re(a, n), re(b, n)];
   return A.map((p, i) => ({ x: p.x + (B[i]!.x - p.x) * k, y: p.y + (B[i]!.y - p.y) * k }));
 }
 
 const bump = (t: number) => (1 - Math.cos(Math.PI * clamp01(t))) / 2;
+/** Une suite de nombres reprise à n valeurs (interpolation linéaire). */
+function resample(v: number[], n: number): number[] {
+  return Array.from({ length: n }, (_, i) => {
+    const f = (i / (n - 1)) * (v.length - 1);
+    const j = Math.min(v.length - 2, Math.floor(f));
+    return v[j]! + (v[j + 1]! - v[j]!) * (f - j);
+  });
+}
+
+/** Le rouleau commence ici (enroulement) et se referme pleinement à ROLL_C + ROLL_SPAN. */
+const ROLL_C = 0.4;
+const ROLL_SPAN = 0.45;
+
+/**
+ * Le rouleau : la vague inscrite dans un cercle de son diamètre. La crête s'affaisse, le dos rejoint le cercle,
+ * la lèvre en fait le tour et s'effile, le dessous de la lèvre creuse le tube, puis l'avant de la vague se relève
+ * sous le tube avant de redescendre au creux. `e` : 0 (lèvre qui commence à passer) à 1 (rouleau fermé en C).
+ */
+function rollOf(o: One, pc: number, sharp: number, e: number) {
+  const { x0, len, h } = o;
+  const H = h * (1 - 0.2 * e);
+  const R = H / 2;
+  const K = { x: Math.max(x0 + 0.85 * R, x0 + (pc - 0.06 * e) * len), y: -R };
+  const at = (c: Pt, r: number, f: number): Pt => ({ x: c.x + r * Math.cos(f), y: c.y - r * Math.sin(f) });
+  const PI = Math.PI;
+  // le dos : du creux, il rejoint le cercle en tangente
+  const fb = PI * (0.62 + 0.12 * e);
+  const Pb = at(K, R, fb);
+  const tb = { x: Math.sin(fb), y: Math.cos(fb) };
+  const P0 = { x: x0, y: 0 };
+  const lb = Math.hypot(Pb.x - P0.x, Pb.y - P0.y);
+  const B1 = { x: x0 + (Pb.x - x0) * (0.45 + 0.25 * sharp), y: 0 };
+  const B2 = { x: Pb.x - tb.x * lb * 0.4, y: Pb.y - tb.y * lb * 0.4 };
+  const back: Pt[] = [];
+  for (let k = 0; k <= 20; k++) {
+    const t = k / 20;
+    const u = 1 - t;
+    back.push({
+      x: u * u * u * P0.x + 3 * u * u * t * B1.x + 3 * u * t * t * B2.x + t * t * t * Pb.x,
+      y: u * u * u * P0.y + 3 * u * u * t * B1.y + 3 * u * t * t * B2.y + t * t * t * Pb.y,
+    });
+  }
+  for (let k = 1; k <= 8; k++) back.push(at(K, R, fb + ((PI / 2 - fb) * k) / 8));
+  // la lèvre : le tour du cercle depuis la crête, de plus en plus mince, jusqu'à sa pointe
+  const ft = PI * Math.max(-0.42, 0.32 - 0.47 * e * o.wind);
+  const rh = R * (0.14 + 0.3 * e) * (2 - o.thick);
+  const Kh = { x: K.x + 0.14 * R * e, y: K.y + 0.12 * R * e };
+  const rT = (R + rh) / 2;
+  const N = 48;
+  const outer: Pt[] = [];
+  const thick: number[] = [];
+  for (let k = 0; k <= N; k++) {
+    const s = k / N;
+    const f = PI / 2 + (ft - PI / 2) * s;
+    const ro = R - (R - rT) * smooth01((s - 0.35) / 0.65);
+    outer.push(at(K, ro, f));
+    thick.push(Math.max(0.002, (ro - rh) * (1 - smooth01((s - 0.7) / 0.3))));
+  }
+  const T = outer[N]!;
+  // le dessous de la lèvre : le bord du tube, de la pointe vers l'arrière, en faisant le tour par le haut
+  const fT = Math.atan2(-(T.y - Kh.y), T.x - Kh.x);
+  const dT = Math.hypot(T.x - Kh.x, T.y - Kh.y);
+  const ff = PI * (1.42 + 0.06 * e);
+  const fT2 = fT < ff - 2 * PI ? fT + 2 * PI : fT;
+  const HN = 56;
+  const under: Pt[] = [T];
+  for (let k = 1; k <= HN; k++) {
+    const s = k / HN;
+    const f = fT2 + (ff - fT2) * s;
+    under.push(at(Kh, rh + (dT - rh) * (1 - smooth01(s / 0.22)), f));
+  }
+  // l'avant : sous le tube, l'eau remonte vers la pointe de la lèvre, puis redescend au creux
+  const Pf = under[HN]!;
+  const tf = { x: -Math.sin(ff), y: -Math.cos(ff) };
+  const Tx = Math.max(x0 + len, Pf.x + 0.9 * R);
+  const F1 = { x: Pf.x + tf.x * R * 0.45 + R * 0.1, y: Pf.y + tf.y * R * 0.45 - R * 0.24 * e };
+  const F2 = { x: Pf.x + (Tx - Pf.x) * 0.55, y: -R * 0.02 };
+  for (let k = 1; k <= 24; k++) {
+    const t = k / 24;
+    const u = 1 - t;
+    under.push({
+      x: u * u * u * Pf.x + 3 * u * u * t * F1.x + 3 * u * t * t * F2.x + t * t * t * Tx,
+      y: u * u * u * Pf.y + 3 * u * u * t * F1.y + 3 * u * t * t * F2.y,
+    });
+  }
+  return { back, outer, thick, under };
+}
 
 function waveGeo(o: One, sharp0: number): WaveGeo {
   const sharp = clamp01(sharp0 + o.sharp);
@@ -435,8 +527,33 @@ function waveGeo(o: One, sharp0: number): WaveGeo {
     // le creux commence là où la face touche l'air : sous la lèvre, pas à la crête
     faceFrom = Math.round((k >= 1 ? kt + 1 : (40 * (kt + 1) * k) / tubeFace.length));
     lipFrom = kt;
+    // enroulement prononcé : la vague passe au rouleau, d'un seul contour (la lèvre fait partie du corps)
+    if (c > ROLL_C) {
+      const b = smooth01((c - ROLL_C) / 0.15);
+      const R = rollOf(o, pc, sharp, smooth01((c - ROLL_C) / ROLL_SPAN));
+      const oldUnder = [...[...inner].reverse().slice(0, N - kt + 1), P0, ...tube];
+      const back = blendLines(top.slice(0, crest + 1), R.back, b, 30);
+      const out = blendLines([C, ...outer.slice(1)], R.outer, b, 50);
+      const und = blendLines(oldUnder, R.under, b, 90);
+      const th0 = resample(thick, 50);
+      const th1 = resample(R.thick, 50);
+      const th = th0.map((t, i) => t + (th1[i]! - t) * b);
+      return {
+        top: [...back, ...out.slice(1)],
+        crest: back.length - 1,
+        lip: null,
+        front: [...out, ...und.slice(1)],
+        faceFrom: out.length - 1,
+        lipFrom: 0,
+        spine: out,
+        outer: out,
+        inner: [],
+        thick: th,
+        roll: b,
+      };
+    }
   }
-  return { top, crest, lip, front, faceFrom, lipFrom, spine, outer, inner, thick };
+  return { top, crest, lip, front, faceFrom, lipFrom, spine, outer, inner, thick, roll: 0 };
 }
 
 /** La ligne guide d'une vague : du creux au bout de la lèvre (ou à la face, sans lèvre), le long du dessus de l'eau. */
@@ -446,9 +563,9 @@ function skinOf(g: WaveGeo, h: number): Guide[] {
   const span = Math.max(1e-6, crestX - back[0]!.x);
   // poids de l'écume : nul jusqu'aux deux tiers du dos, plein à la crête
   const wBack = (p: Pt) => clamp01(((p.x - back[0]!.x) / span - 0.62) / 0.38);
-  if (g.lip) {
+  if (g.lip || g.roll) {
     // l'écume et les traits s'arrêtent avant le bout de la lèvre, là où elle se retourne vers l'intérieur du tube
-    const pts = [...back, ...g.outer.slice(1, Math.round(g.outer.length * 0.72))];
+    const pts = [...back, ...g.outer.slice(1, Math.round(g.outer.length * (g.roll > 0.5 ? 0.9 : 0.72)))];
     const nb = back.length;
     return guideOf(
       pts,
@@ -658,7 +775,7 @@ function foamOfLegacy(m: Morph, G: Guide[], h: number, r: () => number): MultiPo
 
 // --- les lignes ---
 
-function linesOf(m: Morph, G: Guide[], o: One, D: number, r: () => number): Polygon[] {
+function linesOf(m: Morph, G: Guide[], o: One, D: number, r: () => number, roll?: number): Polygon[] {
   const out: Polygon[] = [];
   const L = lengths(G);
   // les traits s'arrêtent à mi-lèvre : au-delà elle est trop mince et trop courbée pour les porter
@@ -666,18 +783,30 @@ function linesOf(m: Morph, G: Guide[], o: One, D: number, r: () => number): Poly
   const lipFrom = lipAt > 0 ? L[lipAt]! : L[L.length - 1]!;
   const tot = lipFrom + (L[L.length - 1]! - lipFrom) * 0.7;
   const h = o.h;
-  const trace = (s0: number, s1: number, depth: number, wid: number) => {
+  const trace = (s0: number, s1: number, depth: number, wid: number, frac?: number) => {
     const N = Math.max(6, Math.round(((s1 - s0) / tot) * 60));
     const pts: Pt[] = [];
     for (let k = 0; k <= N; k++) {
       const g = at(G, L, s0 + ((s1 - s0) * k) / N);
-      const dd = Math.min(depth, g.room * 0.6);
+      // dans le rouleau, chaque trait garde sa part de l'épaisseur : parallèles au chemin, ils suivent l'enroulement
+      const dd = frac !== undefined ? frac * Math.min(depth, g.room) : Math.min(depth, g.room * 0.6);
       pts.push({ x: g.p.x - g.n.x * dd, y: g.p.y - g.n.y * dd });
     }
     const ring = strand(pts, (t) => wid * Math.pow(Math.sin(Math.PI * t), 0.6));
     if (ring.length) out.push(poly(ring));
   };
-  if (m.lines === 'print') {
+  if (m.lines === 'print' && roll) {
+    // estampe d'un rouleau : des bandes parallèles au dessus de l'eau, sur l'épaisseur de la lèvre (depth = cette épaisseur),
+    // qui partent du dos et font le tour du cercle ; les plus profondes partent plus tard et s'arrêtent plus tôt
+    const full = L[L.length - 1]!;
+    const n = 5 + Math.round(6 * Math.min(1, h));
+    for (let j = 0; j < n; j++) {
+      const f = (j + 0.5) / n;
+      const s1 = full * (0.995 - 0.14 * f - 0.04 * r());
+      const s0 = full * (0.08 + 0.4 * f + 0.12 * r());
+      if (s1 > s0 + full * 0.1) trace(s0, s1, roll, ((roll * 0.8) / n) * (0.55 + 0.45 * (1 - f)), 0.08 + 0.78 * f);
+    }
+  } else if (m.lines === 'print') {
     // estampe : des traits fins qui suivent le dos et la lèvre, de plus en plus longs vers la crête
     // estampe : des bandes parallèles qui suivent le dos jusqu'à la lèvre, serrées près de la surface ;
     // les plus profondes s'arrêtent plus tôt, comme les couches d'eau d'une gravure
@@ -746,7 +875,8 @@ function build(m: Morph, mo: Motion): Built {
       water.push(g.lip ? union(poly(body), poly(g.lip)) : [poly(body)]);
       // le creux : une bande ombrée le long de la face et sous la lèvre
       if (m.shade > 0.01) {
-        const ws = (0.04 + 0.5 * m.shade) * o.h;
+        // dans un rouleau, l'ombre borde le tube sans noircir toute la lèvre
+        const ws = (0.04 + 0.5 * m.shade) * o.h * (1 - 0.45 * g.roll);
         const face = g.front.slice(Math.min(g.faceFrom, g.front.length - 3));
         const strip: Pt[] = [];
         const back: Pt[] = [];
@@ -763,7 +893,7 @@ function build(m: Morph, mo: Motion): Built {
       }
       const G = skinOf(g, o.h);
       foam.push(...foamOf(m, G, o.h * o.foam, r, o.i, foamShade));
-      lines.push(...linesOf(m, G, o, D, r));
+      lines.push(...linesOf(m, G, o, D, r, g.roll > 0.5 ? g.thick[0] : undefined));
       const cr = g.top[g.crest]!;
       if (copy === 0 && o.h > bigH) {
         bigH = o.h;
