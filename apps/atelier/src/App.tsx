@@ -1130,6 +1130,8 @@ export function App() {
   const [coupeOpen, setCoupeOpen] = useState<{ key: string; n: number; sec?: 'edge' | 'coat' | 'image' | 'transform' | 'support' } | undefined>();
   /** Hauteur du bandeau des attributs, quand il est ouvert : la roue du pinceau se pose au-dessus. */
   const [bandH, setBandH] = useState(0);
+  /** Onglet des attributs tenu : départ du doigt, et le geste déjà joué (ouvert ou rangé). */
+  const pullDrag = useRef<{ y: number; done: boolean; moved?: boolean } | null>(null);
   // glisser-déposer dans la liste des objets
   const listPress = useRef<{ id: string; y: number; moved: boolean; grip: boolean } | null>(null);
   const listTap = useRef<{ id: string; t: number } | null>(null);
@@ -1404,7 +1406,7 @@ export function App() {
   }, [afFollow, selected]);
   // le bandeau des attributs ouvert : la roue du pinceau et le menu de gauche se posent au-dessus
   useEffect(() => {
-    if (!(isEdit(tool) && selected)) return setBandH(0);
+    if (!isEdit(tool)) return setBandH(0);
     let ro: ResizeObserver | null = null;
     const id = requestAnimationFrame(() => {
       const el = document.querySelector('aside.coupe.with-list');
@@ -6378,12 +6380,44 @@ export function App() {
             <button className={`btn small ${tool === 'paint' || tool === 'stamp' ? 'on' : ''}`} onClick={() => (tool === 'paint' || tool === 'stamp' ? leaveTool() : setTool(lastDeposit.current))} title="Éléments (B, S) : ce qu'on dépose sur l'objet, choisir un élément, un outil, un jeu de paramètres">
               <Icon name="brush" />
             </button>
-            <button className={`btn small ${isEdit(tool) ? 'on' : ''}`} onClick={() => pickTool(lastEdit.current)} title="Matériau (T) : le support de l'objet, ses bords, son vernis, son volume">
-              <Icon name="matter" />
-            </button>
           </aside>
 
 
+          {/* onglet du milieu du bas : tirer vers le haut montre les attributs avancés, rabattre les range (toucher aussi) */}
+          {!space && (
+            <button
+              className={`attr-pull ${isEdit(tool) ? 'open' : ''}`}
+              style={{ bottom: isEdit(tool) ? bandH : 0 }}
+              onPointerDown={(e) => {
+                (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                pullDrag.current = { y: e.clientY, done: false };
+              }}
+              onPointerMove={(e) => {
+                const d = pullDrag.current;
+                if (!d || d.done) return;
+                const dy = e.clientY - d.y;
+                if (Math.abs(dy) > 8) d.moved = true;
+                if (dy < -18 && !isEdit(tool)) {
+                  d.done = true;
+                  setTool(lastEdit.current);
+                } else if (dy > 18 && isEdit(tool)) {
+                  d.done = true;
+                  leaveTool();
+                }
+              }}
+              onPointerUp={() => {
+                const d = pullDrag.current;
+                pullDrag.current = null;
+                if (d && !d.done && !d.moved) (isEdit(tool) ? leaveTool() : setTool(lastEdit.current));
+              }}
+              onPointerCancel={() => (pullDrag.current = null)}
+              aria-expanded={isEdit(tool)}
+              title={isEdit(tool) ? 'Ranger les attributs : rabattre ou toucher' : 'Attributs (T) : tirer vers le haut ou toucher pour régler le support, les bords, le vernis et le volume'}
+            >
+              <span className="attr-grip" aria-hidden="true" />
+              <span>Attributs</span>
+            </button>
+          )}
           {isEdit(tool) && !sel && (
             <aside className="coupe with-list ap ap-none" aria-label="Objets">
               <div className="ap-grid">
@@ -7682,7 +7716,7 @@ export function App() {
       {animated && !rendu && animMode && animBarOut && !friseShown && (
         <div
           className={`anim-bar ${bandH ? 'with-band' : ''} ${tool === 'paint' || tool === 'stamp' || tool === 'mold' ? 'over-wheel' : ''}`}
-          style={{ bottom: bandH + 14 }}
+          style={{ bottom: bandH + 36 }}
           onPointerDown={() => setAnimPoke((n) => n + 1)}
         >
           {animTransport}
