@@ -2,6 +2,7 @@ import { alpaca } from './alpaca';
 import { arch } from './arch';
 import { circle, diamond, oval, polystar, rounded } from './basic';
 import { blob, drop, half, heart, leaf, moon, parallelogram } from './organic';
+import { arrow, banner, infinity, lightning, road, rule, spiral } from './paths';
 import { bird } from './bird';
 import { cloud } from './cloud';
 import { countdown } from './countdown';
@@ -30,7 +31,7 @@ export const RIG = rig;
  * Formes réglables posées depuis le rayon Formes (à la place d'une silhouette fixe), rangées sous l'identifiant de leur
  * bouton : la vague, la montagne, le nuage, l'arche, et les surfaces simples (rond, ovale, rectangle arrondi, losange, polygone).
  */
-export const SHAPE_GENERATORS: Record<string, Generator> = { wave, mountain, cloud, arch, circle, oval, rounded, diamond, polystar, blob, heart, drop, leaf, moon, semicircle: half, parallelogram };
+export const SHAPE_GENERATORS: Record<string, Generator> = { wave, mountain, cloud, arch, circle, oval, rounded, diamond, polystar, blob, heart, drop, leaf, moon, semicircle: half, parallelogram, rule, arrow, spiral, banner, road, lightning, infinity };
 
 const byKind = new Map([...GENERATORS, ...ANIMATORS, ...Object.values(SHAPE_GENERATORS), rig].map((g) => [g.kind, g]));
 /** Générateur qui anime une sorte d'objet (« text », ou une forme : « shape:drop »), s'il y en a un. */

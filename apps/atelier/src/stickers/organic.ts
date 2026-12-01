@@ -16,8 +16,8 @@ import { cached, frac, numOf, type Anim, type Context, type Generator, type Gest
 
 // --- géométrie ---
 
-const NONE: MultiPolygon = [];
-const ring = (R: Pt[]): Polygon => [[...R.map((p) => [p.x, p.y] as [number, number]), [R[0]!.x, R[0]!.y]]];
+export const NONE: MultiPolygon = [];
+export const ring = (R: Pt[]): Polygon => [[...R.map((p) => [p.x, p.y] as [number, number]), [R[0]!.x, R[0]!.y]]];
 const snap = (g: MultiPolygon, k: number): MultiPolygon => g.map((pg) => pg.map((R) => R.map(([x, y]) => [Math.round(x * k) / k, Math.round(y * k) / k] as [number, number])));
 function safe(op: (k: number) => MultiPolygon, fallback: () => MultiPolygon): MultiPolygon {
   for (const k of [1e5, 1e4, 2e3]) {
@@ -29,7 +29,7 @@ function safe(op: (k: number) => MultiPolygon, fallback: () => MultiPolygon): Mu
   }
   return fallback();
 }
-const uni = (gs: MultiPolygon[]): MultiPolygon => {
+export const uni = (gs: MultiPolygon[]): MultiPolygon => {
   const ok = gs.filter((g) => g.length);
   if (!ok.length) return NONE;
   if (ok.length === 1) return ok[0]!;
@@ -38,26 +38,26 @@ const uni = (gs: MultiPolygon[]): MultiPolygon => {
     () => ok.flat(),
   );
 };
-const minus = (a: MultiPolygon, b: MultiPolygon): MultiPolygon => (a.length && b.length ? safe((k) => polygonClipping.difference(snap(a, k), snap(b, k)), () => a) : a);
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
-const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
-const unit = (a: Anim, k: string, d: number) => clamp01(numOf(a, k, d));
-const deg = (d: number) => (d * Math.PI) / 180;
+export const minus = (a: MultiPolygon, b: MultiPolygon): MultiPolygon => (a.length && b.length ? safe((k) => polygonClipping.difference(snap(a, k), snap(b, k)), () => a) : a);
+export const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+export const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
+export const unit = (a: Anim, k: string, d: number) => clamp01(numOf(a, k, d));
+export const deg = (d: number) => (d * Math.PI) / 180;
 
-function disc(cx: number, cy: number, r: number, n = 64): Pt[] {
+export function disc(cx: number, cy: number, r: number, n = 64): Pt[] {
   return Array.from({ length: n }, (_, i) => ({ x: cx + r * Math.cos((2 * Math.PI * i) / n), y: cy + r * Math.sin((2 * Math.PI * i) / n) }));
 }
-const turnPt = (p: Pt, a: number, o: Pt = { x: 0, y: 0 }): Pt => {
+export const turnPt = (p: Pt, a: number, o: Pt = { x: 0, y: 0 }): Pt => {
   const [c, s] = [Math.cos(a), Math.sin(a)];
   const [dx, dy] = [p.x - o.x, p.y - o.y];
   return { x: o.x + dx * c - dy * s, y: o.y + dx * s + dy * c };
 };
-const turnGeom = (g: MultiPolygon, a: number, o: Pt = { x: 0, y: 0 }): MultiPolygon =>
+export const turnGeom = (g: MultiPolygon, a: number, o: Pt = { x: 0, y: 0 }): MultiPolygon =>
   a ? g.map((pg) => pg.map((R) => R.map(([x, y]) => { const q = turnPt({ x, y }, a, o); return [q.x, q.y] as [number, number]; }))) : g;
-const scaleGeom = (g: MultiPolygon, k: number, o: Pt): MultiPolygon =>
+export const scaleGeom = (g: MultiPolygon, k: number, o: Pt): MultiPolygon =>
   k === 1 ? g : g.map((pg) => pg.map((R) => R.map(([x, y]) => [o.x + (x - o.x) * k, o.y + (y - o.y) * k] as [number, number])));
 const rings = (g: MultiPolygon): Pt[][] => g.flatMap((pg) => pg.map((R) => R.slice(0, -1).map(([x, y]) => ({ x, y }))));
-function boxOf(g: MultiPolygon) {
+export function boxOf(g: MultiPolygon) {
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const pg of g) for (const [x, y] of pg[0] ?? []) [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
   return Number.isFinite(x0) ? { x0, y0, x1, y1 } : { x0: 0, y0: 0, x1: 1, y1: 1 };
@@ -104,9 +104,9 @@ function dropOutline(c: Pt, r: number, t: Pt): Pt[] {
 // --- assemblage ---
 
 /** Avancée des gestes posés : -1 quand le geste n'est pas posé. */
-type Motion = Record<string, number>;
+export type Motion = Record<string, number>;
 
-interface Spec {
+export interface Spec {
   kind: string;
   name: string;
   hint: string;
@@ -121,6 +121,11 @@ interface Spec {
   sig: GestureSig;
   /** Réglages lus dans le tracé (la boîte suit la forme obtenue). */
   read: (a: Anim, g: GestureRead, ext: Extent) => Partial<Anim>;
+  /**
+   * Place de la forme sur la page, d'après son cadre (unités de la forme) : par défaut elle couvre le tracé, même centre ;
+   * une forme qui épouse le trait le reprend à son échelle.
+   */
+  place?: (f: { x0: number; y0: number; w: number; h: number }, g: GestureRead, ext: Extent, set: Partial<Anim>) => { x: number; y: number; w: number; h: number };
 }
 
 const COMMON: Gesture[] = [
@@ -140,8 +145,8 @@ function motionOf(spec: Spec, g: Progress, ctx: Context): { mo: Motion; scale: n
   return { mo, scale: Math.round(scale * 1e4) / 1e4 };
 }
 
-function make(spec: Spec): Generator {
-  const keyOf = (a: Anim) => spec.params.map((p) => `${a[p.key] ?? ''}`).join('|') + `|${typeof a.outline === 'string' ? a.outline : ''}`;
+export function make(spec: Spec): Generator {
+  const keyOf = (a: Anim) => spec.params.map((p) => `${a[p.key] ?? ''}`).join('|') + `|${typeof a.outline === 'string' ? a.outline : ''}|${typeof a.path === 'string' ? a.path : ''}`;
   const rest: Motion = Object.fromEntries(spec.moves.map((m) => [m.id, -1]));
   const frames = new Map<string, { x0: number; y0: number; w: number; h: number }>();
   /** Cadre : la forme au repos et à chaque avancée d'essai de ses gestes ; il ne bouge pas pendant les gestes. */
@@ -177,6 +182,7 @@ function make(spec: Spec): Generator {
   const fromGesture = (a: Anim, g: GestureRead, ext: Extent) => {
     const set = spec.read(a, g, ext);
     const f = frameOf({ ...a, ...set });
+    if (spec.place) return { set, box: spec.place(f, g, ext, set) };
     // la forme couvre le tracé : même centre, taille moyenne entre largeur et hauteur
     const bw = Math.max(1e-6, ext.x1 - ext.x0);
     const bh = Math.max(1e-6, ext.y1 - ext.y0);
@@ -207,10 +213,10 @@ function make(spec: Spec): Generator {
   };
 }
 
-const range = (key: string, name: string, title: string, def: number, min = 0, max = 1): Param => ({ key, name, title, type: 'range', min, max, def, reshape: true });
-const tiltParam = (def = 0): Param => range('tilt', 'Rotation', 'Tourne la forme (en degrés)', def, -180, 180);
-const r2 = (x: number) => Math.round(x * 100) / 100;
-const wrapDeg = (d: number) => {
+export const range = (key: string, name: string, title: string, def: number, min = 0, max = 1): Param => ({ key, name, title, type: 'range', min, max, def, reshape: true });
+export const tiltParam = (def = 0): Param => range('tilt', 'Rotation', 'Tourne la forme (en degrés)', def, -180, 180);
+export const r2 = (x: number) => Math.round(x * 100) / 100;
+export const wrapDeg = (d: number) => {
   let x = d % 360;
   if (x > 180) x -= 360;
   if (x < -180) x += 360;
@@ -241,7 +247,7 @@ function spans(pts: Pt[], ang: number) {
  * Valeur du réglage `key` (parmi `values`) dont la forme, droite (rotation 0), a le rapport hauteur / largeur le plus proche
  * de `target`.
  */
-function fitRatio(spec: () => Spec, a: Anim, key: string, values: number[], target: number, extra: Partial<Anim> = {}): number {
+export function fitRatio(spec: () => Spec, a: Anim, key: string, values: number[], target: number, extra: Partial<Anim> = {}): number {
   const S = spec();
   const rest: Motion = Object.fromEntries(S.moves.map((m) => [m.id, -1]));
   let best = values[0]!;
@@ -254,7 +260,7 @@ function fitRatio(spec: () => Spec, a: Anim, key: string, values: number[], targ
   }
   return best;
 }
-const steps = (a: number, b: number, n: number) => Array.from({ length: n + 1 }, (_, i) => r2(a + ((b - a) * i) / n));
+export const steps = (a: number, b: number, n: number) => Array.from({ length: n + 1 }, (_, i) => r2(a + ((b - a) * i) / n));
 
 // --- tache ---
 
