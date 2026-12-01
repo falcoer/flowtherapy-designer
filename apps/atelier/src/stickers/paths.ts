@@ -281,6 +281,7 @@ const arrowSpec = (): Spec => ({
   },
   sig: { input: 'open', extent: 'inside', rules: ['pathy'] },
   read: (_a, g) => ({ path: enc(resample(strokeOf(g).P, 40)) }),
+  guide: { read: (a) => pathOf(a, ARROW_PATH), write: (_a, P) => ({ path: enc(P) }), dense: true },
   place: (f, g) => placePath(f, g),
 });
 
@@ -348,6 +349,7 @@ const ribbonSpec = (): Spec => ({
   probes: [0, 0.25, 0.5, 0.75],
   sig: { input: 'open', extent: 'inside', rules: ['pathy', 'flat'] },
   read: (_a, g) => ({ path: enc(resample(strokeOf(g).P, 40)) }),
+  guide: { read: (a) => pathOf(a, RIBBON_PATH), write: (_a, P) => ({ path: enc(P) }), dense: true },
   place: (f, g) => placePath(f, g),
 });
 
@@ -421,6 +423,7 @@ const roadSpec = (): Spec => ({
     const up = (s.y - e.y) / Math.max(1e-9, dist(s, e));
     return { path: enc(resample(P, 40)), vanish: up > 0.4 ? 0.6 : 0 };
   },
+  guide: { read: (a) => pathOf(a, ROAD_PATH), write: (_a, P) => ({ path: enc(P) }), dense: true },
   place: (f, g) => placePath(f, g),
 });
 
@@ -493,6 +496,7 @@ const boltSpec = (): Spec => ({
     const bends = g.bends.map((p) => ({ x: (p.x - b.x0) / S, y: (p.y - b.y0) / S }));
     return { path: enc([P[0]!, ...bends, P.at(-1)!]) };
   },
+  guide: { read: (a) => pathOf(a, BOLT_PATH), write: (_a, P) => ({ path: enc(P) }) },
   place: (f, g) => placePath(f, g),
 });
 

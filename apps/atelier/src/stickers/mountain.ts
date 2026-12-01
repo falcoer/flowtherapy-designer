@@ -3,7 +3,7 @@ import { ringsToPath } from '../cut';
 import type { Extent, GestureRead } from '../gesture-match';
 import type { Pt } from '../model';
 import { polyline, scatterAlong } from '../scatter';
-import { cached, frac, numOf, type Anim, type Context, type Generator, type Param, type Preset, type Progress } from './kit';
+import { cached, frac, numOf, type Anim, type Context, type Generator, type Guide, type Param, type Preset, type Progress } from './kit';
 
 /*
  * Montagne paramétrique : une chaîne de sommets posée sur une bande de sol. Chaque sommet a un profil (des collines
@@ -385,7 +385,57 @@ function fromGesture(a: Anim, g: GestureRead, ext: Extent) {
   return { set, box: { x: ext.x0, y: g.base + f.y0 * L0, w: f.w * L0, h: f.h * L0 } };
 }
 
+/**
+ * Sommets glissables (Generator.guide) : ceux lus dans le tracé, tant que leur nombre est celui du réglage Sommets.
+ * Glisser un sommet le monte, le baisse ou le décale ; ses pieds s'écartent s'il passe au-delà.
+ */
+function crestOf(a: Anim): number[][] | null {
+  const m = morphOf(a);
+  const cr = m.crest ? m.crest.split(';').map((s) => s.split(',').map(Number)).filter((v) => v.length === 4 && v.every(Number.isFinite)) : [];
+  return cr.length && cr.length === m.count ? cr : null;
+}
+const heightK = (a: Anim) => (0.25 + 1.35 * morphOf(a).height) / (0.25 + 1.35 * DEF.height);
+const guide: Guide = {
+  spots: true,
+  points: (a) => {
+    const cr = crestOf(a);
+    if (!cr) return [];
+    const m = { ...morphOf(a), mirror: 0 };
+    const f = frameOf(m);
+    const k = heightK(a);
+    return cr.map(([, , xc, h]) => ({ x: xc! / f.w, y: (-h! * k - f.y0) / f.h }));
+  },
+  set: (a, pts) => {
+    const cr = crestOf(a);
+    if (!cr) return {};
+    const m = { ...morphOf(a), mirror: 0 };
+    const f = frameOf(m);
+    const k = heightK(a);
+    const W = m.span || Math.max(...cr.map((c) => c[1]!));
+    const r3 = (x: number) => Math.round(x * 1000) / 1000;
+    const crest = cr
+      .map(([x0, x1, , ], i) => {
+        const p = pts[i]!;
+        const xc = Math.max(0.01, Math.min(W - 0.01, p.x * f.w));
+        const h = Math.max(0.02, -(f.y0 + p.y * f.h) / k);
+        return `${r3(Math.max(0, Math.min(x0!, xc - 0.05)))},${r3(Math.min(W, Math.max(x1!, xc + 0.05)))},${r3(xc)},${r3(h)}`;
+      })
+      .join(';');
+    return { crest };
+  },
+  units: (a) => {
+    const f = frameOf({ ...morphOf(a), mirror: 0 });
+    return { w: f.w, h: f.h };
+  },
+  // le sol, à gauche : la chaîne reste posée là où elle est quand un sommet monte
+  anchor: (a) => {
+    const f = frameOf({ ...morphOf(a), mirror: 0 });
+    return { x: 0, y: -f.y0 / f.h };
+  },
+};
+
 export const mountain: Generator = {
+  guide,
   kind: 'mountain',
   name: 'Montagne',
   cycle: 2,

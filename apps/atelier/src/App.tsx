@@ -13,8 +13,9 @@ import { allStamps, stampOf, stampSvg, type StampDef } from './stamps';
 import { CoupePanel, Dots } from './coupe';
 import { Frise, scrub } from './frise';
 import { meshOf, unwarp } from './warp';
-import { animRatio, animTime, forPart, generatorOf, withActs, GENERATORS, SHAPE_GENERATORS, glyphCut, hasAnim, newAnim, newRig, setAnimTime, setAnimTiming, timingOf, totalOf, type Generator } from './anim';
+import { animRatio, animTime, forPart, generatorOf, withActs, GENERATORS, SHAPE_GENERATORS, glyphCut, hasAnim, newAnim, newRig, setAnimTime, setAnimTiming, timingOf, totalOf, type Anim, type Generator } from './anim';
 import { RigOverlay } from './rig-ui';
+import { GuideOverlay } from './guide-ui';
 import { ViewRing } from './views-ui';
 import { assignViews, characterOf, groupCharacters, KEYS, mirroredViews, loadImage, parseName, readZip, ringViews, turnTo, viewOfName, viewsOf, VIEW_NAMES } from './views';
 import { clearBackground, kitZip, silhouetteCut, silhouetteRig, splitSheet } from './charkit';
@@ -1092,6 +1093,8 @@ export function App() {
   const [animPlay, setAnimPlay] = useState(false);
   /** Vue « os seuls » : les formes qui ont des os ne montrent que leur squelette, la chair cachée. */
   const [bonesOn, setBonesOn] = useState(false);
+  /** Tracé repris : la forme d'avant le glissé (et ses pièces), d'où chaque pas se recalcule. */
+  const guideStart = useRef<{ anim: Anim; layers: Layer[] } | null>(null);
   /** Barre d'animation déployée depuis le bouton du coin (elle se replie en pause, après le délai de la brosse). */
   const [animBarOut, setAnimBarOut] = useState(false);
   const [animPoke, setAnimPoke] = useState(0);
@@ -5801,20 +5804,54 @@ export function App() {
         />
         s
       </label>
-      {/* au bout de la barre : les os seuls, la chair cachée le temps de régler le mouvement */}
-      <button
-        className={`anim-bones ${bonesOn ? 'on' : ''}`}
-        onClick={() => setBonesOn((b) => !b)}
-        title={bonesOn ? 'Remettre la chair autour des os' : 'Os seuls : cacher la chair le temps de voir le squelette bouger'}
-        aria-label="Os seuls"
-        aria-pressed={bonesOn}
-      >
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M8.2 6.4a2.2 2.2 0 1 0-3 1.8 2.2 2.2 0 1 0 1.8 3l6.8 6.8a2.2 2.2 0 1 0 3 1.8 2.2 2.2 0 1 0-1.8-3L8.2 9.6" />
-        </svg>
-      </button>
     </>
   );
+  /*
+   * Squelette de l'objet choisi, à reprendre après la pose : les articulations d'un squelette posé dans une photo, ou le
+   * tracé d'une forme née d'un geste (chemin d'une flèche, contour d'une tache, sommets d'une montagne). En Animation,
+   * le même bouton montre les os seuls, la chair cachée.
+   */
+  const selGen = sel?.anim && sel.anim.kind !== 'rig' ? generatorOf(sel.anim) : undefined;
+  const selGuide = selGen?.guide && !sel?.molded && selGen.guide.points(sel!.anim!).length ? selGen.guide : undefined;
+  const skel = !!sel?.anim && (sel.anim.kind === 'rig' || !!selGuide || (!!selGen?.skeleton && animated && animMode));
+  const boneBtn = (
+    <button
+      className={`btn bone-btn ${bonesOn ? 'on' : ''}`}
+      onClick={() => setBonesOn((b) => !b)}
+      title={bonesOn ? 'Ranger le squelette' : animated && animMode ? 'Squelette : les os seuls, et leurs points à glisser' : 'Squelette : glisse ses points pour reprendre la forme (prolonger une flèche, déplacer un sommet)'}
+      aria-label="Squelette"
+      aria-pressed={bonesOn}
+    >
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M8.2 6.4a2.2 2.2 0 1 0-3 1.8 2.2 2.2 0 1 0 1.8 3l6.8 6.8a2.2 2.2 0 1 0 3 1.8 2.2 2.2 0 1 0-1.8-3L8.2 9.6" />
+      </svg>
+    </button>
+  );
+  const startGuide = () => {
+    if (!sel?.anim) return;
+    const set = sel.anim.set;
+    const kin = set === undefined ? [sel] : doc.layers.filter((l) => l.id === sel.id || (l.anim && l.anim.set === set && l.anim.kind === sel.anim!.kind));
+    guideStart.current = { anim: sel.anim, layers: kin };
+  };
+  const editGuide = (pts: { x: number; y: number }[], pin: number | null, commit: boolean) => {
+    const st = guideStart.current;
+    const gd = st && generatorOf(st.anim)?.guide;
+    if (!st || !gd) return;
+    const a0 = st.anim;
+    const a1: Anim = { ...a0, ...gd.set(a0, pts) };
+    const [u0, u1] = [gd.units(a0), gd.units(a1)];
+    // le point qui ne bouge pas : le pied d'une montagne, sinon le point du tracé que la poignée n'emmène pas
+    const before = gd.anchor ? gd.anchor(a0) : pin !== null ? gd.points(a0)[pin] : undefined;
+    const after = gd.anchor ? gd.anchor(a1) : pin !== null ? gd.points(a1)[pin] : undefined;
+    const list = st.layers.map((l0): [string, Partial<Layer>] => {
+      const l1 = { ...l0, w: l0.w * (u1.w / u0.w), h: l0.h * (u1.h / u0.h) };
+      // même échelle : la boîte grandit avec la forme, puis glisse pour que le point fixe reste où il était sur la page
+      const P = before ? localToPage(l0, f, before.x, before.y) : localToPage(l0, f, 0.5, 0.5);
+      const Q = after ? localToPage(l1, f, after.x, after.y) : localToPage(l1, f, 0.5, 0.5);
+      return [l0.id, { anim: forPart(a1, l0.anim!), w: l1.w, h: l1.h, dx: l0.dx + (P.x - Q.x) / f.width, dy: l0.dy + (P.y - Q.y) / f.height }];
+    });
+    patchMany(list, commit);
+  };
   return (
     <div className={`atelier ${space ? 'in-space' : ''} ${rendu ? 'rendu' : ''} ${tips ? '' : 'no-tips'} ${lefty ? 'hand-left' : 'hand-right'}`} style={bubbleLeft ? ({ '--bubble-left': `${bubbleLeft + 8}px` } as React.CSSProperties) : undefined}>
       <canvas
@@ -5838,9 +5875,8 @@ export function App() {
 
       {!rendu &&
         sel?.anim?.kind === 'rig' &&
-        animated &&
-        animMode &&
         bonesOn &&
+        !(animMode && animPlay) &&
         (() => {
           // squelette posé dans l'objet : ses articulations se calent sur l'image, au repos
           const b = layerBox(sel, f);
@@ -5859,9 +5895,31 @@ export function App() {
           return <RigOverlay anim={sel.anim!} map={map} frame={sel.molded?.frame} onChange={(a, commit) => patchLayer(sel.id, { anim: a }, commit)} />;
         })()}
       {!rendu &&
+        sel?.anim &&
+        selGuide &&
+        bonesOn &&
+        !(animMode && animPlay) &&
+        (() => {
+          // tracé de la forme : ses poignées se glissent, la forme se refait autour
+          const b = layerBox(sel, f);
+          const map = {
+            ar: b.w / Math.max(1e-6, b.h),
+            toScreen: (u: number, v: number) => {
+              const p = localToPage(sel, f, u, v);
+              const q = matrix.transformPoint(new DOMPoint(p.x, p.y));
+              return { x: q.x, y: q.y };
+            },
+            fromScreen: (x: number, y: number) => {
+              const p = toPage(x, y);
+              return pageToLocal(sel, f, p.x, p.y);
+            },
+          };
+          return <GuideOverlay anim={sel.anim} guide={selGuide} map={map} onStart={startGuide} onEdit={editGuide} />;
+        })()}
+      {!rendu &&
         sel &&
         !!sel.views?.length &&
-        !(sel.anim?.kind === 'rig' && animated && animMode && bonesOn) &&
+        !(sel.anim?.kind === 'rig' && bonesOn) &&
         (() => {
           // illustration orientée : l'anneau en perspective à ses pieds, pour la tourner vers une autre vue
           const map = {
@@ -5922,6 +5980,7 @@ export function App() {
             }}
           >
             <div className="bar-center" hidden={!!space}>
+              {skel && !lefty && boneBtn}
               {(touchScreen || fingerMode !== 'auto') && (
                 <button
                   className={`btn finger-btn ${fingerDraws ? 'on' : ''}`}
@@ -5960,6 +6019,7 @@ export function App() {
               >
                 <Icon name="trash" />
               </button>
+              {skel && lefty && boneBtn}
             </div>
             <div className="bar-left">
               {/* fil d'Ariane : l'activité › la campagne (ses récentes, toutes) › la composition ouverte */}

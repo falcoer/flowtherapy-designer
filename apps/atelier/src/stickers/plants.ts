@@ -3,7 +3,7 @@ import type { Extent, GestureRead } from '../gesture-match';
 import type { Pt } from '../model';
 import { mix, rng } from '../scatter';
 import { numOf, type Anim, type Param } from './kit';
-import { clamp, clamp01, deg, disc, fitRatio, make, minus, r2, range, ring, steps, tiltParam, uni, unit, wrapDeg, type Motion, type Spec } from './organic';
+import { clamp, clamp01, deg, disc, encPts, fitRatio, make, minus, r2, range, ring, steps, tiltParam, uni, unit, wrapDeg, type Motion, type Spec } from './organic';
 
 /*
  * Végétaux (lot 5) : arbre, sapin, palmier, cactus montent du sol ; fleur, soleil et lotus sont des surfaces fermées.
@@ -458,6 +458,17 @@ const palmSpec = (): Spec => ({
     const step = Math.max(1, Math.floor(P.length / 16));
     const Q = P.filter((_, i) => i % step === 0 || i === P.length - 1).map((p) => ({ x: (p.x - P[0]!.x) / H, y: (p.y - ft.y) / H }));
     return { path: Q.map((p) => `${Math.round(p.x * 1000) / 1000},${Math.round(p.y * 1000) / 1000}`).join(';') };
+  },
+  // le tronc tel qu'il est dessiné : depuis son pied (le premier point), qui reste l'origine de la forme
+  guide: {
+    read: (a) => {
+      const s = typeof a.path === 'string' ? a.path : '';
+      const read = s ? s.split(';').map((xy) => { const [x, y] = xy.split(',').map(Number); return { x: x!, y: y! }; }) : [];
+      const P = read.length >= 2 && read.every((p) => Number.isFinite(p.x + p.y)) ? read : PALM_PATH;
+      return P.map((p) => ({ x: p.x - P[0]!.x, y: p.y - P[0]!.y }));
+    },
+    write: (_a, P) => ({ path: encPts(P.map((p) => ({ x: p.x - P[0]!.x, y: p.y - P[0]!.y }))) }),
+    dense: true,
   },
   place: (f, g, ext) => {
     // le pied du palmier sous le début du tronc (le pied du trait)
