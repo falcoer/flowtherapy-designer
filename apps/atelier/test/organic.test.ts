@@ -101,6 +101,9 @@ describe('surfaces libres (lot 3)', () => {
       ['blob', hand(blob)],
     ];
     for (const [k, pts] of cases) expect(rankOf(pts)[0], `${k} : ${rankOf(pts).join(', ')}`).toBe(k);
+    // une feuille fine tracée en biais reste une feuille (la part remplie se mesure dans ses axes)
+    const slim = at(0, 0, 1, (t) => [40 * Math.sin(t) * Math.pow(Math.abs(Math.sin(t)), 0.6), 140 * Math.cos(t)]).map((p) => ({ x: 400 + (p.x - p.y) * Math.SQRT1_2, y: 300 + (p.x + p.y) * Math.SQRT1_2 }));
+    expect(rankOf(hand(slim))[0], rankOf(hand(slim)).join(', ')).toBe('leaf');
     // ce que le tracé règle : formes droites, biais du parallélogramme, contour de la tache
     const read = (k: string, pts: Pt[]) => {
       const g = SHAPE_GENERATORS[k]!;

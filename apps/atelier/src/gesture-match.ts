@@ -425,6 +425,8 @@ export function readGesture(raw: Pt[]): GestureRead {
 
 /** Bosses dont la crête est à l'intérieur (un trait qui monte jusqu'à son bout n'a pas de bosse au milieu). */
 const innerBumps = (g: GestureRead) => g.bumps.filter((b) => Math.min(b.xc - b.x0, b.x1 - b.xc) >= 0.15 * Math.max(1e-9, b.x1 - b.x0));
+/** Part remplie mesurée dans les axes du contour (son ellipse) : ne change pas quand on tourne le tracé. */
+const fillOf = (g: GestureRead) => (g.fill * (g.bounds.x1 - g.bounds.x0) * (g.bounds.y1 - g.bounds.y0)) / Math.max(1e-9, 4 * g.ellipse.a * g.ellipse.b);
 const convexOf = (g: GestureRead) => g.corners.filter((c) => c.convex).length;
 /** Le contour suit-il son ellipse (1) ou s'en écarte-t-il (0, à partir de l'écart d'un carré) ? */
 const smoothOf = (g: GestureRead) => clamp01(1 - (g.ellipseErr - 0.035) / 0.06) * (convexOf(g) >= 3 ? 0.3 : convexOf(g) === 2 ? 0.55 : 1);
@@ -650,17 +652,17 @@ export function scoreGesture(sig: GestureSig, g: GestureRead): number {
     // deux pointes opposées, contour bombé des deux côtés : une feuille
     else if (r === 'twotips') {
       const t = twoTips(g);
-      s *= t && g.corners.length === 2 && g.fill >= 0.45 ? 0.95 * clamp01(1 - (t.off - 0.1) / 0.15) * clamp01((t.bulge - 0.06) / 0.08) * (almondOf(g) ? 0.85 : 1) : 0;
+      s *= t && g.corners.length === 2 && fillOf(g) >= 0.45 ? 0.95 * clamp01(1 - (t.off - 0.1) / 0.15) * clamp01((t.bulge - 0.06) / 0.08) * (almondOf(g) ? 0.85 : 1) : 0;
     }
     // deux pointes, peu de surface : un croissant
     else if (r === 'crescent') {
       const t = twoTips(g);
-      s *= t && g.corners.length === 2 ? 0.95 * clamp01((0.6 - g.fill) / 0.15) * clamp01((t.off - 0.08) / 0.1) : 0;
+      s *= t && g.corners.length === 2 ? 0.95 * clamp01((0.6 - fillOf(g)) / 0.15) * clamp01((t.off - 0.08) / 0.1) : 0;
     }
     // deux coins, un côté droit et l'arc : le centre du tracé loin du diamètre
     else if (r === 'halfround') {
       const t = twoTips(g);
-      s *= t && g.corners.length === 2 && g.fill >= 0.5 ? 0.95 * clamp01((t.off - 0.08) / 0.08) : 0;
+      s *= t && g.corners.length === 2 && fillOf(g) >= 0.5 ? 0.95 * clamp01((t.off - 0.08) / 0.08) : 0;
     }
     // quatre coins, deux côtés presque horizontaux et deux en biais : un parallélogramme
     else if (r === 'slanted') {
