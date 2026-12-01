@@ -520,3 +520,11 @@ export const FOAM_MODULES: Record<string, ModuleDef> = {
     ],
   },
 };
+
+/** Les trois écumes ramifiées, choisies par le potard Modèle de l'élément Écume (0..1). */
+export const FOAM_MODELS = [
+  ['claws', 'Griffes'],
+  ['talons', 'Serres'],
+  ['lace', 'Dentelle'],
+] as const;
+export const foamModelOf = (v: number) => FOAM_MODELS[Math.min(2, Math.max(0, Math.floor(v * 3)))]!;
