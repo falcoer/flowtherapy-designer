@@ -22,7 +22,9 @@ export interface GestureSig {
    */
   extent: 'down' | 'ground' | 'inside';
   /** Règles de pertinence (chacune note le tracé de 0 à 1 ; la note finale est leur produit). */
-  rules: ReadonlyArray<'horizontal' | 'wavy' | 'peaky' | 'arched' | 'round' | 'puffy' | 'smooth' | 'even' | 'long' | 'square' | 'diagonal' | 'cornered'>;
+  rules: ReadonlyArray<
+    'horizontal' | 'wavy' | 'peaky' | 'arched' | 'round' | 'puffy' | 'smooth' | 'even' | 'long' | 'square' | 'diagonal' | 'cornered' | 'blobby' | 'notched' | 'tipped' | 'twotips' | 'crescent' | 'halfround' | 'slanted'
+  >;
 }
 
 /** Une bosse d'un trait ouvert : du creux de gauche (x0) au creux de droite (x1), crête en (xc, yc). */
@@ -292,7 +294,7 @@ export function readGesture(raw: Pt[]): GestureRead {
 
 const convexOf = (g: GestureRead) => g.corners.filter((c) => c.convex).length;
 /** Le contour suit-il son ellipse (1) ou s'en écarte-t-il (0, à partir de l'écart d'un carré) ? */
-const smoothOf = (g: GestureRead) => clamp01(1 - (g.ellipseErr - 0.035) / 0.06) * (convexOf(g) >= 3 ? 0.3 : 1);
+const smoothOf = (g: GestureRead) => clamp01(1 - (g.ellipseErr - 0.035) / 0.06) * (convexOf(g) >= 3 ? 0.3 : convexOf(g) === 2 ? 0.55 : 1);
 const aspectOf = (g: GestureRead) => g.ellipse.a / Math.max(1e-9, g.ellipse.b);
 /** Biais moyen des côtés entre coins, de 0° (côtés droits) à 45° (côtés en diagonale). */
 function sideSlant(g: GestureRead): number {
@@ -306,6 +308,41 @@ function sideSlant(g: GestureRead): number {
     s += Math.min(m, 90 - m);
   }
   return s / c.length;
+}
+
+/**
+ * Deux pointes : leur corde, et le décalage du centre du tracé par rapport au milieu des pointes, rapporté à la corde
+ * (0 : symétrique, une feuille ; vers 0,4 : un demi-cercle, dont le centre est loin du diamètre).
+ */
+function twoTips(g: GestureRead): { chord: number; off: number; bulge: number } | null {
+  const C = g.corners.filter((c) => c.convex);
+  if (C.length !== 2) return null;
+  const [a, b] = [C[0]!, C[1]!];
+  const chord = Math.hypot(b.x - a.x, b.y - a.y);
+  let [cx, cy] = [0, 0];
+  for (const p of g.pts) [cx, cy] = [cx + p.x / g.pts.length, cy + p.y / g.pts.length];
+  const off = Math.hypot(cx - (a.x + b.x) / 2, cy - (a.y + b.y) / 2) / Math.max(1e-9, chord);
+  // bombé de chaque côté de la corde : le moindre des deux (une feuille bombe des deux côtés, un demi-cercle d'un seul)
+  let [pos, neg] = [0, 0];
+  const [ux, uy] = [(b.x - a.x) / Math.max(1e-9, chord), (b.y - a.y) / Math.max(1e-9, chord)];
+  for (const p of g.pts) {
+    const d = (p.x - a.x) * -uy + (p.y - a.y) * ux;
+    [pos, neg] = [Math.max(pos, d), Math.max(neg, -d)];
+  }
+  return { chord, off, bulge: Math.min(pos, neg) / Math.max(1e-9, chord) };
+}
+/** Côtés d'un contour à quatre coins : combien sont presque horizontaux, combien penchent de 10 à 40° sur la verticale. */
+function sideKinds(g: GestureRead): { flat: number; lean: number } {
+  const C = g.corners;
+  let [flat, lean] = [0, 0];
+  for (let i = 0; i < C.length; i++) {
+    const [a, b] = [C[i]!, C[(i + 1) % C.length]!];
+    const d = (Math.abs(Math.atan2(b.y - a.y, b.x - a.x)) * 180) / Math.PI;
+    const fromH = Math.min(d, 180 - d);
+    if (fromH < 12) flat++;
+    else if (fromH > 50 && fromH < 80) lean++;
+  }
+  return { flat, lean };
 }
 
 /** Note d'un tracé pour une signature, de 0 (incompatible) à 1. */
@@ -327,7 +364,11 @@ export function scoreGesture(sig: GestureSig, g: GestureRead): number {
       s *= g.bumps.length === 1 ? (0.35 + 0.6 * clamp01((rise - 0.15) / 0.35)) * clamp01(1 - g.back * 3) : g.bumps.length === 2 ? 0.2 : 0;
     } else if (r === 'round') s *= clamp01((g.roundness - 0.35) / 0.45);
     // des renflements sans coin saillant : les bouffées se rejoignent par des creux (coins rentrants)
-    else if (r === 'puffy') s *= (g.lobes >= 3 ? 1 : 0.4) * (convexOf(g) >= 3 ? 0.3 : 1);
+    // (les creux entre bouffées sont des coins rentrants ; un seul creux et une pointe, c'est un cœur ; sans creux, une tache)
+    else if (r === 'puffy') {
+      const cc = g.corners.length - convexOf(g);
+      s *= (g.lobes >= 3 ? 1 : 0.4) * (convexOf(g) >= 3 ? 0.3 : 1) * (cc >= 2 ? 1 : 0.8) * (cc === 1 && convexOf(g) === 1 ? 0.5 : 1);
+    }
     // une ellipse : le contour la suit de près
     else if (r === 'smooth') s *= 0.1 + 0.9 * smoothOf(g);
     else if (r === 'even') s *= Math.max(0.15, clamp01(1 - (aspectOf(g) - 1.15) / 0.3));
@@ -342,6 +383,36 @@ export function scoreGesture(sig: GestureSig, g: GestureRead): number {
       s *= four ? (1 - 0.85 * smoothOf(g)) * (0.2 + 0.8 * al) : 0.05;
     }
     // des coins saillants, trois ou plus (polygones, étoiles) ; quatre coins droits vont d'abord au rectangle et au losange
+    // une forme libre fermée, sans coin saillant : d'autant plus qu'elle s'écarte d'une ellipse (une tache)
+    else if (r === 'blobby') s *= (convexOf(g) === 0 ? 1 : 0.2) * (0.45 + 0.45 * (1 - smoothOf(g))) * (g.lobes >= 3 && g.corners.length >= 3 ? 0.7 : 1);
+    // un creux (coin rentrant) et une pointe : un cœur
+    else if (r === 'notched') {
+      const cc = g.corners.length - convexOf(g);
+      s *= cc >= 1 && convexOf(g) >= 1 && convexOf(g) <= 2 ? (cc === 1 ? 1 : 0.5) * (convexOf(g) === 1 ? 1 : 0.6) : 0;
+    }
+    // une seule pointe, le reste arrondi : une goutte
+    else if (r === 'tipped') s *= convexOf(g) === 1 && g.corners.length === 1 ? 0.95 : convexOf(g) === 1 ? 0.4 : 0;
+    // deux pointes opposées, contour bombé des deux côtés : une feuille
+    else if (r === 'twotips') {
+      const t = twoTips(g);
+      s *= t && g.corners.length === 2 && g.fill >= 0.45 ? 0.95 * clamp01(1 - (t.off - 0.1) / 0.15) * clamp01((t.bulge - 0.06) / 0.08) : 0;
+    }
+    // deux pointes, peu de surface : un croissant
+    else if (r === 'crescent') {
+      const t = twoTips(g);
+      s *= t && g.corners.length === 2 ? 0.95 * clamp01((0.6 - g.fill) / 0.15) * clamp01((t.off - 0.08) / 0.1) : 0;
+    }
+    // deux coins, un côté droit et l'arc : le centre du tracé loin du diamètre
+    else if (r === 'halfround') {
+      const t = twoTips(g);
+      s *= t && g.corners.length === 2 && g.fill >= 0.5 ? 0.95 * clamp01((t.off - 0.08) / 0.08) : 0;
+    }
+    // quatre coins, deux côtés presque horizontaux et deux en biais : un parallélogramme
+    else if (r === 'slanted') {
+      const four = convexOf(g) === 4 && g.corners.length === 4;
+      const k = sideKinds(g);
+      s *= four ? (k.flat === 2 && k.lean === 2 ? 0.95 : 0.1) : 0.02;
+    }
     else if (r === 'cornered') s *= convexOf(g) >= 3 ? (1 - 0.85 * smoothOf(g)) * (convexOf(g) === 4 && g.corners.length === 4 ? 0.5 : 1) : 0.05;
   }
   return s;
