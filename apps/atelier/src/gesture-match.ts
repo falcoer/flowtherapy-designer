@@ -23,6 +23,8 @@ export interface GestureSig {
    * pied du trait (son point le plus bas, posé sur la marge basse quand il en est tout près) jusqu'à son sommet.
    */
   extent: 'down' | 'ground' | 'inside' | 'ends' | 'plant';
+  /** Poids de la note (1 par défaut) : une variante proposée après la forme habituelle pour le même tracé (la vague d'estampe après la vague). */
+  weight?: number;
   /** Règles de pertinence (chacune note le tracé de 0 à 1 ; la note finale est leur produit). */
   rules: ReadonlyArray<
     'horizontal' | 'wavy' | 'peaky' | 'arched' | 'round' | 'puffy' | 'smooth' | 'even' | 'long' | 'square' | 'diagonal' | 'cornered' | 'blobby' | 'notched' | 'tipped' | 'twotips' | 'crescent' | 'halfround' | 'slanted' | 'straight' | 'pathy' | 'flat' | 'rising' | 'zigzag' | 'coiled' | 'crossed' | 'upright' | 'trunk' | 'bent' | 'tiered' | 'armed' | 'petaled' | 'rayed' | 'fanned' | 'twoloops' | 'plus' | 'tailed' | 'balloon' | 'pennant' | 'serrated' | 'chevron' | 'almond'
@@ -731,7 +733,7 @@ export function scoreGesture(sig: GestureSig, g: GestureRead): number {
 export function rankGenerators<G extends { gesture?: GestureSig }>(gens: readonly G[], g: GestureRead, min = 0.25): Array<{ gen: G; score: number }> {
   return gens
     .filter((x) => x.gesture)
-    .map((gen) => ({ gen, score: scoreGesture(gen.gesture!, g) }))
+    .map((gen) => ({ gen, score: scoreGesture(gen.gesture!, g) * (gen.gesture!.weight ?? 1) }))
     .filter((c) => c.score >= min)
     .sort((a, b) => b.score - a.score);
 }

@@ -1,17 +1,112 @@
-import type { Pt } from '../model';
-import { evalExpr } from './expr';
-import { SHAPE_DEFS } from './defs';
-import { grow, pieces, type Grown, type Pieces, type ShapeDef, type Start } from './tree';
+import { assemble, flatPieces, type Pieces } from './assemble';
+import { evaluate, type Expr, type Vars } from './expr';
+import type { Pt } from './model';
+import { runModule, type Drawn, type ModuleDef, type Registry } from './pattern';
+import { polyline, type LineRepere } from './scatter';
 
 /*
- * Module de geste : d'un trait dessiné à main levée à une forme générée.
- *   1. lire le geste : sa zone, son allure (une houle = un trait horizontal qui oscille ; un trait simple ; une boucle fermée),
- *      ses bosses et leur place ;
- *   2. proposer les formes compatibles avec cette allure (la première est prise par défaut, on peut en changer) ;
- *   3. en tirer le réglage de base : le chemin de départ et une ancre par bosse, à l'échelle de la description ;
- *   4. enrichir par étapes, niveau de détail après niveau de détail, dans le temps de calcul accordé.
- * Le module ne connaît aucune forme : la liste des compatibilités (COMPATIBLE) fait le lien.
+ * Formes décrites en patterns (pattern.ts), prêtes à poser : une description complète (réglages exposés, chemin de départ,
+ * module et patterns, pièces, trait d'encre), son déploiement sur un chemin (une ligne droite, ou un trait dessiné et ses
+ * bosses), son rendu en pièces (assemble.ts) et la lecture d'un geste à main levée qui la fait naître.
+ * Ce sont des données : une description venue d'ailleurs ne peut que calculer (formules sans eval, expr.ts).
  */
+
+export interface ParamDef {
+  key: string;
+  name: string;
+  title?: string;
+  min: number;
+  max: number;
+  def: number;
+  step?: number;
+}
+
+export interface ShapeModule {
+  id: string;
+  name: string;
+  /** Réglages exposés ; les formules les lisent par leur clé, avec `seed` (graine), `detail` (1…4) et `time` (0..1, une boucle). */
+  params: ParamDef[];
+  /** Longueur du chemin de départ (une ligne horizontale) quand aucun tracé n'est donné ; un tracé y est ramené. */
+  base: Expr;
+  module: ModuleDef;
+  patterns: Registry;
+  /** Ordre des pièces, du fond vers le dessus. */
+  pieces: string[];
+  /**
+   * Rendu assemblé (une gravure) : chaque ensemble devient un seul chemin cerné d'un trait (`width`, en unités du dessin ; la
+   * formule peut lire `L`, la longueur du chemin de départ), lissé aux jonctions sur `smooth`. Absent : un aplat réuni par pièce.
+   */
+  outline?: { width: Expr; piece: string; smooth?: Expr };
+  /** Pièce de la nappe du fond (les bandes `under`) : le fond du rendu assemblé. */
+  ground?: string;
+  /** Plafond d'instances posées. */
+  max?: number;
+}
+
+/** Une ancre sur le chemin de départ : sa place (0..1 le long du chemin) et sa taille. */
+export interface Anchor {
+  s: number;
+  size: number;
+}
+/** Ce qu'un geste apporte : le chemin de départ (dans les unités de la description) et ses ancres. */
+export interface Start {
+  base?: Pt[];
+  anchors?: Anchor[];
+}
+
+export interface Grown {
+  drawn: Drawn;
+  /** Le chemin de départ et sa longueur. */
+  base: Pt[];
+  width: number;
+  /** Les réglages lus au déploiement. */
+  env: Vars;
+}
+
+const NONE = { rnd: () => 0, rw: () => 0 };
+/** Les réglages d'une description : ceux donnés, sinon ceux de départ, puis graine, détail et temps. */
+export function valuesOf(def: ShapeModule, values: Record<string, number> = {}): Vars {
+  const v: Vars = { seed: 1, detail: 3, time: 0 };
+  for (const p of def.params) v[p.key] = values[p.key] ?? p.def;
+  for (const k of ['seed', 'detail', 'time']) if (values[k] !== undefined) v[k] = values[k]!;
+  return v;
+}
+
+/**
+ * Déploie une description sur son chemin de départ (le tracé donné, ou une ligne horizontale de la longueur prévue) :
+ * le module pose ses briques, les patterns se déploient récursivement jusqu'au détail demandé.
+ * Les formules lisent aussi `unit` et `L` (longueur du chemin), `low` (son point le plus bas), `anchors` (nombre d'ancres)
+ * et les fonctions `anchor(k)` (place de l'ancre k, 0..1) et `anchorSize(k)`.
+ */
+export function grow(def: ShapeModule, values: Record<string, number> = {}, start: Start = {}): Grown {
+  const P = valuesOf(def, values);
+  const flat = Math.max(0.1, evaluate(def.base, P, NONE));
+  const base = start.base && start.base.length > 1 ? start.base : Array.from({ length: 65 }, (_, k) => ({ x: (flat * k) / 64, y: 0 }));
+  const guide = polyline(base);
+  const W = guide.length;
+  const anchors = start.anchors ?? [];
+  const env: Vars = { ...P, unit: W, L: W, low: Math.max(...base.map((p) => p.y)), anchors: anchors.length };
+  const pick = (k: number) => anchors[Math.max(0, Math.min(anchors.length - 1, Math.round(k)))];
+  const drawn = runModule(def.module, guide, {
+    frame: (f: LineRepere) => ({ px: f.p.x, py: f.p.y, dx: f.t.x, dy: f.t.y, nx: f.n.x, ny: f.n.y }),
+    inputs: env,
+    seed: Math.round(P.seed!),
+    registry: def.patterns,
+    fn: { anchor: (k) => pick(k)?.s ?? 0, anchorSize: (k) => pick(k)?.size ?? 0 },
+    max: def.max ?? 1500,
+  });
+  return { drawn, base, width: W, env };
+}
+
+/** Le rendu en pièces d'une forme déployée : assemblé (gravure) si la description le demande, sinon un aplat par pièce. */
+export function render(def: ShapeModule, g: Grown): Pieces {
+  if (!def.outline) return flatPieces(g.drawn.parts);
+  const e = { ...g.env, L: g.width };
+  const o = def.outline;
+  return assemble(g.drawn.parts, def.pieces, { width: evaluate(o.width, e, NONE), piece: o.piece, smooth: o.smooth === undefined ? 0 : evaluate(o.smooth, e, NONE) }, def.ground);
+}
+
+// --- geste : d'un trait dessiné à main levée à une forme générée ---
 
 export type Allure = 'houle' | 'trait' | 'boucle';
 
@@ -119,13 +214,16 @@ export function readGesture(raw: Pt[]): Gesture {
   return { allure: 'houle', box, path, baseline, bumps: bumps.filter((b) => b.height > th * 0.5) };
 }
 
-/** Les descriptions compatibles avec chaque allure, la première par défaut. */
-export const COMPATIBLE: Record<Allure, string[]> = { houle: ['vagueEstampe'], trait: ['plumeTrait'], boucle: [] };
-export const compatible = (g: Gesture): string[] => COMPATIBLE[g.allure];
+/** Les descriptions compatibles avec chaque allure (par identifiant), la première par défaut. */
+export function compatible(g: Gesture, defs: Record<string, ShapeModule & { allure?: Allure }>): string[] {
+  return Object.values(defs)
+    .filter((d) => d.allure === g.allure)
+    .map((d) => d.id);
+}
 
 /** Une forme prête à être déployée sur un geste : la description, le départ tiré du geste, et le retour vers la page. */
 export interface Materialized {
-  def: ShapeDef;
+  def: ShapeModule;
   values: Record<string, number>;
   start: Start;
   /** Des unités de la description vers celles du dessin. */
@@ -135,20 +233,19 @@ export interface Materialized {
 /**
  * Le réglage de base : le geste est mis à l'échelle de la description (sa largeur ou sa longueur devient celle du chemin
  * de départ prévu), et chaque bosse devient une ancre. La taille d'une ancre est calée sur une forme d'essai : on mesure
- * de combien la sous-forme ancrée s'élève et avance pour une taille de 1, et on en déduit la taille qui atteint le sommet dessiné.
+ * de combien la forme ancrée s'élève et avance pour une taille de 1, et on en déduit la taille qui atteint le sommet dessiné.
  */
-export function materialize(g: Gesture, name = compatible(g)[0], values: Record<string, number> = {}): Materialized | null {
-  const def = name ? SHAPE_DEFS[name] : undefined;
-  if (!def) return null;
-  const unit = evalExpr(def.base.length, Object.fromEntries(def.params.map((p) => [p.key, values[p.key] ?? p.def])), 1);
+export function materialize(g: Gesture, def: ShapeModule, values: Record<string, number> = {}): Materialized {
+  const unit = evaluate(def.base, valuesOf(def, values), NONE);
   if (g.allure === 'houle') {
     const k = unit / (g.box.x1 - g.box.x0 || 1);
     const o = { x: g.box.x0, y: g.box.y1 };
     const to = (p: Pt) => ({ x: (p.x - o.x) * k, y: (p.y - o.y) * k });
     const base = g.baseline.map(to);
     // forme d'essai : une seule ancre de taille 1 sur une ligne droite
-    const probe = grow(def, { ...values, detail: 1 }, 0, { base: [{ x: 0, y: 0 }, { x: 8, y: 0 }], anchors: [{ s: 0.5, size: 1 }] }).nodes[0];
-    const top = probe?.ring.reduce((best, p) => (p.y < best.y ? p : best), probe.ring[0]!);
+    const probe = grow(def, { ...values, detail: 1 }, { base: [{ x: 0, y: 0 }, { x: 8, y: 0 }], anchors: [{ s: 0.5, size: 1 }] });
+    const pts = probe.drawn.parts.filter((p) => p.depth === 0 && !p.under && !p.mark).flatMap((p) => p.ring);
+    const top = pts.reduce<Pt | undefined>((best, p) => (!best || p.y < best.y ? p : best), undefined);
     const [rise, reach] = top ? [Math.max(0.05, -top.y), top.x - 4] : [1, 0];
     const total = base.reduce((s, p, i) => (i ? s + dist(base[i - 1]!, p) : 0), 0) || 1;
     const sOf = (x: number) => {
@@ -185,7 +282,7 @@ export interface Refined {
  * d'après la précédente ; si elle ne tient pas dans le temps restant, on s'arrête sur la dernière étape finie.
  * Une image fixe reçoit un temps large, une image d'animation un temps court : elle aura moins de détail.
  */
-export function refine(m: Materialized, budgetMs: number, t = 0, maxDetail = 4, now: () => number = () => performance.now()): Refined {
+export function refine(m: Materialized, budgetMs: number, maxDetail = 4, now: () => number = () => performance.now()): Refined {
   const t0 = now();
   const steps: number[] = [];
   let best: Refined | null = null;
@@ -193,8 +290,8 @@ export function refine(m: Materialized, budgetMs: number, t = 0, maxDetail = 4, 
     const last = steps[steps.length - 1];
     if (best && last !== undefined && now() - t0 + last * 2.5 > budgetMs) break;
     const a = now();
-    const grown = grow(m.def, { ...m.values, detail }, t, m.start);
-    const p = pieces(m.def, grown);
+    const grown = grow(m.def, { ...m.values, detail }, m.start);
+    const p = render(m.def, grown);
     steps.push(now() - a);
     best = { grown, pieces: p, detail, steps: [...steps] };
   }

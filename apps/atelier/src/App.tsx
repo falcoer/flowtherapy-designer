@@ -13,7 +13,7 @@ import { allStamps, stampOf, stampSvg, type StampDef } from './stamps';
 import { CoupePanel, Dots } from './coupe';
 import { Frise, scrub } from './frise';
 import { meshOf, unwarp } from './warp';
-import { animRatio, animTime, forPart, generatorOf, withActs, GENERATORS, SHAPE_GENERATORS, glyphCut, hasAnim, newAnim, newRig, setAnimTime, setAnimTiming, timingOf, totalOf, type Anim, type Generator } from './anim';
+import { animRatio, animTime, forPart, generatorOf, withActs, FORM_GENERATORS, GENERATORS, SHAPE_GENERATORS, glyphCut, hasAnim, newAnim, newRig, setAnimTime, setAnimTiming, timingOf, totalOf, type Anim, type Generator } from './anim';
 import { RigOverlay } from './rig-ui';
 import { GuideOverlay } from './guide-ui';
 import { ViewRing } from './views-ui';
@@ -7654,6 +7654,17 @@ export function App() {
                       </div>
                     </div>
                   ))}
+                  <div className="forms-fam">
+                    <div className="b-title">Générées</div>
+                    <div className="add-grid forms-grid">
+                      {FORM_GENERATORS.map((g) => (
+                        <button key={g.kind} onClick={() => void addAnim(g)} title={`${g.name} : ${g.hint ?? 'se règle ensuite'}`}>
+                          <AnimGlyph gen={g} />
+                          {g.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <div className="forms-fam">
                     <div className="b-title">Animées</div>
                     <div className="add-grid forms-grid">
