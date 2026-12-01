@@ -249,7 +249,13 @@ const palmSpec = (): Spec => ({
   ],
   moves: [{ id: 'sway', name: 'Brise', note: 'les palmes ondulent et le tronc ploie', loop: true, cycle: 2, start: false }, COMMON_PLANT[1]!],
   probes: [0.25, 0.75],
-  geom: (a, mo) => {
+  // tronc, palmes, noix : trois pièces à colorer chacune (les noix devant les palmes, les palmes devant le haut du tronc)
+  parts: [
+    { id: 'trunk', name: 'Tronc' },
+    { id: 'fronds', name: 'Palmes', tint: 1 },
+    { id: 'nuts', name: 'Noix de coco', tint: 2 },
+  ],
+  geom: (a, mo, part) => {
     const s = typeof a.path === 'string' ? a.path : '';
     const read = s ? s.split(';').map((xy) => { const [x, y] = xy.split(',').map(Number); return { x: x!, y: y! }; }) : [];
     const P = read.length >= 2 && read.every((p) => Number.isFinite(p.x + p.y)) ? read : PALM_PATH;
@@ -276,17 +282,18 @@ const palmSpec = (): Spec => ({
     const top = T.at(-1)!;
     const n = clamp(Math.round(numOf(a, 'fronds', 6)), 4, 9);
     const reach = 0.25 + 0.3 * unit(a, 'reach', 0.5);
-    const parts: MultiPolygon[] = [trunk];
+    const fronds: MultiPolygon[] = [];
     for (let i = 0; i < n; i++) {
       // palmes en éventail, du côté gauche au côté droit, qui retombent ; la brise les agite
       const u = n === 1 ? 0.5 : i / (n - 1);
       const ang = -Math.PI + 0.15 + (Math.PI - 0.3) * u + 0.12 * sw * Math.sin(3 * u + 1);
       const droop = 0.35 * (1 - Math.sin(Math.PI * u) * 0.8);
       const tip = { x: top.x + Math.cos(ang) * reach, y: top.y + Math.sin(ang) * reach + droop * reach };
-      parts.push(blade(top, tip, reach * 0.26, Math.cos(ang) > 0 ? -0.12 : 0.12));
+      fronds.push(blade(top, tip, reach * 0.26, Math.cos(ang) > 0 ? -0.12 : 0.12));
     }
-    if (numOf(a, 'nuts', 1) > 0) for (const dx of [-0.04, 0.035]) parts.push(oval(top.x + dx, top.y + 0.04, 0.032, 0.032, 0, 20));
-    return plantMotion(uni(parts), { ...mo, sway: -1 });
+    const nuts: MultiPolygon[] = numOf(a, 'nuts', 1) > 0 ? [-0.04, 0.035].map((dx) => oval(top.x + dx, top.y + 0.04, 0.032, 0.032, 0, 20)) : [];
+    const pick = part === 'trunk' ? [trunk] : part === 'fronds' ? fronds : part === 'nuts' ? nuts : [trunk, ...fronds, ...nuts];
+    return pick.length ? plantMotion(uni(pick), { ...mo, sway: -1 }) : [];
   },
   sig: { input: 'open', extent: 'plant', rules: ['upright', 'bent'] },
   read: (_a, g, ext) => {

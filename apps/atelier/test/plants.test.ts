@@ -43,7 +43,9 @@ describe('végétaux (lot 5)', () => {
   it('chaque forme, à chaque style : une seule pièce, des réglages qui la changent', () => {
     for (const k of KINDS) {
       const g = SHAPE_GENERATORS[k]!;
-      expect(g.parts, k).toBeUndefined();
+      // le palmier se pose en pièces (tronc, palmes, noix) ; les autres d'un seul tenant
+      if (k === 'palm') expect(g.parts?.map((x) => x.id)).toEqual(['trunk', 'fronds', 'nuts']);
+      else expect(g.parts, k).toBeUndefined();
       for (const p of g.presets!) expect(cutOf(k, p.set).length, `${k} ${p.name}`).toBeGreaterThan(30);
       const base = cutOf(k);
       for (const p of g.params.filter((x) => x.type === 'range' || x.type === 'steps' || x.type === 'check')) {
@@ -52,6 +54,17 @@ describe('végétaux (lot 5)', () => {
         expect(cutOf(k, { [p.key]: v }), `${k} ${p.key}`).not.toBe(base);
       }
     }
+  });
+
+  it('palmier en pièces : chacune sa découpe, la forme entière sans pièce, les noix retirées', () => {
+    const whole = cutOf('palm');
+    const trunk = cutOf('palm', { part: 'trunk' });
+    const fronds = cutOf('palm', { part: 'fronds' });
+    const nuts = cutOf('palm', { part: 'nuts' });
+    for (const c of [trunk, fronds, nuts]) expect(c.length).toBeGreaterThan(30);
+    expect(new Set([whole, trunk, fronds, nuts]).size).toBe(4);
+    expect(cutOf('palm', { part: 'nuts', nuts: 0 })).toBe('');
+    expect(cutOf('palm', { part: 'leaf' })).toBe('');
   });
 
   it('chaque geste bouge la forme puis revient au repos ; le cadre ne bouge pas', () => {

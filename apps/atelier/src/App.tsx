@@ -2124,6 +2124,8 @@ export function App() {
     return true;
   };
   const closeGestMenu = () => {
+    stopGestEdge();
+    gestShift.current = 0;
     setGestMenu(null);
     sketch.current = null;
     redraw();
@@ -2147,12 +2149,58 @@ export function App() {
         L.gest = g;
         navigator.vibrate?.(10);
         // la plus pertinente est posée tout de suite ; glisser de côté sans relâcher en choisit une autre
+        gestShift.current = 0;
+        stopGestEdge();
         pickGesture(kinds[0]!, { read: g, kinds, placed: [], picked: null, x0: x });
       }, gesturePause),
     };
   };
   /** Pas (pixels d'écran) d'une case du menu à l'autre quand on glisse sans relâcher. */
-  const GEST_STEP = 70;
+  const GEST_STEP = 56;
+  /** Pas le plus court : en deçà, le doigt tremble d'une forme à l'autre. */
+  const GEST_STEP_MIN = 18;
+  /** Bande du bord de l'écran où le doigt arrêté fait défiler le menu (pixels). */
+  const GEST_EDGE = 32;
+  /** Cases gagnées en gardant le doigt au bord de l'écran (le menu continue de défiler). */
+  const gestShift = useRef(0);
+  const gestEdge = useRef<{ timer: number; dir: number; x: number } | null>(null);
+  const stopGestEdge = () => {
+    if (gestEdge.current) clearInterval(gestEdge.current.timer);
+    gestEdge.current = null;
+  };
+  /** Case du menu sous le doigt : glisser de côté sans relâcher, le pas resserré quand la place manque ; au bord de l'écran, le menu continue de défiler. */
+  const gestIndex = (x: number) => {
+    const M = gestMenuRef.current!;
+    const room = window.innerWidth - 12 - M.x0;
+    const step = M.kinds.length > 1 ? Math.max(GEST_STEP_MIN, Math.min(GEST_STEP, room / (M.kinds.length - 1 + 0.5))) : GEST_STEP;
+    const raw = 1 + Math.round((x - M.x0) / step);
+    // le décalage gagné au bord est rogné aux extrémités : revenir en arrière répond tout de suite
+    gestShift.current = Math.max(-raw, Math.min(M.kinds.length - raw, gestShift.current));
+    return Math.max(0, Math.min(M.kinds.length, raw + gestShift.current));
+  };
+  const gestSlide = (x: number) => {
+    const M = gestMenuRef.current;
+    if (!M) return;
+    const i = gestIndex(x);
+    pickGesture(i ? M.kinds[i - 1]! : null);
+    const dir = x > window.innerWidth - GEST_EDGE ? 1 : x < GEST_EDGE ? -1 : 0;
+    if (!dir) return stopGestEdge();
+    if (gestEdge.current?.dir === dir) {
+      gestEdge.current.x = x;
+      return;
+    }
+    stopGestEdge();
+    const E = { dir, x, timer: 0 };
+    E.timer = window.setInterval(() => {
+      const M2 = gestMenuRef.current;
+      if (!M2) return stopGestEdge();
+      gestShift.current += E.dir;
+      const j = gestIndex(E.x);
+      navigator.vibrate?.(5);
+      pickGesture(j ? M2.kinds[j - 1]! : null);
+    }, 320);
+    gestEdge.current = E;
+  };
   /** Pose la forme choisie à la place du tracé (ou rien : `kind` nul). Chaque choix s'annule. */
   const pickGesture = (kind: string | null, M0?: NonNullable<typeof gestMenu>) => {
     const M = M0 ?? gestMenuRef.current;
@@ -3853,11 +3901,7 @@ export function App() {
       }
     } else if (L.kind === 'sketch' && L.gest) {
       // menu ouvert, pointe toujours posée : glisser de côté passe d'une forme à l'autre (« Aucune » à gauche de la première)
-      const M = gestMenuRef.current;
-      if (M) {
-        const i = Math.max(0, Math.min(M.kinds.length, 1 + Math.round((e.clientX - M.x0) / GEST_STEP)));
-        pickGesture(i ? M.kinds[i - 1]! : null);
-      }
+      gestSlide(e.clientX);
     } else if (L.kind === 'sketch' && L.page) {
       const events = (e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent]) as PointerEvent[];
       for (const ev of events) {
@@ -7596,21 +7640,35 @@ export function App() {
       )}
       {gestMenu && (
         <div className="gest-menu" role="listbox" aria-label="Formes compatibles avec le tracé : glisser de côté sans relâcher pour choisir">
+          <div className="gest-name">{gestMenu.picked ? (GESTURE_GENS.find((x) => x.kind === gestMenu.picked)?.name ?? '') : 'Aucune forme'}</div>
           <div className="gest-list">
-            {[null, ...gestMenu.kinds].map((k) => (
-              <button
-                key={k ?? '-'}
-                role="option"
-                aria-selected={gestMenu.picked === k}
-                className={gestMenu.picked === k ? 'on' : ''}
-                ref={(el) => {
-                  if (el && gestMenu.picked === k) el.scrollIntoView({ block: 'nearest', inline: 'center' });
-                }}
-                onClick={() => pickGesture(k)}
-              >
-                {k ? GESTURE_GENS.find((x) => x.kind === k)!.name : 'Aucune'}
-              </button>
-            ))}
+            {[null, ...gestMenu.kinds].map((k) => {
+              const gen = k ? GESTURE_GENS.find((x) => x.kind === k) : undefined;
+              const name = gen?.name ?? 'Aucune';
+              return (
+                <button
+                  key={k ?? '-'}
+                  role="option"
+                  aria-selected={gestMenu.picked === k}
+                  aria-label={name}
+                  title={name}
+                  className={gestMenu.picked === k ? 'on' : ''}
+                  ref={(el) => {
+                    if (el && gestMenu.picked === k) el.scrollIntoView({ block: 'nearest', inline: 'center' });
+                  }}
+                  onClick={() => pickGesture(k)}
+                >
+                  {gen ? (
+                    <AnimGlyph gen={gen} />
+                  ) : (
+                    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden>
+                      <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="1.6" />
+                      <path d="M6.5 17.5 17.5 6.5" stroke="currentColor" strokeWidth="1.6" />
+                    </svg>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

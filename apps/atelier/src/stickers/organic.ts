@@ -117,7 +117,13 @@ export interface Spec {
   moves: Gesture[];
   /** Avancées d'essai des gestes propres pour le cadre (le cadre les contient toutes). */
   probes?: number[];
-  geom: (a: Anim, mo: Motion) => MultiPolygon;
+  /**
+   * Géométrie de la forme. Avec `parts`, `part` demande une seule pièce (son identifiant) ; absent, la forme entière
+   * (vignette, cadre, anciens documents posés d'un seul tenant).
+   */
+  geom: (a: Anim, mo: Motion, part?: string) => MultiPolygon;
+  /** Pièces de la forme posée (Generator.parts) : chacune sa couche, sa teinte, son bord ; elles restent solidaires. */
+  parts?: Generator['parts'];
   sig: GestureSig;
   /** Réglages lus dans le tracé (la boîte suit la forme obtenue). */
   read: (a: Anim, g: GestureRead, ext: Extent) => Partial<Anim>;
@@ -168,13 +174,15 @@ export function make(spec: Spec): Generator {
     return f;
   };
   const cut = (a: Anim, _phase: number, g: Progress, ctx: Context): string => {
-    const part = typeof a.part === 'string' ? a.part : '';
-    if (part && part !== 'body') return '';
+    const part0 = typeof a.part === 'string' ? a.part : '';
+    // une pièce inconnue ne dessine rien ; une forme en pièces posée d'un seul tenant (sans pièce) se dessine entière
+    const part = spec.parts?.some((p) => p.id === part0) ? part0 : undefined;
+    if (part0 && !part && part0 !== 'body') return '';
     const { mo, scale } = motionOf(spec, g, ctx);
-    return cached(`or|${spec.kind}|${keyOf(a)}|${JSON.stringify(mo)}|${scale}`, () => {
+    return cached(`or|${spec.kind}|${part ?? ''}|${keyOf(a)}|${JSON.stringify(mo)}|${scale}`, () => {
       const f = frameOf(a);
       if (scale <= 0.001) return '';
-      const geom = scaleGeom(spec.geom(a, mo), scale, { x: f.x0 + f.w / 2, y: f.y0 + f.h / 2 });
+      const geom = scaleGeom(spec.geom(a, mo, part), scale, { x: f.x0 + f.w / 2, y: f.y0 + f.h / 2 });
       const rs = rings(geom).map((R) => R.map((p) => ({ x: (p.x - f.x0) / f.w, y: (p.y - f.y0) / f.h })));
       return ringsToPath(rs, 0.0003, 30, false);
     });
@@ -210,6 +218,7 @@ export function make(spec: Spec): Generator {
     fromGesture,
     hint: spec.hint,
     size: spec.size,
+    ...(spec.parts ? { parts: spec.parts } : {}),
   };
 }
 
