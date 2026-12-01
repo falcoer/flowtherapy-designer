@@ -1,3 +1,4 @@
+import { birdFromGesture } from './badges';
 import { ringsToPath } from '../cut';
 import { cached, frac, numOf, type Anim, type Generator, type Param, type Preset, type Progress, type Warp } from './kit';
 
@@ -485,4 +486,7 @@ export const bird: Generator = {
     return f.w / f.h;
   },
   glyphPhase: 0.1,
+  // un V tracé : l'oiseau en vol, l'envergure sur le trait
+  gesture: { input: 'open', extent: 'inside', rules: ['chevron'] },
+  fromGesture: (a, g) => birdFromGesture(bird.ratio)(a, g),
 };

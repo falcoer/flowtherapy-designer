@@ -1,3 +1,4 @@
+import { eyeFromGesture } from './badges';
 import polygonClipping from 'polygon-clipping';
 import { ringsToPath } from '../cut';
 import type { Pt } from '../model';
@@ -245,4 +246,7 @@ export const eye: Generator = {
   spill: (a) => a.part === 'lashes',
   ratio: () => 1 / EYE_H,
   size: 0.6,
+  // une amande couchée : l'œil, ouvert selon sa hauteur
+  gesture: { input: 'closed', extent: 'inside', rules: ['almond'] },
+  fromGesture: (a, g) => eyeFromGesture(eye.ratio, EYE_H)(a, g),
 };
