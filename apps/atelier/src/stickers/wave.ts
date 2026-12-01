@@ -2,7 +2,7 @@ import polygonClipping, { type MultiPolygon, type Polygon } from 'polygon-clippi
 import { ringsToPath } from '../cut';
 import type { Pt } from '../model';
 import { runModule } from '../pattern';
-import { scatterAlong, type Guide as Along } from '../scatter';
+import { mix, scatterAlong, type Guide as Along } from '../scatter';
 import { FOAM_MODULES, FOAM_PATTERNS } from './wave-foam';
 import type { Extent, GestureRead } from '../gesture-match';
 import { cached, frac, numOf, type Anim, type Context, type Generator, type Param, type Preset, type Progress } from './kit';
@@ -19,9 +19,11 @@ import { cached, frac, numOf, type Anim, type Context, type Generator, type Para
  * Unité : une vague moyenne mesure 1 de large ; y vers le bas, le niveau des creux à y = 0.
  */
 
-type Foam = 'none' | 'round' | 'volute' | 'diffuse' | 'claw' | 'froth';
+type Foam = 'none' | 'round' | 'volute' | 'diffuse' | 'claw' | 'claws' | 'talons' | 'lace' | 'froth';
 type Lines = 'none' | 'print' | 'contour' | 'glint';
-const FOAMS = ['none', 'round', 'volute', 'diffuse', 'claw', 'froth'] as const;
+const FOAMS = ['none', 'round', 'volute', 'diffuse', 'claw', 'claws', 'talons', 'lace', 'froth'] as const;
+/** Écumes ramifiées (griffes en doigts) : tirées de leur propre graine, en répartition irrégulière. */
+const RAMIFIED = new Set<Foam>(['claws', 'talons', 'lace']);
 const LINES = ['none', 'print', 'contour', 'glint'] as const;
 
 interface Morph {
@@ -35,6 +37,12 @@ interface Morph {
   foamS: number;
   volT: number;
   volN: number;
+  /** Écume ramifiée : niveaux et nombre de doigts des griffes. */
+  foamR: number;
+  /** Écume ramifiée : grappes et trous le long de la crête, taille qui ondule. */
+  foamJ: number;
+  /** Écume ramifiée : autre tirage de l'écume seule, les vagues restent. */
+  foamSeed: number;
   shade: number;
   chaos: number;
   seed: number;
@@ -59,6 +67,9 @@ const DEF = {
   foamS: 0.5,
   volT: 2,
   volN: 0.5,
+  foamR: 0.5,
+  foamJ: 0.6,
+  foamSeed: 1,
   shade: 0.35,
   chaos: 0.6,
   seed: 1,
@@ -81,6 +92,9 @@ function morphOf(a: Anim): Morph {
     foamS: unit(a, 'foamS', DEF.foamS),
     volT: Math.max(1, Math.min(8, Math.round(numOf(a, 'volT', DEF.volT)))),
     volN: unit(a, 'volN', DEF.volN),
+    foamR: unit(a, 'foamR', DEF.foamR),
+    foamJ: unit(a, 'foamJ', DEF.foamJ),
+    foamSeed: Math.max(1, Math.min(30, Math.round(numOf(a, 'foamSeed', DEF.foamSeed)))),
     shade: unit(a, 'shade', DEF.shade),
     chaos: unit(a, 'chaos', DEF.chaos),
     seed: Math.max(1, Math.min(30, Math.round(numOf(a, 'seed', DEF.seed)))),
@@ -462,19 +476,27 @@ function skinOf(g: WaveGeo, h: number): Guide[] {
 export const FOAM_FROM_PATTERNS = { on: true };
 /** Les caches distinguent les deux écumes (pour la comparaison). */
 const foamKey = () => (FOAM_FROM_PATTERNS.on ? 'p' : 'a');
-function foamOf(m: Morph, G: Guide[], h: number, r: () => number): MultiPolygon {
-  if (!FOAM_FROM_PATTERNS.on) return foamOfLegacy(m, G, h, r);
-  if (m.foam === 'none' || m.foamS < 0.01) return NONE;
+/** L'écume d'une vague, en morceaux à réunir avec ceux des autres vagues. */
+function foamOf(m: Morph, G: Guide[], h: number, r: () => number, i: number, shades: MultiPolygon[]): MultiPolygon[] {
+  if (!FOAM_FROM_PATTERNS.on && !RAMIFIED.has(m.foam)) return [foamOfLegacy(m, G, h, r)];
+  if (m.foam === 'none' || m.foamS < 0.01) return [];
   const mod = FOAM_MODULES[m.foam];
-  if (!mod) return NONE;
+  if (!mod) return [];
   const L = lengths(G);
+  // les écumes ramifiées tirent leurs trois suites (place, forme, déformation) de leur graine, par vague ;
+  // les autres gardent la suite unique de la vague (rendu inchangé)
+  const ram = RAMIFIED.has(m.foam);
   const d = runModule(mod, along(G, L), {
     frame: (g) => ({ px: g.p.x, py: g.p.y, dx: g.d.x, dy: g.d.y, nx: g.n.x, ny: g.n.y, w: g.w, room: g.room }),
-    inputs: { foamS: m.foamS, volT: m.volT, volN: m.volN, h },
-    rand: r,
+    inputs: { foamS: m.foamS, volT: m.volT, volN: m.volN, h, ram: m.foamR, irr: m.foamJ, roll: 0.3 },
+    rand: ram ? undefined : r,
+    seed: ram ? mix(m.seed, m.foamSeed, i) : undefined,
     registry: FOAM_PATTERNS,
   });
-  return minus(union(...d.pieces.map(poly)), d.holes.length ? union(...d.holes.map(poly)) : NONE);
+  // écume ramifiée : ses pièces brutes, réunies une seule fois avec celles des autres vagues (deux fois moins de calcul)
+  shades.push(...d.shades.map((p) => [poly(p)]));
+  if (ram && !d.holes.length) return d.pieces.map((p) => [poly(p)]);
+  return [minus(union(...d.pieces.map(poly)), d.holes.length ? union(...d.holes.map(poly)) : NONE)];
 }
 function foamOfLegacy(m: Morph, G: Guide[], h: number, r: () => number): MultiPolygon {
   if (m.foam === 'none' || m.foamS < 0.01) return NONE;
@@ -690,6 +712,8 @@ interface Built {
   water: MultiPolygon;
   shade: MultiPolygon;
   foam: MultiPolygon;
+  /** Seconde teinte de l'écume (le dessous des langues ramifiées), posée sur l'écume. */
+  foamShade: MultiPolygon;
   lines: MultiPolygon;
   W: number;
   D: number;
@@ -703,6 +727,7 @@ function build(m: Morph, mo: Motion): Built {
   const water: MultiPolygon[] = [];
   const shade: Polygon[] = [];
   const foam: MultiPolygon[] = [];
+  const foamShade: MultiPolygon[] = [];
   const lines: Polygon[] = [];
   let big: Built['big'] = [0, -1, 1, 0];
   let bigH = -1;
@@ -737,7 +762,7 @@ function build(m: Morph, mo: Motion): Built {
         if (g.lip) shade.push(poly([...g.spine.slice(g.lipFrom), ...g.inner.slice(g.lipFrom).reverse()]));
       }
       const G = skinOf(g, o.h);
-      foam.push(foamOf(m, G, o.h * o.foam, r));
+      foam.push(...foamOf(m, G, o.h * o.foam, r, o.i, foamShade));
       lines.push(...linesOf(m, G, o, D, r));
       const cr = g.top[g.crest]!;
       if (copy === 0 && o.h > bigH) {
@@ -748,10 +773,12 @@ function build(m: Morph, mo: Motion): Built {
   }
   const clip: MultiPolygon = [poly([{ x: 0, y: -50 }, { x: W, y: -50 }, { x: W, y: 50 }, { x: 0, y: 50 }])];
   const wat = inter(uni(water), clip);
+  const fo = inter(uni(foam), clip);
   return {
     water: wat,
     shade: inter(shade.length ? union(...shade) : NONE, wat),
-    foam: inter(uni(foam), clip),
+    foam: fo,
+    foamShade: foamShade.length ? inter(uni(foamShade), fo) : NONE,
     lines: inter(lines.length ? union(...lines) : NONE, wat),
     W,
     D,
@@ -823,14 +850,14 @@ function cut(a: Anim, _phase: number, g: Progress, ctx: Context): string {
   return cached(`wv|${foamKey()}|${part}|${keyOf(m)}|${mo.swell}|${mo.brk}|${mo.roll}|${mo.swellOn}`, () => {
     const f = frameOf(m);
     const b = built(m, mo);
-    const geom = part === 'water' ? b.water : part === 'shade' ? b.shade : part === 'foam' ? b.foam : part === 'lines' ? b.lines : uni([minus(b.water, b.lines), b.foam]);
+    const geom = part === 'water' ? b.water : part === 'shade' ? b.shade : part === 'foam' ? b.foam : part === 'foamShade' ? b.foamShade : part === 'lines' ? b.lines : uni([minus(b.water, b.lines), b.foam]);
     const rs = rings(geom).map((R) => R.map((p) => ({ x: (m.mirror ? f.w - p.x : p.x) / f.w, y: (p.y - f.y0) / f.h })));
     return ringsToPath(rs, 0.0003, 30, false);
   });
 }
 
 /** Les bulles de l'écume, de l'enroulement, de la crête et des lignes zooment sur la crête de la plus grande vague. */
-const FOCUS = new Set(['foam', 'foamS', 'volT', 'volN', 'curl', 'sharp', 'lines', 'shade']);
+const FOCUS = new Set(['foam', 'foamS', 'volT', 'volN', 'foamR', 'foamJ', 'foamSeed', 'curl', 'sharp', 'lines', 'shade']);
 function focus(a: Anim, key: string) {
   if (!FOCUS.has(key)) return undefined;
   const m = morphOf(a);
@@ -843,7 +870,7 @@ function focus(a: Anim, key: string) {
 const shape = (key: string, name: string, title: string, def: number): Param => ({ key, name, title, type: 'range', min: 0, max: 1, def, reshape: true });
 
 const PRESETS: Preset[] = [
-  { id: 'kanagawa', name: 'Kanagawa', set: { foam: 'volute', lines: 'print', count: 3, height: 0.8, depth: 0.3, curl: 0.85, sharp: 0.3, foamS: 0.55, shade: 0.35, chaos: 0.6 } },
+  { id: 'kanagawa', name: 'Kanagawa', set: { foam: 'claws', foamR: 0.5, foamJ: 0.6, lines: 'print', count: 3, height: 0.8, depth: 0.3, curl: 0.85, sharp: 0.3, foamS: 0.55, shade: 0.35, chaos: 0.6 } },
   { id: 'frieze', name: 'Frise', set: { foam: 'none', lines: 'contour', count: 4, height: 0.4, depth: 0.35, curl: 0.6, sharp: 0, foamS: 0.3, shade: 0.5, chaos: 0.25 } },
   { id: 'cartoon', name: 'Dessin animé', set: { foam: 'round', lines: 'contour', count: 2, height: 0.75, depth: 0.3, curl: 0.7, sharp: 0.1, foamS: 0.65, shade: 0.45, chaos: 0.5 } },
   { id: 'real', name: 'Mer réaliste', set: { foam: 'diffuse', lines: 'glint', count: 7, height: 0.22, depth: 0.45, curl: 0.12, sharp: 0.75, foamS: 0.35, shade: 0.4, chaos: 0.7 } },
@@ -898,6 +925,9 @@ export const wave: Generator = {
         { id: 'diffuse', name: 'Diffuse' },
         { id: 'volute', name: 'Volutes' },
         { id: 'claw', name: 'Ciselée' },
+        { id: 'claws', name: 'Griffes' },
+        { id: 'talons', name: 'Serres' },
+        { id: 'lace', name: 'Dentelle' },
         { id: 'froth', name: 'Mousseuse' },
       ],
     },
@@ -921,6 +951,9 @@ export const wave: Generator = {
     shape('foamS', 'Taille écume', 'Taille de l’écume sur les crêtes', DEF.foamS),
     { key: 'volT', name: 'Tours volutes', title: 'Écume en volutes : longueur de chaque crochet, en quarts de tour (2 = ½ tour, 4 = 1 tour, 8 = 2 tours)', type: 'steps', min: 1, max: 8, def: DEF.volT, reshape: true },
     shape('volN', 'Nb volutes', 'Écume en volutes : nombre de boucles le long de la crête (serrées ou espacées)', DEF.volN),
+    shape('foamR', 'Ramification', 'Écume en griffes, serres ou dentelle : niveaux de doigts et nombre de doigts par griffe', DEF.foamR),
+    shape('foamJ', 'Irrégularité', 'Écume en griffes, serres ou dentelle : griffes en grappes et trous le long de la crête, tailles qui varient (0 = régulier)', DEF.foamJ),
+    { key: 'foamSeed', name: 'Graine écume', title: 'Écume en griffes, serres ou dentelle : autre tirage de l’écume seule (les vagues ne bougent pas)', type: 'steps', min: 1, max: 30, def: DEF.foamSeed, reshape: true },
     { key: 'shade', name: 'Creux', title: 'Largeur de la face ombrée et du dessous de la lèvre (pièce « Creux »)', type: 'range', min: 0, max: 1, def: DEF.shade },
     shape('chaos', 'Aléatoire', 'Écarts de largeur, de hauteur et d’enroulement d’une vague à l’autre', DEF.chaos),
     { key: 'seed', name: 'Graine', title: 'Autre tirage de la suite de vagues et de leur écume', type: 'steps', min: 1, max: 30, def: DEF.seed, reshape: true },
@@ -936,6 +969,8 @@ export const wave: Generator = {
     { id: 'shade', name: 'Creux', tint: 1 },
     { id: 'foam', name: 'Écume', tint: 2 },
     { id: 'lines', name: 'Lignes', tint: 2 },
+    // écumes ramifiées : le dessous des langues et de l'artère, dans une seconde teinte (vide pour les autres écumes)
+    { id: 'foamShade', name: 'Écume ombrée', tint: 1 },
   ],
   cut,
   focus,

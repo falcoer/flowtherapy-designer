@@ -29,6 +29,28 @@ describe('vague paramétrable', () => {
     expect(cutOf({ ...a, foam: 'none' }, 'foam')).toBe('');
   });
 
+  it('écumes ramifiées : griffes, serres, dentelle, irrégulières et reproductibles', () => {
+    const a = newAnim(wave, wave.presets!.find((p) => p.id === 'kanagawa')!.set);
+    expect(a.foam).toBe('claws');
+    const rings = (s: string) => (s.match(/M/g) ?? []).length;
+    for (const foam of ['claws', 'talons', 'lace']) {
+      const b = { ...a, foam };
+      const f = cutOf(b, 'foam');
+      expect(f.length, foam).toBeGreaterThan(200);
+      expect(cutOf(b, 'foam'), foam).toBe(f);
+      // une autre graine d'écume redessine l'écume
+      expect(cutOf({ ...b, foamSeed: 5 }, 'foam'), foam).not.toBe(f);
+    }
+    const c = { ...a, foam: 'claws' };
+    expect(cutOf({ ...c, foamJ: 0 }, 'foam')).not.toBe(cutOf({ ...c, foamJ: 1 }, 'foam'));
+    // plus de ramification, plus de contour
+    expect(cutOf({ ...c, foamR: 1 }, 'foam').length).toBeGreaterThan(cutOf({ ...c, foamR: 0 }, 'foam').length);
+    expect(rings(cutOf(c, 'foam'))).toBeGreaterThan(0);
+    // seconde teinte : le dessous des langues, seulement pour les écumes ramifiées
+    expect(cutOf(c, 'foamShade').length).toBeGreaterThan(100);
+    expect(cutOf({ ...c, foam: 'volute' }, 'foamShade')).toBe('');
+  }, 60000);
+
   it('la découpe reste dans sa boîte', () => {
     const a = newAnim(wave);
     const nums = cutOf(a).match(/-?\d+(\.\d+)?/g)!.map(Number);

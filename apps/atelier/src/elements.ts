@@ -2,13 +2,14 @@ import type { ElementSheet, ElementStore, ExtraEngine } from '@ftd/core';
 import type { BrushKind, EdgeElementStyle, Stroke } from './model';
 import type { Matter } from './particles';
 import type { Ramify } from './ramify';
+import { foamModelOf } from './stickers/wave-foam';
 
 /**
  * Éléments : ce que l'on peint (eau, feu, poussière, acrylique). L'utilisateur choisit un élément,
  * puis un jeu de paramètres, puis affine aux potards ; le moteur qui calcule (`brush`) est un détail
  * de la fiche. « Matière » reste le mot du support des objets.
  */
-export type ElementId = 'acrylic' | 'aquarelle' | 'spray' | 'water' | 'dust' | 'glitter' | 'light' | 'smoke' | 'spark' | 'burn' | 'branch' | 'bolt' | 'frost' | 'fire' | 'hair';
+export type ElementId = 'acrylic' | 'aquarelle' | 'spray' | 'water' | 'foam' | 'dust' | 'glitter' | 'light' | 'smoke' | 'spark' | 'burn' | 'branch' | 'bolt' | 'frost' | 'fire' | 'hair';
 
 /** Réglages d'un trait que les potards d'un élément peuvent porter (tous entre 0 et 1, sauf `bend` entre −1 et 1). */
 export type ParamKey = 'focus' | 'bend' | 'density' | 'pool' | 'branches' | 'converge' | 'core' | 'hairLen' | 'curl' | 'char' | 'hole' | 'flame';
@@ -117,7 +118,7 @@ const BUILTIN: Array<Omit<ElementDef, 'id' | 'base'> & { id: ElementId }> = [
   },
   {
     id: 'water',
-    name: 'Eau',
+    name: 'Projection',
     family: 'Eau',
     icon: 'matter-water',
     hint: 'bruine, gouttes, zones mouillées',
@@ -129,6 +130,26 @@ const BUILTIN: Array<Omit<ElementDef, 'id' | 'base'> & { id: ElementId }> = [
       { name: 'Embruns', values: { focus: 0.35, density: 0.6, bend: 0, pool: 0.15 } },
       { name: 'Jet d’eau', values: { focus: 0.9, density: 0.6, bend: 0.15, pool: 0 } },
       { name: 'Zone mouillée', values: { focus: 0, density: 1, bend: 0, pool: 0.8 } },
+    ],
+  },
+  {
+    id: 'foam',
+    name: 'Écume',
+    family: 'Eau',
+    icon: 'matter-foam',
+    hint: 'l’écume des vagues : une artère le long du geste, des langues qui ploient vers l’avant et rebiquent',
+    brush: 'branch',
+    ramify: 'foam',
+    knobs: [
+      { key: 'focus', label: 'Modèle', main: true, fmt: (v) => foamModelOf(v)[1] },
+      { key: 'branches', label: 'Ramification', main: true },
+      { key: 'converge', label: 'Irrégularité', main: true },
+    ],
+    presets: [
+      { name: 'Griffes', values: { focus: 0, branches: 0.5, converge: 0.6 } },
+      { name: 'Serres', values: { focus: 0.5, branches: 0.5, converge: 0.6 } },
+      { name: 'Dentelle', values: { focus: 1, branches: 0.5, converge: 0.6 } },
+      { name: 'Griffes régulières', values: { focus: 0, branches: 0.3, converge: 0 } },
     ],
   },
   {
@@ -434,6 +455,8 @@ export function strokeParams(def: ElementDef, params: Params): Partial<Stroke> {
       if (def.matter === 'hair') return { matter: 'hair', hairLen: p.hairLen ?? 0.3, curl: p.curl ?? 0, density: p.density ?? 0.5, bend: p.bend ?? 0 };
       return { matter: def.matter, focus: p.focus ?? 0, bend: p.bend ?? 0, density: p.density ?? 0.5, pool: p.pool ?? 0, grow: 0.12 };
     case 'branch':
+      // écume : Ramification et Irrégularité gardées entre 0 et 1, Modèle dans le resserrage
+      if (def.ramify === 'foam') return { ramify: 'foam', focus: p.focus ?? 0, branches: p.branches ?? 0.5, converge: p.converge ?? 0.6, grow: 0.12 };
       if (def.ramify === 'bolt') return { ramify: 'bolt', focus: p.focus ?? 1, branches: branchCount(p.branches ?? 1 / 15), converge: p.converge ?? 0.45, grow: 0.12 };
       if (def.ramify) return { ramify: def.ramify, branches: branchCount(p.branches ?? 5 / 15), converge: p.converge ?? 0.3, grow: 0.12 };
       return { branches: branchCount(p.branches ?? 5 / 15), converge: p.converge ?? 0.3, core: p.core ?? 1, grow: 0.12 };

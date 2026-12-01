@@ -81,3 +81,15 @@ describe('fiches des éléments', () => {
     expect(elementFrom({ ...sh, extra: { element: 'burn', size: 1 } })!.extra).toBeUndefined();
   });
 });
+
+describe('famille Eau : Projection et Écume', () => {
+  it('l’ancienne Eau s’appelle Projection, l’Écume est à côté et choisit son modèle', () => {
+    expect(elementOf('water').name).toBe('Projection');
+    const foam = elementOf('foam');
+    expect(foam.name).toBe('Écume');
+    expect(foam.family).toBe('Eau');
+    expect(strokeParams(foam, { focus: 0.5, branches: 0.2, converge: 0.9 })).toMatchObject({ ramify: 'foam', focus: 0.5, branches: 0.2, converge: 0.9 });
+    expect(foam.presets.map((p) => p.name)).toEqual(expect.arrayContaining(['Griffes', 'Serres', 'Dentelle']));
+    expect(foam.knobs[0]!.fmt!(0.9)).toBe('Dentelle');
+  });
+});
