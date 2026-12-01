@@ -43,9 +43,9 @@ describe('végétaux (lot 5)', () => {
   it('chaque forme, à chaque style : une seule pièce, des réglages qui la changent', () => {
     for (const k of KINDS) {
       const g = SHAPE_GENERATORS[k]!;
-      // le palmier se pose en pièces (tronc, palmes, noix) ; les autres d'un seul tenant
-      if (k === 'palm') expect(g.parts?.map((x) => x.id)).toEqual(['trunk', 'fronds', 'nuts']);
-      else expect(g.parts, k).toBeUndefined();
+      // chaque végétal se pose en pièces, et le réglage Détail va de 1 à 3
+      expect(g.parts?.length, k).toBeGreaterThanOrEqual(2);
+      expect(g.params.find((x) => x.key === 'detail'), k).toMatchObject({ min: 1, max: 3, def: 2 });
       for (const p of g.presets!) expect(cutOf(k, p.set).length, `${k} ${p.name}`).toBeGreaterThan(30);
       const base = cutOf(k);
       for (const p of g.params.filter((x) => x.type === 'range' || x.type === 'steps' || x.type === 'check')) {
@@ -53,6 +53,20 @@ describe('végétaux (lot 5)', () => {
         const v = p.key === 'tilt' ? 15 : p.type === 'check' ? (Number(p.def) === Number(p.on) ? p.off : p.on) : Number(p.def) === Number(p.max) ? Number(p.min) : Number(p.max);
         expect(cutOf(k, { [p.key]: v }), `${k} ${p.key}`).not.toBe(base);
       }
+    }
+  });
+
+  it('végétaux en pièces : chaque pièce dessinée, chaque niveau de détail différent', () => {
+    const PARTS: Record<string, string[]> = { tree: ['trunk', 'foliage'], fir: ['trunk', 'foliage'], palm: ['trunk', 'fronds', 'nuts'], cactus: ['body', 'spines', 'flower'], flower: ['stem', 'petals', 'heart'], sun: ['rays', 'disc'], lotus: ['leaves', 'petals'] };
+    for (const k of KINDS) {
+      expect(SHAPE_GENERATORS[k]!.parts!.map((x) => x.id), k).toEqual(PARTS[k]);
+      const full = { stem: 1, leaves: 1 };
+      for (const id of PARTS[k]!) {
+        const cuts = [1, 2, 3].map((detail) => cutOf(k, { ...full, part: id, detail }));
+        for (const c of cuts) expect(c.length, `${k} ${id}`).toBeGreaterThan(30);
+      }
+      const whole = [1, 2, 3].map((detail) => cutOf(k, { ...full, detail }));
+      expect(new Set(whole).size, k).toBe(3);
     }
   });
 
