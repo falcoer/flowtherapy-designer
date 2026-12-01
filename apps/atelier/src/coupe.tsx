@@ -298,6 +298,7 @@ const tabOfSec = (sec?: Section): AttrTab => (sec === 'support' || sec === 'coat
  */
 export function CoupePanel({
   list,
+  level,
   patchText,
   unmold,
   group,
@@ -334,6 +335,8 @@ export function CoupePanel({
   anim?: React.ReactElement<{ settings?: (act: Act | null) => React.ReactNode }>;
   /** Liste des objets de la page, à gauche du panneau. */
   list?: React.ReactNode;
+  /** Barre de hauteur verticale, posée au bord gauche du panneau, contre la liste des objets. */
+  level?: React.ReactNode;
   /** Retouche du texte (police, graisse) : les lettres gardent leur place sur la page. */
   patchText?: (next: Partial<TextStyle>, history: boolean) => void;
   /** Retire le modelage : la forme, le texte ou le cadre d'origine reviennent. */
@@ -1044,7 +1047,8 @@ export function CoupePanel({
 
   return (
     <aside className="coupe with-list ap" aria-label={`Attributs de « ${l.name} »`}>
-      <div className="ap-grid">
+      <div className={`ap-grid ${level ? 'with-level' : ''}`}>
+        {level && <div className="ap-level">{level}</div>}
         {list}
         <div className="ap-right">
           <div className="ap-tabs" role="tablist">
