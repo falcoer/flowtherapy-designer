@@ -224,3 +224,18 @@ describe("posées dans l'atelier (adaptateur vers les générateurs)", () => {
     expect(pl.cut({ ...newAnim(pl), ...q.set, part: 'tige' }, 0, g0, ctx).length).toBeGreaterThan(10);
   });
 });
+
+describe('plume sur un trait (retours de revue)', () => {
+  it('suit un trait arqué tel quel, et ondule avec le temps', async () => {
+    const { readGesture: readStroke } = await import('../src/gesture-match');
+    const { plume: pl } = await import('../src/stickers/generated');
+    const { newAnim } = await import('../src/stickers');
+    const arc = Array.from({ length: 60 }, (_, i) => ({ x: 100 + 8 * i, y: 300 - 50 * Math.sin((Math.PI * i) / 59) }));
+    const q = pl.fromGesture!(newAnim(pl), readStroke(arc), { x0: 100, x1: 572, y0: 250, y1: 300, pins: {} });
+    const P = String(q.set.path).split('|')[0]!.split(';').map((xy) => xy.split(',').map(Number) as [number, number]);
+    // le milieu du trait est bien au-dessus de ses bouts (y vers le bas)
+    expect(P[Math.floor(P.length / 2)]![1]).toBeLessThan(Math.min(P[0]![1], P[P.length - 1]![1]) - 0.05);
+    const at = (time: number) => JSON.stringify(grow(FORM_MODULES.plumeTrait!, { detail: 1, time }).drawn.parts.filter((p) => p.piece === 'barbes').slice(0, 3).map((p) => p.ring));
+    expect(at(0.25)).not.toBe(at(0));
+  });
+});

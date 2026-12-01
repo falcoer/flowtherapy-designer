@@ -195,7 +195,7 @@ const barbule: PatternDef = {
 };
 
 /** Barbes et duvet le long d'une tige : `s` (0..1) et `L` (longueur de la tige) sont donnés par qui pose. */
-const barbeArgs = { size: 'L*largeur*(0.25 + 0.75*bell(0.08 + 0.9*s)**0.7)*(1 - 0.35*ebouriffage*q2)', angle: '48 - 22*s + 40*ebouriffage*(q1 - 0.5)', bend: '38 + 30*ebouriffage*(q1 - 0.5)' };
+const barbeArgs = { size: 'L*largeur*(0.25 + 0.75*bell(0.08 + 0.9*s)**0.7)*(1 - 0.35*ebouriffage*q2)', angle: '48 - 22*s + 40*ebouriffage*(q1 - 0.5)', bend: '38 + 30*ebouriffage*(q1 - 0.5) + 6*sin(2*PI*(time + s))' };
 const duvetArgs = { size: 'L*largeur*(0.3 + 0.4*q1)', angle: '70 + 50*(q2 - 0.5)' };
 const draws = [
   ['q1', 'rnd'],

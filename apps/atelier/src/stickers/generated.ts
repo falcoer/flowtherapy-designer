@@ -145,8 +145,9 @@ function fromStroke(def: FormModule, g: GestureRead): Materialized | null {
   const pts = g.reversed ? [...g.pts].reverse() : g.pts;
   if (pts.length < 3) return null;
   const read = readGesture(pts);
-  if (def.allure === 'houle' && read.allure !== 'houle') return null;
-  return materialize(read, def);
+  if (def.allure === 'houle') return read.allure === 'houle' ? materialize(read, def) : null;
+  // une forme posée sur un trait le suit tel quel, même s'il ondule comme une houle (une plume sur un trait arqué)
+  return materialize({ ...read, allure: 'trait' }, def);
 }
 
 export const vagueEstampe = generatorFor(FORM_MODULES.vagueEstampe!, {
