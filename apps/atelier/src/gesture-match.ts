@@ -14,15 +14,19 @@ import type { Pt } from './model';
 
 /** Ce qu'un générateur déclare pour naître d'un tracé. */
 export interface GestureSig {
-  /** Trait ouvert ou surface fermée. */
-  input: 'open' | 'closed';
+  /** Trait ouvert ou surface fermée (`any` : l'un ou l'autre, comme deux tours qui se referment ou non). */
+  input: 'open' | 'closed' | 'any';
   /**
    * Règle d'étendue : `down` = du trait jusqu'à la marge basse (ou au bord de la page) ; `ground` = jusqu'aux pieds du trait,
-   * accrochés à la marge basse quand ils en sont tout près ; `inside` = la surface fermée.
+   * accrochés à la marge basse quand ils en sont tout près ; `inside` = la surface fermée (ou la boîte du trait) ; `ends` = d'un bout
+   * à l'autre du trait, chaque bout accroché à la marge de côté quand il en est tout près (trait presque horizontal) ; `plant` = du
+   * pied du trait (son point le plus bas, posé sur la marge basse quand il en est tout près) jusqu'à son sommet.
    */
-  extent: 'down' | 'ground' | 'inside';
+  extent: 'down' | 'ground' | 'inside' | 'ends' | 'plant';
   /** Règles de pertinence (chacune note le tracé de 0 à 1 ; la note finale est leur produit). */
-  rules: ReadonlyArray<'horizontal' | 'wavy' | 'peaky' | 'arched' | 'round' | 'puffy' | 'smooth' | 'even' | 'long' | 'square' | 'diagonal' | 'cornered'>;
+  rules: ReadonlyArray<
+    'horizontal' | 'wavy' | 'peaky' | 'arched' | 'round' | 'puffy' | 'smooth' | 'even' | 'long' | 'square' | 'diagonal' | 'cornered' | 'blobby' | 'notched' | 'tipped' | 'twotips' | 'crescent' | 'halfround' | 'slanted' | 'straight' | 'pathy' | 'flat' | 'rising' | 'zigzag' | 'coiled' | 'crossed' | 'upright' | 'trunk' | 'bent' | 'tiered' | 'armed' | 'petaled' | 'rayed' | 'fanned' | 'twoloops' | 'plus' | 'tailed' | 'balloon' | 'pennant' | 'serrated' | 'chevron' | 'almond'
+  >;
 }
 
 /** Une bosse d'un trait ouvert : du creux de gauche (x0) au creux de droite (x1), crête en (xc, yc). */
@@ -65,6 +69,20 @@ export interface GestureRead {
   corners: Array<{ x: number; y: number; turn: number; convex: boolean }>;
   /** Part de la boîte du contour qu'il remplit (carré 1, rond π/4, losange 1/2). */
   fill: number;
+  /** Corde / longueur (1 = tout droit) ; les quatre lectures suivantes valent pour tout trait, ouvert ou fermé. */
+  straight: number;
+  /** Trait ouvert : tours faits en tournant (signé, + dans le sens des aiguilles d'une montre, y vers le bas). */
+  winding: number;
+  /** Trait ouvert : brisures (là où il change de direction d'un coup), dans l'ordre du tracé, angle signé en radians. */
+  bends: Array<{ x: number; y: number; turn: number }>;
+  /** Contour fermé qui se croise une fois en deux boucles tournant en sens contraires (un 8) : 0 à 1. */
+  eight: number;
+  /** Trait ouvert : part du virage faite dans le sens minoritaire (0 : courbe d'un seul côté, 1 : en S équilibré). */
+  swing: number;
+  /** Trait ouvert qui fait une boucle : où se trouve le milieu de ses tours, en part de la longueur (0 au début, 1 à la fin). */
+  loopMid: number;
+  /** Trait ouvert qui fait deux tours : chaque tour, son centre, son rayon moyen et l'écart de ses rayons (0 = un rond). */
+  loops: Array<{ cx: number; cy: number; r: number; cv: number }>;
 }
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
@@ -232,6 +250,119 @@ function closedShape(raw: Pt[], b: { x0: number; y0: number; x1: number; y1: num
   return { ellipse: shown, ellipseErr: err, corners, fill };
 }
 
+/** Trait ouvert repris à pas égal (n points). */
+function resampleOpen(pts: Pt[], n: number): Pt[] {
+  const acc = [0];
+  for (let i = 1; i < pts.length; i++) acc.push(acc[i - 1]! + Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y));
+  const L = acc[acc.length - 1]!;
+  if (!(L > 0)) return pts.slice(0, n);
+  const out: Pt[] = [];
+  let j = 1;
+  for (let k = 0; k < n; k++) {
+    const d = (L * k) / (n - 1);
+    while (j < pts.length - 1 && acc[j]! < d) j++;
+    const t = clamp01((d - acc[j - 1]!) / Math.max(1e-9, acc[j]! - acc[j - 1]!));
+    out.push({ x: pts[j - 1]!.x + (pts[j]!.x - pts[j - 1]!.x) * t, y: pts[j - 1]!.y + (pts[j]!.y - pts[j - 1]!.y) * t });
+  }
+  return out;
+}
+/**
+ * Ce qu'un trait ouvert montre de son chemin, dans l'ordre du tracé : sa droiture, les tours qu'il fait (une spirale) et ses
+ * brisures (un éclair). Une brisure tourne d'un coup de plus de 50° à petite échelle presque autant qu'à grande.
+ */
+function openPath(raw: Pt[], diag: number) {
+  const P = resampleOpen(smooth(raw, diag * 0.01), 96);
+  const n = P.length;
+  let L = 0;
+  for (let i = 1; i < n; i++) L += Math.hypot(P[i]!.x - P[i - 1]!.x, P[i]!.y - P[i - 1]!.y);
+  const straight = L > 0 ? Math.hypot(P[n - 1]!.x - P[0]!.x, P[n - 1]!.y - P[0]!.y) / L : 0;
+  const dir = (i: number, j: number) => Math.atan2(P[j]!.y - P[i]!.y, P[j]!.x - P[i]!.x);
+  const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+  let wind = 0;
+  for (let i = 2; i < n; i++) wind += wrap(dir(i - 1, i) - dir(i - 2, i - 1));
+  const turnAt = (i: number, k: number) => (i - k < 0 || i + k >= n ? 0 : wrap(dir(i, i + k) - dir(i - k, i)));
+  const T2 = P.map((_, i) => turnAt(i, 2));
+  const T5 = P.map((_, i) => turnAt(i, 5));
+  const bends: Array<{ x: number; y: number; turn: number }> = [];
+  for (let i = 3; i < n - 3; i++) {
+    const t = Math.abs(T5[i]!);
+    if (t < (50 * Math.PI) / 180 || Math.sign(T2[i]!) !== Math.sign(T5[i]!)) continue;
+    let top = true;
+    for (let d = 1; d <= 4 && top; d++) if (Math.abs(T5[Math.min(n - 1, i + d)]!) > t || Math.abs(T5[Math.max(0, i - d)]!) >= t) top = false;
+    // une courbe régulière tourne peu à petite échelle : seuls les coudes vifs comptent
+    if (top && Math.abs(T2[i]!) > 0.3 * t) bends.push({ x: P[i]!.x, y: P[i]!.y, turn: T5[i]! });
+  }
+  // virages de chaque côté, comptés hors des coudes vifs
+  let [pos, neg] = [0, 0];
+  for (let i = 3; i < n - 3; i++) {
+    const t = T5[i]! / 5;
+    if (Math.abs(T5[i]!) > (50 * Math.PI) / 180) continue;
+    if (t > 0) pos += t;
+    else neg -= t;
+  }
+  const swing = Math.min(pos, neg) / Math.max(1e-9, Math.max(pos, neg));
+  // tours : le cumul du virage, point par point
+  const cum = [0, 0];
+  for (let i = 2; i < n; i++) cum.push(cum[i - 1]! + wrap(dir(i - 1, i) - dir(i - 2, i - 1)));
+  const total = Math.abs(cum[n - 1]!);
+  const acc = [0];
+  for (let i = 1; i < n; i++) acc.push(acc[i - 1]! + Math.hypot(P[i]!.x - P[i - 1]!.x, P[i]!.y - P[i - 1]!.y));
+  let loopMid = 0.5;
+  for (let i = 0; i < n; i++)
+    if (Math.abs(cum[i]!) >= total / 2) {
+      loopMid = acc[i]! / Math.max(1e-9, acc[n - 1]!);
+      break;
+    }
+  const loops: Array<{ cx: number; cy: number; r: number; cv: number }> = [];
+  if (total >= 1.6 * 2 * Math.PI) {
+    let k0 = 0;
+    for (let t = 1; t <= 2; t++) {
+      let k1 = k0;
+      while (k1 < n - 1 && Math.abs(cum[k1]!) < t * 2 * Math.PI) k1++;
+      const Q = P.slice(k0, k1 + 1);
+      if (Q.length < 6) break;
+      let [cx, cy] = [0, 0];
+      for (const q of Q) [cx, cy] = [cx + q.x / Q.length, cy + q.y / Q.length];
+      const rs = Q.map((q) => Math.hypot(q.x - cx, q.y - cy));
+      const r = rs.reduce((a, b) => a + b, 0) / rs.length;
+      const sd = Math.sqrt(rs.reduce((a, b) => a + (b - r) ** 2, 0) / rs.length);
+      loops.push({ cx, cy, r, cv: sd / Math.max(1e-9, r) });
+      k0 = k1;
+    }
+  }
+  return { straight, winding: wind / (2 * Math.PI), bends, swing, loopMid, loops };
+}
+/**
+ * Un 8 : le contour se croise, et les deux boucles qu'il fait de part et d'autre du croisement tournent en sens contraires
+ * avec des aires voisines (un bout qui dépasse en refermant un rond ne fait qu'une petite boucle).
+ */
+function eightOf(raw: Pt[]): number {
+  const P = resample(raw, 96);
+  const n = P.length;
+  const cross = (a: Pt, b: Pt, c: Pt, d: Pt) => {
+    const o = (p: Pt, q: Pt, r: Pt) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+  };
+  const area = (Q: Pt[]) => {
+    let s = 0;
+    for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) s += (Q[j]!.x + Q[i]!.x) * (Q[j]!.y - Q[i]!.y);
+    return s / 2;
+  };
+  let best = 0;
+  let count = 0;
+  for (let i = 0; i < n; i++)
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      if (!cross(P[i]!, P[(i + 1) % n]!, P[j]!, P[(j + 1) % n]!)) continue;
+      count++;
+      const A = area(P.slice(i + 1, j + 1));
+      const B = area([...P.slice(j + 1), ...P.slice(0, i + 1)]);
+      if (A * B >= 0) continue;
+      best = Math.max(best, clamp01((Math.min(Math.abs(A), Math.abs(B)) / Math.max(1e-9, Math.max(Math.abs(A), Math.abs(B))) - 0.15) / 0.25));
+    }
+  return count === 1 ? best : count === 2 ? 0.4 * best : 0;
+}
+
 /** Lit un tracé (coordonnées de la page, y vers le bas). */
 export function readGesture(raw: Pt[]): GestureRead {
   const closed = closedPath(raw);
@@ -287,12 +418,18 @@ export function readGesture(raw: Pt[]): GestureRead {
   }
   const peaky = bumps.length ? bumps.reduce((s, b) => s + b.sharp, 0) / bumps.length : 0;
   const shape = closed ? closedShape(raw, b0) : { ellipse: { cx: 0, cy: 0, a: 0, b: 0, angle: 0 }, ellipseErr: 1, corners: [], fill: 0 };
-  return { pts, reversed, closed, bounds: b0, length, tilt, back, bumps, base, peaky, lobes, roundness, ...shape };
+  const path = raw.length > 3 ? openPath(raw, diag) : { straight: 0, winding: 0, bends: [], swing: 0, loopMid: 0.5, loops: [] };
+  const eight = closed && raw.length > 8 ? eightOf(raw) : 0;
+  return { pts, reversed, closed, bounds: b0, length, tilt, back, bumps, base, peaky, lobes, roundness, ...shape, ...path, eight };
 }
 
+/** Bosses dont la crête est à l'intérieur (un trait qui monte jusqu'à son bout n'a pas de bosse au milieu). */
+const innerBumps = (g: GestureRead) => g.bumps.filter((b) => Math.min(b.xc - b.x0, b.x1 - b.xc) >= 0.15 * Math.max(1e-9, b.x1 - b.x0));
+/** Part remplie mesurée dans les axes du contour (son ellipse) : ne change pas quand on tourne le tracé. */
+const fillOf = (g: GestureRead) => (g.fill * (g.bounds.x1 - g.bounds.x0) * (g.bounds.y1 - g.bounds.y0)) / Math.max(1e-9, 4 * g.ellipse.a * g.ellipse.b);
 const convexOf = (g: GestureRead) => g.corners.filter((c) => c.convex).length;
 /** Le contour suit-il son ellipse (1) ou s'en écarte-t-il (0, à partir de l'écart d'un carré) ? */
-const smoothOf = (g: GestureRead) => clamp01(1 - (g.ellipseErr - 0.035) / 0.06) * (convexOf(g) >= 3 ? 0.3 : 1);
+const smoothOf = (g: GestureRead) => clamp01(1 - (g.ellipseErr - 0.035) / 0.06) * (convexOf(g) >= 3 ? 0.3 : convexOf(g) === 2 ? 0.55 : 1);
 const aspectOf = (g: GestureRead) => g.ellipse.a / Math.max(1e-9, g.ellipse.b);
 /** Biais moyen des côtés entre coins, de 0° (côtés droits) à 45° (côtés en diagonale). */
 function sideSlant(g: GestureRead): number {
@@ -308,26 +445,186 @@ function sideSlant(g: GestureRead): number {
   return s / c.length;
 }
 
+/**
+ * Deux pointes : leur corde, et le décalage du centre du tracé par rapport au milieu des pointes, rapporté à la corde
+ * (0 : symétrique, une feuille ; vers 0,4 : un demi-cercle, dont le centre est loin du diamètre).
+ */
+function twoTips(g: GestureRead): { chord: number; off: number; bulge: number } | null {
+  const C = g.corners.filter((c) => c.convex);
+  if (C.length !== 2) return null;
+  const [a, b] = [C[0]!, C[1]!];
+  const chord = Math.hypot(b.x - a.x, b.y - a.y);
+  let [cx, cy] = [0, 0];
+  for (const p of g.pts) [cx, cy] = [cx + p.x / g.pts.length, cy + p.y / g.pts.length];
+  const off = Math.hypot(cx - (a.x + b.x) / 2, cy - (a.y + b.y) / 2) / Math.max(1e-9, chord);
+  // bombé de chaque côté de la corde : le moindre des deux (une feuille bombe des deux côtés, un demi-cercle d'un seul)
+  let [pos, neg] = [0, 0];
+  const [ux, uy] = [(b.x - a.x) / Math.max(1e-9, chord), (b.y - a.y) / Math.max(1e-9, chord)];
+  for (const p of g.pts) {
+    const d = (p.x - a.x) * -uy + (p.y - a.y) * ux;
+    [pos, neg] = [Math.max(pos, d), Math.max(neg, -d)];
+  }
+  return { chord, off, bulge: Math.min(pos, neg) / Math.max(1e-9, chord) };
+}
+/** Côtés d'un contour à quatre coins : combien sont presque horizontaux, combien penchent de 10 à 40° sur la verticale. */
+function sideKinds(g: GestureRead): { flat: number; lean: number } {
+  const C = g.corners;
+  let [flat, lean] = [0, 0];
+  for (let i = 0; i < C.length; i++) {
+    const [a, b] = [C[i]!, C[(i + 1) % C.length]!];
+    const d = (Math.abs(Math.atan2(b.y - a.y, b.x - a.x)) * 180) / Math.PI;
+    const fromH = Math.min(d, 180 - d);
+    if (fromH < 12) flat++;
+    else if (fromH > 50 && fromH < 80) lean++;
+  }
+  return { flat, lean };
+}
+
+/** Brisures alternées (un coup d'un côté, un coup de l'autre). */
+function alternations(g: GestureRead): number {
+  let alt = 0;
+  for (let i = 1; i < g.bends.length; i++) if (Math.sign(g.bends[i]!.turn) !== Math.sign(g.bends[i - 1]!.turn)) alt++;
+  return alt;
+}
+/**
+ * Un trait à bras : des coudes presque droits, reliés par des segments couchés ou debout (un cactus), et au moins un segment
+ * couché. Un éclair tourne aussi, mais ses segments sont en biais.
+ */
+function armedOf(g: GestureRead): number {
+  const raw = g.reversed ? [...g.pts].reverse() : g.pts;
+  const V = [raw[0]!, ...g.bends, raw[raw.length - 1]!];
+  const right = g.bends.filter((b) => Math.abs(b.turn) > (55 * Math.PI) / 180 && Math.abs(b.turn) < (125 * Math.PI) / 180).length;
+  if (right < 2 || right < 0.6 * g.bends.length) return 0;
+  let [axis, flat, all] = [0, 0, 0];
+  for (let i = 1; i < V.length; i++) {
+    const [a, b] = [V[i - 1]!, V[i]!];
+    const l = Math.hypot(b.x - a.x, b.y - a.y);
+    const d = (Math.abs(Math.atan2(b.y - a.y, b.x - a.x)) * 180) / Math.PI;
+    const fromH = Math.min(d, 180 - d);
+    all += l;
+    if (fromH < 22 || fromH > 68) axis += l;
+    if (fromH < 22) flat++;
+  }
+  return flat ? clamp01((axis / Math.max(1e-9, all) - 0.6) / 0.25) : 0;
+}
+/** Flèche d'un trait ouvert : son plus grand écart à la corde, rapporté à la corde. */
+function sagOf(g: GestureRead): number {
+  const [a, z] = [g.pts[0]!, g.pts[g.pts.length - 1]!];
+  const l = Math.hypot(z.x - a.x, z.y - a.y) || 1e-9;
+  let m = 0;
+  for (const p of g.pts) m = Math.max(m, Math.abs((p.x - a.x) * (z.y - a.y) - (p.y - a.y) * (z.x - a.x)) / l);
+  return m / l;
+}
+/** Des pointes en éventail : trois et plus, toutes (sauf la base) dans le haut du contour. */
+function fannedOf(g: GestureRead): boolean {
+  const C = g.corners.filter((c) => c.convex);
+  const top = C.filter((c) => c.y < g.bounds.y0 + 0.55 * (g.bounds.y1 - g.bounds.y0));
+  return g.closed && C.length >= 3 && top.length >= 3 && top.length >= C.length - 1;
+}
+/** Deux tours presque ronds, l'un dans l'autre, à peu près autour du même centre : un anneau. */
+function twoLoopsOf(g: GestureRead): number {
+  const [a, b] = g.loops;
+  if (!a || !b || Math.abs(g.winding) > 2.7) return 0;
+  const [o, i] = a.r >= b.r ? [a, b] : [b, a];
+  const near = Math.hypot(o.cx - i.cx, o.cy - i.cy) < 0.35 * o.r;
+  return near && o.cv < 0.18 && i.cv < 0.18 && i.r < 0.92 * o.r && i.r > 0.25 * o.r ? 1 : 0;
+}
+/** Profondeur des pointes d'un contour fermé : (rayon le plus long − le plus court) / le plus long, vu du centre. */
+function depthOf(g: GestureRead): number {
+  const c = { x: g.ellipse.cx, y: g.ellipse.cy };
+  let [lo, hi] = [Infinity, 0];
+  for (const p of g.pts) {
+    const d = Math.hypot(p.x - c.x, p.y - c.y);
+    [lo, hi] = [Math.min(lo, d), Math.max(hi, d)];
+  }
+  return (hi - lo) / Math.max(1e-9, hi);
+}
+/** La pointe d'une bulle : une seule pointe, qui dépasse du contour, avec ses creux tout près d'elle. */
+function tailOf(g: GestureRead): number {
+  const C = g.corners.filter((c) => c.convex);
+  const cc = g.corners.filter((c) => !c.convex);
+  if (C.length !== 1 || cc.length > 2) return 0;
+  const t = C[0]!;
+  const e = g.ellipse;
+  const R = Math.sqrt(e.a * e.b);
+  const out = Math.hypot(t.x - e.cx, t.y - e.cy) / Math.max(1e-9, R);
+  // sans creux marqué, la pointe doit partir de biais (celle d'une goutte prolonge son grand axe)
+  const tipAng = Math.atan2(t.y - e.cy, t.x - e.cx);
+  const offAxis = Math.abs(Math.atan2(Math.sin(2 * (tipAng - e.angle)), Math.cos(2 * (tipAng - e.angle)))) / 2;
+  const close = cc.length ? cc.every((k) => Math.hypot(k.x - t.x, k.y - t.y) < 1.2 * R) : offAxis > Math.PI / 9 && e.a > 1.25 * e.b;
+  return close ? clamp01((out - 1.05) / 0.25) : 0;
+}
+/** Une croix : huit pointes et quatre creux, les creux près du centre. */
+function plusOf(g: GestureRead): number {
+  const C = g.corners.filter((c) => c.convex);
+  const cc = g.corners.filter((c) => !c.convex);
+  if (C.length < 7 || C.length > 9 || cc.length < 3 || cc.length > 5) return 0;
+  const e = g.ellipse;
+  const R = Math.max(...g.pts.map((p) => Math.hypot(p.x - e.cx, p.y - e.cy)));
+  return cc.every((k) => Math.hypot(k.x - e.cx, k.y - e.cy) < 0.6 * R) ? 1 : 0;
+}
+/** Un triangle allongé : trois coins, l'un pointu et loin des deux autres (un fanion). */
+function pennantOf(g: GestureRead): number {
+  const C = g.corners.filter((c) => c.convex);
+  if (C.length !== 3 || g.corners.length !== 3) return 0;
+  const d = [0, 1, 2].map((i) => Math.hypot(C[(i + 1) % 3]!.x - C[i]!.x, C[(i + 1) % 3]!.y - C[i]!.y)).sort((x, y) => x - y);
+  return clamp01((d[1]! / Math.max(1e-9, d[0]!) - 1.4) / 0.4);
+}
+/** Un V : une seule brisure vive, plus basse que les deux bouts, sur un trait plus large que haut. */
+function chevronOf(g: GestureRead): number {
+  if (g.bends.length !== 1) return 0;
+  const b = g.bends[0]!;
+  const [a, z] = [g.pts[0]!, g.pts[g.pts.length - 1]!];
+  const w = g.bounds.x1 - g.bounds.x0;
+  const h = g.bounds.y1 - g.bounds.y0;
+  const below = b.y > Math.max(a.y, z.y) - 0.1 * h && b.x > g.bounds.x0 + 0.2 * w && b.x < g.bounds.x1 - 0.2 * w;
+  return below && Math.abs(b.turn) > (60 * Math.PI) / 180 ? clamp01((w / Math.max(1e-9, h) - 0.9) / 0.6) : 0;
+}
+/** Deux pointes à la même hauteur, une à chaque bout : une amande couchée (un œil). */
+function almondOf(g: GestureRead): number {
+  const t = twoTips(g);
+  if (!t || g.corners.length !== 2) return 0;
+  const [a, b] = g.corners;
+  const ang = (Math.abs(Math.atan2(b!.y - a!.y, b!.x - a!.x)) * 180) / Math.PI;
+  const flat = Math.min(ang, 180 - ang);
+  // bombée des deux côtés, sans renflements (une base plate et des bouffées, c'est un nuage)
+  return flat < 20 && t.off < 0.15 && t.bulge > 0.08 && g.lobes <= 2 ? 1 : 0;
+}
+/** Un trait qui monte du sol : sa corde est presque debout et il est plus haut que large. */
+function uprightOf(g: GestureRead): number {
+  const [a, z] = [g.pts[0]!, g.pts[g.pts.length - 1]!];
+  const v = Math.abs(z.y - a.y) / Math.max(1e-9, Math.hypot(z.x - a.x, z.y - a.y));
+  const w = g.bounds.x1 - g.bounds.x0;
+  const h = g.bounds.y1 - g.bounds.y0;
+  return clamp01((v - 0.55) / 0.3) * clamp01(h / Math.max(1e-9, w) / 0.9);
+}
+
 /** Note d'un tracé pour une signature, de 0 (incompatible) à 1. */
 export function scoreGesture(sig: GestureSig, g: GestureRead): number {
-  if ((sig.input === 'closed') !== g.closed) return 0;
+  if (sig.input !== 'any' && (sig.input === 'closed') !== g.closed) return 0;
   let s = 1;
+  // un contour parcouru deux fois (deux tours) n'est pas une surface simple : il revient d'abord à l'anneau
+  if (g.closed && Math.abs(g.winding) >= 1.6 && !sig.rules.includes('twoloops')) s *= 0.5;
   const w = g.bounds.x1 - g.bounds.x0;
   const h = g.bounds.y1 - g.bounds.y0;
   for (const r of sig.rules) {
     if (r === 'horizontal') s *= clamp01(1 - g.tilt / 0.7) * clamp01(1 - g.back * 3) * clamp01(w / Math.max(1e-9, h) / 1.5);
     // une vague a des crêtes arrondies : des pointes vives la font passer derrière la montagne
-    else if (r === 'wavy') s *= g.bumps.length ? clamp01(0.55 + 0.15 * g.bumps.length) * (1 - 0.6 * clamp01((g.peaky - 0.45) / 0.4)) : 0;
+    else if (r === 'wavy') s *= innerBumps(g).length ? clamp01(0.55 + 0.15 * g.bumps.length) * (1 - 0.6 * clamp01((g.peaky - 0.45) / 0.4)) : 0;
     // des pointes : toujours proposée (des collines aussi), en tête quand les pointes sont vives
-    else if (r === 'peaky') s *= g.bumps.length ? 0.45 + 0.55 * clamp01((g.peaky - 0.3) / 0.5) : 0;
+    else if (r === 'peaky') s *= innerBumps(g).length ? 0.45 + 0.55 * clamp01((g.peaky - 0.3) / 0.5) : 0;
     // une seule bosse, haute pour sa largeur (un ∩) : une colline basse reste à la vague et à la montagne
     else if (r === 'arched') {
       const b = g.bumps[0];
       const rise = b ? (g.base - b.yc) / Math.max(1e-9, w) : 0;
-      s *= g.bumps.length === 1 ? (0.35 + 0.6 * clamp01((rise - 0.15) / 0.35)) * clamp01(1 - g.back * 3) : g.bumps.length === 2 ? 0.2 : 0;
+      s *= g.bumps.length === 1 ? (0.35 + 0.6 * clamp01((rise - 0.15) / 0.35)) * clamp01(1 - g.back * 3) * (innerBumps(g).length ? 1 : 0.4) : g.bumps.length === 2 ? 0.2 : 0;
     } else if (r === 'round') s *= clamp01((g.roundness - 0.35) / 0.45);
     // des renflements sans coin saillant : les bouffées se rejoignent par des creux (coins rentrants)
-    else if (r === 'puffy') s *= (g.lobes >= 3 ? 1 : 0.4) * (convexOf(g) >= 3 ? 0.3 : 1);
+    // (les creux entre bouffées sont des coins rentrants ; un seul creux et une pointe, c'est un cœur ; sans creux, une tache)
+    else if (r === 'puffy') {
+      const cc = g.corners.length - convexOf(g);
+      s *= (g.lobes >= 3 ? 1 : 0.4) * (convexOf(g) >= 3 ? 0.3 : 1) * (cc >= 2 ? 1 : 0.8) * (cc === 1 && convexOf(g) === 1 ? 0.5 : 1) * (g.lobes >= 5 && aspectOf(g) < 1.3 ? 0.85 : 1);
+    }
     // une ellipse : le contour la suit de près
     else if (r === 'smooth') s *= 0.1 + 0.9 * smoothOf(g);
     else if (r === 'even') s *= Math.max(0.15, clamp01(1 - (aspectOf(g) - 1.15) / 0.3));
@@ -342,7 +639,90 @@ export function scoreGesture(sig: GestureSig, g: GestureRead): number {
       s *= four ? (1 - 0.85 * smoothOf(g)) * (0.2 + 0.8 * al) : 0.05;
     }
     // des coins saillants, trois ou plus (polygones, étoiles) ; quatre coins droits vont d'abord au rectangle et au losange
-    else if (r === 'cornered') s *= convexOf(g) >= 3 ? (1 - 0.85 * smoothOf(g)) * (convexOf(g) === 4 && g.corners.length === 4 ? 0.5 : 1) : 0.05;
+    // une forme libre fermée, sans coin saillant : d'autant plus qu'elle s'écarte d'une ellipse (une tache)
+    else if (r === 'blobby') s *= (convexOf(g) === 0 ? 1 : 0.2) * (0.45 + 0.45 * (1 - smoothOf(g))) * (g.lobes >= 3 && g.corners.length >= 3 ? 0.7 : 1);
+    // un creux (coin rentrant) et une pointe : un cœur
+    else if (r === 'notched') {
+      const cc = g.corners.length - convexOf(g);
+      // (un creux tout près de la pointe, c'est la naissance de la queue d'une bulle)
+      s *= cc >= 1 && convexOf(g) >= 1 && convexOf(g) <= 2 ? (cc === 1 ? 1 : 0.5) * (convexOf(g) === 1 ? 1 : 0.6) * (tailOf(g) > 0.5 ? 0.6 : 1) : 0;
+    }
+    // une seule pointe, le reste arrondi : une goutte
+    else if (r === 'tipped') s *= (convexOf(g) === 1 && g.corners.length === 1 ? 0.95 : convexOf(g) === 1 ? 0.4 : 0) * (tailOf(g) > 0.5 ? 0.6 : 1);
+    // deux pointes opposées, contour bombé des deux côtés : une feuille
+    else if (r === 'twotips') {
+      const t = twoTips(g);
+      s *= t && g.corners.length === 2 && fillOf(g) >= 0.45 ? 0.95 * clamp01(1 - (t.off - 0.1) / 0.15) * clamp01((t.bulge - 0.06) / 0.08) * (almondOf(g) ? 0.85 : 1) : 0;
+    }
+    // deux pointes, peu de surface : un croissant
+    else if (r === 'crescent') {
+      const t = twoTips(g);
+      s *= t && g.corners.length === 2 ? 0.95 * clamp01((0.6 - fillOf(g)) / 0.15) * clamp01((t.off - 0.08) / 0.1) : 0;
+    }
+    // deux coins, un côté droit et l'arc : le centre du tracé loin du diamètre
+    else if (r === 'halfround') {
+      const t = twoTips(g);
+      s *= t && g.corners.length === 2 && fillOf(g) >= 0.5 ? 0.95 * clamp01((t.off - 0.08) / 0.08) : 0;
+    }
+    // quatre coins, deux côtés presque horizontaux et deux en biais : un parallélogramme
+    else if (r === 'slanted') {
+      const four = convexOf(g) === 4 && g.corners.length === 4;
+      const k = sideKinds(g);
+      s *= four ? (k.flat === 2 && k.lean === 2 ? 0.95 : 0.1) : 0.02;
+    }
+    // un trait droit, sans coude
+    else if (r === 'straight') s *= g.straight >= 0.95 && !g.bends.length && sagOf(g) < 0.035 ? 0.95 * clamp01((g.straight - 0.95) / 0.03) : 0;
+    // un chemin : droit ou courbe, sans tours ni brisures ; ondulé ou en bosse, il revient d'abord à la vague et à l'arche
+    else if (r === 'pathy') s *= Math.abs(g.winding) < 1.1 && g.bends.length <= 1 ? 0.85 * (innerBumps(g).length >= 2 ? 0.45 : innerBumps(g).length === 1 ? 0.7 : 1) : 0;
+    // plutôt couché : couché, il passe devant un simple chemin
+    else if (r === 'flat') s *= 0.6 + 0.45 * clamp01(1 - g.tilt / 0.5);
+    // un chemin qui monte presque droit du bas vers le haut de la page (dans l'ordre du tracé) : une route qui fuit
+    else if (r === 'rising') {
+      const [a, z] = g.reversed ? [g.pts[g.pts.length - 1]!, g.pts[0]!] : [g.pts[0]!, g.pts[g.pts.length - 1]!];
+      const up = (a.y - z.y) / Math.max(1e-9, Math.hypot(z.x - a.x, z.y - a.y));
+      s *= 0.65 + 0.4 * clamp01((up - 0.75) / 0.2);
+    }
+    // des brisures qui tournent un coup d'un côté, un coup de l'autre, sur un trait qui descend : un éclair
+    // (quatre brisures et plus : les étages d'un sapin ; des coudes droits entre segments debout et couchés : un cactus)
+    else if (r === 'zigzag') s *= g.bends.length >= 2 && alternations(g) >= 1 ? 0.95 * clamp01((h / Math.max(1e-9, w) - 0.6) / 0.5) * (g.bends.length >= 4 ? 0.5 : 1) * (1 - 0.7 * armedOf(g)) : 0;
+    // un trait qui monte du sol
+    else if (r === 'upright') s *= uprightOf(g);
+    // un tronc : droit, ou qui finit en boucle (le houppier griffonné)
+    else if (r === 'trunk') s *= Math.abs(g.winding) >= 0.6 && g.bends.length <= 1 ? (g.loopMid < 0.5 ? 0.5 : 0.95) : g.bends.length ? 0.15 : sagOf(g) < 0.045 ? 0.97 : 0.5;
+    // un tronc doucement courbé d'un seul côté (un S ou un grand virage, c'est une route)
+    else if (r === 'bent') s *= !g.bends.length && Math.abs(g.winding) < 0.6 && g.swing < 0.3 && g.straight >= 0.93 ? 0.93 * clamp01((sagOf(g) - 0.035) / 0.02) : 0;
+    // des étages : quatre brisures et plus, alternées, sur un trait debout
+    else if (r === 'tiered') s *= g.bends.length >= 4 && alternations(g) >= 3 ? 0.97 * clamp01((h / Math.max(1e-9, w) - 0.5) / 0.3) : 0;
+    // des bras
+    else if (r === 'armed') s *= 0.97 * armedOf(g);
+    // un trait qui s'enroule sur lui-même
+    else if (r === 'coiled') s *= 0.97 * clamp01((Math.abs(g.winding) - 1) / 0.4) * (twoLoopsOf(g) ? 0.6 : 1);
+    // des pétales tout autour : des renflements séparés par des creux, contour à peu près aussi large que haut
+    else if (r === 'petaled') {
+      const cc = g.corners.length - convexOf(g);
+      s *= g.lobes >= 4 && cc >= 3 ? 0.97 * clamp01(1 - (aspectOf(g) - 1.3) / 0.3) * (convexOf(g) <= 2 ? 1 : convexOf(g) >= cc ? 0.3 : 0.7) : 0;
+    }
+    // des rayons : beaucoup de pointes tout autour
+    else if (r === 'rayed') s *= convexOf(g) >= 9 ? 0.98 * clamp01(1 - (aspectOf(g) - 1.3) / 0.3) * (depthOf(g) < 0.22 ? 0.6 : 1) : 0;
+    // des pétales en éventail : trois pointes et plus, toutes dans le haut du contour
+    else if (r === 'fanned') s *= fannedOf(g) ? 0.97 : 0;
+    // deux tours l'un dans l'autre : un anneau
+    else if (r === 'twoloops') s *= 0.97 * twoLoopsOf(g);
+    else if (r === 'plus') s *= 0.97 * plusOf(g);
+    // un rond et sa pointe qui dépasse : une bulle
+    else if (r === 'tailed') s *= 0.97 * tailOf(g);
+    // un tour puis un fil : un ballon (le tour d'abord ; tronc puis tour, c'est un arbre)
+    else if (r === 'balloon') s *= Math.abs(g.winding) >= 0.6 && Math.abs(g.winding) < 1.6 && g.bends.length <= 1 && g.loopMid < 0.5 ? 0.97 : 0;
+    else if (r === 'pennant') s *= 0.97 * pennantOf(g);
+    // des dents nombreuses et courtes : un sceau (des pointes longues, c'est un soleil)
+    else if (r === 'serrated') s *= convexOf(g) >= 10 && depthOf(g) < 0.22 ? 0.99 : 0;
+    else if (r === 'chevron') s *= 0.96 * chevronOf(g);
+    else if (r === 'almond') s *= 0.97 * almondOf(g);
+    // un contour fermé en 8
+    else if (r === 'crossed') s *= 0.97 * g.eight;
+    // (au-delà de huit pointes, ce sont des rayons ; des pointes toutes en haut, des pétales ; un triangle allongé, un fanion ;
+    // huit pointes et quatre creux au centre, une croix : chacun passe devant)
+    else if (r === 'cornered') s *= convexOf(g) >= 3 ? (1 - 0.85 * smoothOf(g)) * (convexOf(g) === 4 && g.corners.length === 4 ? 0.5 : 1) * (convexOf(g) >= 9 || fannedOf(g) || pennantOf(g) > 0.5 || plusOf(g) ? 0.6 : 1) : 0.05;
   }
   return s;
 }
@@ -390,6 +770,23 @@ function nearLine(e: EdgeSet, side: 'left' | 'right' | 'top' | 'bottom', v: numb
 export function extentOf(sig: GestureSig, g: GestureRead, e: EdgeSet, tol: number): Extent {
   const b = g.bounds;
   if (sig.extent === 'inside') return { x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, pins: {} };
+  if (sig.extent === 'plant') {
+    // du pied (le point le plus bas du trait) au sommet ; tout près de la marge basse, le pied s'y pose et la suit
+    const f = nearLine(e, 'bottom', b.y1, tol);
+    return { x0: b.x0, x1: b.x1, y0: b.y0, y1: f ? f.at : b.y1, pins: f ? { bottom: f.pin } : {} };
+  }
+  if (sig.extent === 'ends') {
+    // bout à bout ; presque couché, chaque bout s'accroche à la ligne de côté la plus proche
+    const pins: Extent['pins'] = {};
+    let [x0, x1] = [b.x0, b.x1];
+    if (g.tilt < 0.15) {
+      const l = nearLine(e, 'left', x0, tol);
+      if (l) [x0, pins.left] = [l.at, l.pin];
+      const r = nearLine(e, 'right', x1, tol);
+      if (r) [x1, pins.right] = [r.at, r.pin];
+    }
+    return { x0, x1, y0: b.y0, y1: b.y1, pins };
+  }
   // du trait jusqu'à la marge basse (la page, sans marge) ; chaque bout s'accroche à la ligne la plus proche s'il en est assez près
   const first = g.pts[0]!;
   const last = g.pts[g.pts.length - 1]!;

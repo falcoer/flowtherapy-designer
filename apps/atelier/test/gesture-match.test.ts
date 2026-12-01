@@ -81,9 +81,14 @@ describe('reconnaissance du tracé', () => {
     const r = rankGenerators(ALL, readGesture(circle));
     expect(r.length).toBeGreaterThan(0);
     expect(r.every((c) => c.gen.gesture!.input === 'closed')).toBe(true);
-    expect(rankGenerators(ALL, readGesture(wavy(0)))).toEqual([]);
+    // un trait droit propose d'abord le filet ; ni lui ni un trait vertical ne proposent la vague ou la montagne
+    const flat = rankGenerators(ALL, readGesture(wavy(0))).map((c) => c.gen);
+    expect(flat[0]?.kind).toBe('rule');
     const vertical = wavy(3).map((p) => ({ x: p.y, y: p.x }));
-    expect(rankGenerators(ALL, readGesture(vertical))).toEqual([]);
+    for (const r of [flat, rankGenerators(ALL, readGesture(vertical)).map((c) => c.gen)]) {
+      expect(r).not.toContain(wave);
+      expect(r).not.toContain(mountain);
+    }
   });
 
   it('les signatures sont des données : aucun générateur sans signature n’est proposé', () => {
