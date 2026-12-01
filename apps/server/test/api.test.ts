@@ -117,6 +117,24 @@ describe('API', () => {
     expect((await app.inject('/api/ateliers')).json()).toHaveLength(0);
   });
 
+  it('range des blocs en sections, les renomme et les déplace', async () => {
+    const { app } = await setup();
+    const doc = { layers: [], guides: [{ type: 'color', name: 'Rose', color: '#e9a6c4' }], at: [], block: 'color', section: 'Mes couleurs' };
+    expect((await app.inject({ method: 'PUT', url: '/api/objets/rose-1', payload: { title: 'Rose', doc } })).statusCode).toBe(200);
+    expect((await app.inject('/api/objets')).json()[0]).toMatchObject({ id: 'rose-1', section: 'Mes couleurs', block: 'color' });
+    const r = await app.inject({ method: 'PATCH', url: '/api/objets/rose-1', payload: { title: 'Rose poudrée', section: 'Affiche' } });
+    expect(r.json().meta).toMatchObject({ title: 'Rose poudrée', section: 'Affiche' });
+    expect((await app.inject('/api/objets/rose-1')).json().doc.section).toBe('Affiche');
+  });
+
+  it('refuse un lien vers une adresse privée', async () => {
+    const { app } = await setup();
+    for (const url of ['http://127.0.0.1/x.png', 'http://192.168.1.2/x.png', 'file:///etc/passwd', 'pas un lien']) {
+      const r = await app.inject(`/api/link?url=${encodeURIComponent(url)}`);
+      expect(r.statusCode).toBe(400);
+    }
+  });
+
   it('donne le profil et l’état du système', async () => {
     const { app } = await setup();
     expect((await app.inject('/api/me')).json()).toMatchObject({ admin: true, mode: 'local' });

@@ -24,7 +24,9 @@ import { EdgeRow } from './edge-palette';
 import { MatterRow } from './matter-palette';
 import { pruneImported } from './guides-prune';
 import { syncRefs } from './palettes';
-import { LibraryShelf, RailScroll, refreshAdded, SHELVES, type DrawerShelf, type LibItem } from './library';
+import { LibraryShelf, RailScroll, refreshAdded, type LibItem } from './library';
+import { AddDialog, ADD_TABS, heatLibrary, libraryAim, overPlus, OLD_SECTION, sectionOf, type AddTab } from './library-dialog';
+import { draftOfColor, draftOfPalette, draftOfSlot, patchOfBlock, type BlockDraft } from './library-blocks';
 import { PrefsPanel, type FingerMode, type Theme } from './prefs';
 import { PointGrids } from './anchor-ui';
 import { BrushWheel } from './wheel';
@@ -47,8 +49,7 @@ import { addPage, copyPage, packDoc, pageDoc, pubIndex, removePage, switchPage, 
 import { download, exportSize, fileName, pdfOf, pngOf, renderDoc, renderLayers } from './export';
 import { canMp4, renderGif, renderMp4 } from './video';
 import { PostizPlanActions, usePostizAccounts } from './postiz-ui';
-import { ObjetsShelf } from './objets-shelf';
-import { objetLayers, packObjet, readObjet, saveObjet, unpackObjet, type ObjetEntry } from './objets';
+import { listObjets, mergeGuides, newObjetId, objetLayers, packObjet, readObjet, reguide, saveObjet, unpackObjet, type ObjetEntry } from './objets';
 import { ActivityMark, ActivityMenu, UserButton, UserMenu } from './activity';
 import { CatalogPanel } from './catalog-ui';
 import { createTeam, switchTeam, fetchActivity, fetchCatalog, fetchElements, fetchMyPresets, saveMyPresets, type ActivityEvent, copyAtelier, createCampaign, retitleAtelier, fetchMe, fetchProfile, listAteliers, listCampaigns, palettesOf, updateCampaign, deleteCampaign, voteAtelier, type Campaign, type CampaignInput, type Operation, newAtelierId, proposeAtelier, readAtelier, removeAtelier, reviewAtelier, saveAtelier, serverOnline, addOrientedToLibrary, postizSync, type PlanItem, thumbUrl, type ActivityProfile, type AtelierMeta, type Me, type Palette } from './server';
@@ -1719,22 +1720,26 @@ export function App() {
   const [dupHot, setDupHot] = useState(false);
   const [snapshot, setSnapshot] = useState<string | null>(null);
   const [toast, setToastRaw] = useState<string | null>(null);
-  // tiroir d'ajout : rayon ouvert (gardé d'une ouverture à l'autre) et glisser en cours
-  const [shelf, setShelfRaw] = useState<DrawerShelf>(() => {
+  // dialogue du ＋ : onglet ouvert (gardé d'une ouverture à l'autre), sections rechargées après un dépôt, et
+  // ouverture « en passant » pendant un glisser venu de la palette (sa bulle reste montée, le glisser continue)
+  const [addTab, setAddTabRaw] = useState<AddTab>(() => {
     try {
-      return (localStorage.getItem('ftd-atelier-shelf') as DrawerShelf | null) ?? 'textes';
+      const t = localStorage.getItem('ftd-atelier-addtab') as AddTab | null;
+      return t && ADD_TABS.some(([k]) => k === t) ? t : 'biblio';
     } catch {
-      return 'formes';
+      return 'biblio';
     }
   });
-  const setShelf = (v: DrawerShelf) => {
-    setShelfRaw(v);
+  const setAddTab = (v: AddTab) => {
+    setAddTabRaw(v);
     try {
-      localStorage.setItem('ftd-atelier-shelf', v);
+      localStorage.setItem('ftd-atelier-addtab', v);
     } catch {
       /* stockage indisponible */
     }
   };
+  const [libReload, setLibReload] = useState(0);
+  const [libPeek, setLibPeek] = useState(false);
   const [libDrag, setLibDrag] = useState(false);
   // un retrait peut se rétablir depuis le message (même effet que Annuler)
   const [toastUndo, setToastUndo] = useState(false);
@@ -3954,6 +3959,8 @@ export function App() {
       if (dhot !== dupHot) setDupHot(dhot);
       // une image de la page portée sur la palette ou sur le volet des attributs : elle y deviendra un revêtement
       if (L.orig.kind === 'photo' && L.orig.src) heatImage(e.clientX, e.clientY, true);
+      // portée sur le ＋ ou dans le dialogue : elle se rangera dans la bibliothèque
+      libHover(e.clientX, e.clientY);
       const o = L.orig;
       const b = layerBox(o, f);
       let cx = b.cx + p.x - L.start.x;
@@ -4254,7 +4261,18 @@ export function App() {
     if (L.kind === 'move' && L.layer) {
       const l = doc.layers.find((x) => x.id === L.layer);
       heatImage(null);
+      heatLibrary(null);
       const o0 = L.orig;
+      const lib = l && o0 && !trashHot && !dupHot && e.type !== 'pointercancel' ? libAt(e.clientX, e.clientY) : null;
+      if (lib && o0) {
+        // lâchée dans la bibliothèque (ou sur le ＋) : l'objet revient à sa place et s'y range, avec ses compagnons
+        const back = new Map<string, Layer>([[o0.id, o0], ...(L.mates ?? []).map((x) => [x.id, x] as [string, Layer])]);
+        setDoc((d) => ({ ...d, layers: d.layers.map((x) => back.get(x.id) ?? x) }));
+        live.current = { kind: null };
+        void storeBlocks(objetDrafts([o0, ...(L.mates ?? [])]), lib.section);
+        redraw();
+        return;
+      }
       if (l && o0?.kind === 'photo' && o0.src && !trashHot && !dupHot && e.type !== 'pointercancel' && imageAim(e.clientX, e.clientY, true)) {
         // image de la page lâchée sur la palette ou les attributs : elle revient à sa place et devient un revêtement
         const back = new Map<string, Layer>([[o0.id, o0], ...(L.mates ?? []).map((x) => [x.id, x] as [string, Layer])]);
@@ -5403,7 +5421,7 @@ export function App() {
   }, [undo, redo]);
 
   const sel = doc.layers.find((l) => l.id === selected) ?? null;
-  const textShelf = bubble === 'add' && shelf === 'textes';
+  const textShelf = (bubble === 'add' || libPeek) && addTab === 'texte';
   useEffect(() => {
     if (textShelf) void loadFonts().then(() => TEXT_PRESETS.forEach((p) => void ensureFont(p.style.font)));
   }, [textShelf]);
@@ -5717,20 +5735,6 @@ export function App() {
       layers.splice(tg.kind === 'surface' || above ? j + 1 : j, 0, moved);
       return { ...d, layers };
     });
-  /** Ranger dans la bibliothèque : l'objet (ou toutes ses pièces solidaires) avec tout son réglage et ses couleurs. */
-  const saveToLibrary = async (l: Layer) => {
-    const ls = objetLayers(l, doc);
-    const title = ls.length > 1 ? (l.name.split(' · ')[0] ?? l.name) : l.name;
-    setToast(`Rangement de « ${title} »…`);
-    setToastUndo(false);
-    try {
-      const thumb = (await renderLayers(ls, doc, f, 320)).toDataURL('image/png');
-      const where = await saveObjet(title, packObjet(ls, doc, f), thumb);
-      setToast(`« ${title} » rangé dans les Objets de la bibliothèque${where === 'navigateur' ? ' (dans ce navigateur, le serveur ne répond pas)' : ''}`);
-    } catch (err) {
-      setToast(`Rangement impossible : ${(err as Error).message}`);
-    }
-  };
   /** Repose un objet préparé, tel qu'il a été rangé. */
   const insertObjet = async (e: ObjetEntry, client?: { x: number; y: number }) => {
     try {
@@ -5745,6 +5749,146 @@ export function App() {
       setToast(`Objet illisible : ${(err as Error).message}`);
     }
     setToastUndo(false);
+  };
+
+  /* ---------- dialogue du ＋ : la bibliothèque en sections de blocs ---------- */
+
+  /** Un bloc par ensemble (pièces solidaires) parmi les couches portées. */
+  const objetDrafts = (ls: Layer[]): BlockDraft[] => {
+    const seen = new Set<string>();
+    const out: BlockDraft[] = [];
+    for (const l of ls) {
+      if (l.kind === 'surface' || seen.has(l.id)) continue;
+      const g = objetLayers(l, doc).filter((x) => x.kind !== 'surface');
+      g.forEach((x) => seen.add(x.id));
+      if (!g.length) continue;
+      out.push({ title: g.length > 1 ? (g[0]!.name.split(' · ')[0] ?? g[0]!.name) : g[0]!.name, doc: { ...packObjet(g, doc, f), block: 'objet' }, sample: g });
+    }
+    return out;
+  };
+  /** Nom d'une nouvelle section : celui du bloc s'il est seul, sinon « Nouvelle section », sans doublon. */
+  const freshSection = async (drafts: BlockDraft[]) => {
+    const have = new Set((await listObjets()).map(sectionOf));
+    const base = drafts.length === 1 ? drafts[0]!.title : 'Nouvelle section';
+    let name = base;
+    for (let n = 2; have.has(name) || name === OLD_SECTION; n++) name = `${base} ${n}`;
+    return name;
+  };
+  /** Range des blocs dans la bibliothèque : dans `section`, ou dans une nouvelle section si elle est vide. */
+  const storeBlocks = async (drafts: BlockDraft[], section: string) => {
+    heatLibrary(null);
+    if (!drafts.length) return;
+    setToast('Rangement dans la bibliothèque…');
+    setToastUndo(false);
+    try {
+      const sec = section || (await freshSection(drafts));
+      let where: 'serveur' | 'navigateur' = 'serveur';
+      for (const d of drafts) {
+        const thumb = d.thumb ?? (d.sample ? (await renderLayers(d.sample, doc, f, 320)).toDataURL('image/png') : '');
+        where = await saveObjet(d.title, { ...d.doc, section: sec }, thumb, newObjetId(d.title));
+      }
+      setLibReload((n) => n + 1);
+      if (addTab !== 'biblio') setAddTab('biblio');
+      setBubble('add');
+      setLibPeek(false);
+      setToast(`${drafts.length > 1 ? `${drafts.length} blocs rangés` : `« ${drafts[0]!.title} » rangé`} dans « ${sec} »${where === 'navigateur' ? ' (dans ce navigateur, le serveur ne répond pas)' : ''}`);
+    } catch (err) {
+      setToast(`Rangement impossible : ${(err as Error).message}`);
+    }
+  };
+  /** Où un glisser lâché en (x, y) range dans la bibliothèque : une section du dialogue, ou le ＋ (nouvelle section). */
+  const libAt = (x: number, y: number) => libraryAim(x, y) ?? (overPlus(x, y) ? { section: '' } : null);
+  /**
+   * Pendant un glisser qui peut finir dans la bibliothèque : la cible s'éclaire, et le ＋ survolé ouvre le
+   * dialogue sur la bibliothèque. `peek` : sans fermer la bulle d'où vient le glisser (la palette).
+   */
+  const libHover = (x: number | null, y = 0, peek = false) => {
+    heatLibrary(x, y);
+    if (x === null || !overPlus(x, y)) return;
+    if (addTab !== 'biblio') setAddTab('biblio');
+    if (peek) setLibPeek(true);
+    else if (bubble !== 'add') setBubble('add');
+  };
+  /** Pose un bloc : un objet au centre ou au point lâché ; un réglage sur l'objet visé (ou choisi), une palette dans celle du document. */
+  const insertBlock = async (e: ObjetEntry, client?: { x: number; y: number }) => {
+    const kind = e.block ?? 'objet';
+    if (kind === 'objet') return insertObjet(e, client);
+    setToastUndo(false);
+    try {
+      const o = await readObjet(e);
+      if (kind === 'palette') {
+        update((d) => ({ ...d, guides: mergeGuides(d.guides, o.guides).guides }));
+        setToast(`« ${e.title} » versée dans la palette du document`);
+        return;
+      }
+      const m = mergeGuides(doc.guides, o.guides, kind === 'color' ? undefined : e.title);
+      const target = client ? layerAtScreen(client.x, client.y) : (sel ?? undefined);
+      if (kind === 'color') {
+        const gi = m.idx[0] ?? 0;
+        if (!target || target.kind === 'photo') {
+          update((d) => ({ ...d, guides: m.guides }));
+          setGuide(gi);
+          setToast(`« ${e.title} » ajoutée à la palette${client ? '' : ' : c’est la couleur courante'}`);
+          return;
+        }
+        update((d) => ({ ...d, guides: m.guides, layers: d.layers.map((x) => (x.id === target.id ? { ...x, guide: gi } : x)) }));
+        setToast(`« ${target.name} » prend la couleur « ${e.title} »`);
+        setToastUndo(true);
+        return;
+      }
+      if (!target) return setToast('Choisis d’abord un objet, ou glisse le bloc sur un objet de la page');
+      const attrs = reguide(o.layers[0]!, m.idx);
+      const r = patchOfBlock(kind, attrs, target, o.edge);
+      if (!r.patch) return setToast(r.msg || 'Rien à donner à cet objet');
+      update((d) => ({ ...d, guides: m.guides, layers: d.layers.map((x) => (x.id === target.id ? { ...x, ...r.patch } : x)) }));
+      setToast(r.msg);
+      setToastUndo(true);
+    } catch (err) {
+      setToast(`Bloc illisible : ${(err as Error).message}`);
+    }
+  };
+  /** Une vignette Photo ou Modèle lâchée ailleurs que sur le fond : palette ou revêtement. */
+  const shelfDrop = (it: LibItem, x: number, y: number) => {
+    const ok = dropImage({ src: it.src, thumb: it.thumb, name: it.title.replace(/^(Craie|Presse) : /, ''), ar: it.w / it.h }, x, y);
+    if (ok && imageAim(x, y) !== 'palette') setBubble(null);
+    return ok;
+  };
+  /** Importer un fichier : SVG en pièces, images et personnages comme avant ; les vidéos viendront. */
+  const importFiles = (files: File[]) => {
+    const svg = files.filter((x) => /\.svg$/i.test(x.name) || x.type === 'image/svg+xml');
+    const vids = files.filter((x) => x.type.startsWith('video/'));
+    const rest = files.filter((x) => !svg.includes(x) && !vids.includes(x));
+    setBubble(null);
+    svg.forEach((x) => void importKit(x));
+    if (rest.length) importIllustrations(rest);
+    if (vids.length) setToast('Les vidéos ne se posent pas encore dans la scène : elles arrivent bientôt');
+  };
+  /** Importer un lien : le serveur va chercher le fichier (ou l'image d'aperçu de la page). */
+  const importLink = async (url: string) => {
+    setToast('Import du lien…');
+    setToastUndo(false);
+    let blob: Blob | null = null;
+    let name = 'lien';
+    try {
+      const r = await fetch(`/api/link?url=${encodeURIComponent(url)}`, { credentials: 'same-origin' });
+      if (!r.ok) {
+        const msg = ((await r.json().catch(() => ({}))) as { error?: string }).error;
+        // sans serveur (aperçu, démo) : le navigateur essaie lui-même
+        if (msg || r.status !== 404) throw new Error(msg ?? `${r.status}`);
+        const d = await fetch(url);
+        if (!d.ok) throw new Error(`${d.status}`);
+        blob = await d.blob();
+        name = decodeURIComponent(new URL(url).pathname.split('/').pop() || 'lien');
+      } else {
+        blob = await r.blob();
+        name = decodeURIComponent(r.headers.get('x-file-name') ?? 'lien');
+      }
+    } catch (err) {
+      setToast(`Lien impossible à importer : ${(err as Error).message}`);
+      return;
+    }
+    if (!/\.[a-z0-9]{2,4}$/i.test(name)) name += blob.type === 'image/png' ? '.png' : blob.type === 'image/svg+xml' ? '.svg' : blob.type.includes('zip') ? '.zip' : '.jpg';
+    importFiles([new File([blob], name, { type: blob.type })]);
   };
 
   /** Commandes de lecture : dans la barre d'animation, ou en tête du panneau Animation (la barre s'efface alors). */
@@ -6443,11 +6587,6 @@ export function App() {
                   <VSlider label="Hauteur" center value={0.5 + (sel.height - (sel.inner ?? 0)) / 2} onChange={(v) => setPickedLevel(sel, Math.abs(v - 0.5) < 0.03 ? 0 : Math.round((v * 2 - 1) * 100) / 100)} />
                 </div>
               )}
-              {sel.kind !== 'surface' && (
-                <button className="btn small" onClick={() => void saveToLibrary(sel)} title="Ajouter à la bibliothèque (Objets) : l'objet et ses pièces, avec tous leurs réglages" aria-label="Ajouter à la bibliothèque">
-                  <Icon name="library" />
-                </button>
-              )}
             </aside>
           )}
           {wizard && isEdit(tool) && sel && (
@@ -6534,6 +6673,14 @@ export function App() {
               onPalette={(t, open) => {
                 setPalTabReq((r) => ({ t, n: (r?.n ?? 0) + 1, open }));
                 setBubble('palette');
+              }}
+              onLibHover={(x, y) => libHover(x, y)}
+              onLibDrop={(p, from, x, y, name) => {
+                const aim = libAt(x, y);
+                if (!aim) return false;
+                const drafts = p.kind === 'image' ? objetDrafts([from]) : [draftOfSlot(p, from, doc, f, name)].filter((d): d is BlockDraft => !!d);
+                void storeBlocks(drafts, aim.section);
+                return true;
               }}
               onImageDrag={(x, y) => heatImage(x, y)}
               onImageDrop={(from, x, y) => {
@@ -7378,54 +7525,53 @@ export function App() {
             </div>
           )}
 
-          {bubble === 'add' && (
-            <div className={`bubble layers-bubble add-bubble ${libDrag ? 'dragging' : ''}`}>
-              <div className="lib-tabs" role="tablist">
-                {SHELVES.map(([k, label]) => (
-                  <button key={k} role="tab" aria-selected={shelf === k} className={shelf === k ? 'on' : ''} onClick={() => setShelf(k)}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-              {(shelf === 'photos' || shelf === 'illustrations') && (
-                <div className="add-grid lib-import">
-                  {shelf === 'photos' ? (
-                    <label className="file">
-                      <Icon name="import" />
-                      Importer une photo
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          e.target.value = '';
-                          if (file) {
-                            setBubble(null);
-                            void importPhoto(file);
-                          }
-                        }}
-                      />
-                    </label>
-                  ) : (
-                    <label className="file" title="Une image, ou une illustration orientée : des PNG ou un .zip nommés personnage__face, personnage__profil… (voir le kit), ou la planche de rotation">
-                      <Icon name="import" />
-                      Importer une illustration (PNG ou .zip)
-                      <input
-                        type="file"
-                        multiple
-                        accept="image/jpeg,image/png,image/webp,image/gif,.zip,application/zip"
-                        onChange={(e) => {
-                          const list = [...(e.target.files ?? [])];
-                          e.target.value = '';
-                          if (list.length) {
-                            setBubble(null);
-                            importIllustrations(list);
-                          }
-                        }}
-                      />
-                    </label>
-                  )}
-                  {shelf === 'illustrations' && (
+          {(bubble === 'add' || libPeek) && (
+            <AddDialog
+              tab={addTab}
+              onTab={setAddTab}
+              reload={libReload}
+              dragging={libDrag}
+              band={isEdit(tool) && sel ? bandH : 0}
+              peek={libPeek && bubble !== 'add'}
+              onImportFiles={(files) => importFiles(files)}
+              onImportLink={importLink}
+              onInsert={(e, at) => void insertBlock(e, at)}
+              onDragState={setLibDrag}
+              onToast={(m) => {
+                setToast(m);
+                setToastUndo(false);
+              }}
+              texte={<RailScroll className="forms-scroll">
+                  <div className="text-presets">
+                    {TEXT_PRESETS.filter((p) => fontAllowed(fontUses(), p.style.font, 'compositions')).map((p) => (
+                      <button key={p.name} className="text-preset" onClick={() => void addText(p)} title={`Poser un texte « ${p.name} »`}>
+                        <span
+                          className={`tp-sample tp-${p.extra ?? 'plain'}`}
+                          style={{ fontFamily: `${fontFamily(p.style.font)}, Inter, sans-serif`, fontWeight: p.style.weight, fontStyle: p.style.italic ? 'italic' : 'normal', letterSpacing: `${p.style.tracking ?? 0}em` }}
+                        >
+                          {p.sample}
+                        </span>
+                        <span className="tp-name">{p.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </RailScroll>}
+              photo={
+                <LibraryShelf
+                  shelf="photos"
+                  onDragState={setLibDrag}
+                  onInsert={(it, at) => {
+                    setLibDrag(false);
+                    setBubble(null);
+                    void insertItem(it, at);
+                  }}
+                  onDragAt={(x, y) => heatImage(x, y)}
+                  onDropAt={shelfDrop}
+                />
+              }
+              modele={
+                <>
+                  <div className="add-grid lib-import">
                     <button
                       className="file"
                       title="Gabarits des 4 vues, planche de rotation et prompt, pour générer un personnage avec GPT"
@@ -7443,46 +7589,40 @@ export function App() {
                       <Icon name="import" />
                       Kit pour générer un personnage
                     </button>
-                  )}
-                </div>
-              )}
-              {shelf === 'textes' && (
-                <RailScroll className="forms-scroll">
-                  <div className="text-presets">
-                    {TEXT_PRESETS.filter((p) => fontAllowed(fontUses(), p.style.font, 'compositions')).map((p) => (
-                      <button key={p.name} className="text-preset" onClick={() => void addText(p)} title={`Poser un texte « ${p.name} »`}>
-                        <span
-                          className={`tp-sample tp-${p.extra ?? 'plain'}`}
-                          style={{ fontFamily: `${fontFamily(p.style.font)}, Inter, sans-serif`, fontWeight: p.style.weight, fontStyle: p.style.italic ? 'italic' : 'normal', letterSpacing: `${p.style.tracking ?? 0}em` }}
-                        >
-                          {p.sample}
-                        </span>
-                        <span className="tp-name">{p.name}</span>
-                      </button>
-                    ))}
                   </div>
-                </RailScroll>
-              )}
-              {shelf === 'objets' && <ObjetsShelf onInsert={(e, at) => void insertObjet(e, at)} onDragState={setLibDrag} />}
-              {shelf !== 'formes' && shelf !== 'textes' && shelf !== 'objets' && (
-                <LibraryShelf
-                  shelf={shelf}
-                  onDragState={setLibDrag}
-                  onInsert={(it, at) => {
-                    setLibDrag(false);
-                    setBubble(null);
-                    void insertItem(it, at);
-                  }}
-                  onDragAt={(x, y) => heatImage(x, y)}
-                  onDropAt={(it, x, y) => {
-                    const ok = dropImage({ src: it.src, thumb: it.thumb, name: it.title.replace(/^(Craie|Presse) : /, ''), ar: it.w / it.h }, x, y);
-                    if (ok && imageAim(x, y) !== 'palette') setBubble(null);
-                    return ok;
-                  }}
-                />
-              )}
-              {shelf === 'formes' && (
-                <RailScroll className="forms-scroll">
+                  <LibraryShelf
+                    shelf="illustrations"
+                    onDragState={setLibDrag}
+                    onInsert={(it, at) => {
+                      setLibDrag(false);
+                      setBubble(null);
+                      void insertItem(it, at);
+                    }}
+                    onDragAt={(x, y) => heatImage(x, y)}
+                    onDropAt={shelfDrop}
+                  />
+                </>
+              }
+              extra={[
+                {
+                  title: 'Logos',
+                  body: (
+                    <LibraryShelf
+                      shelf="logos"
+                      onDragState={setLibDrag}
+                      onInsert={(it, at) => {
+                        setLibDrag(false);
+                        setBubble(null);
+                        void insertItem(it, at);
+                      }}
+                      onDragAt={(x, y) => heatImage(x, y)}
+                      onDropAt={shelfDrop}
+                    />
+                  ),
+                },
+                {
+                  title: 'Formes',
+                  body: (<RailScroll className="forms-scroll">
                   {SHAPE_FAMILIES.map(([fam, list]) => (
                     <div key={fam} className="forms-fam">
                       <div className="b-title">{fam}</div>
@@ -7561,9 +7701,10 @@ export function App() {
                       </button>
                     )}
                   </div>
-                </RailScroll>
-              )}
-            </div>
+                </RailScroll>),
+                },
+              ]}
+            />
           )}
 
           {bubble === 'palette' && (
@@ -7578,8 +7719,33 @@ export function App() {
                 livePaint(!commit);
                 (commit ? update : setDoc)((d) => ({ ...d, guides }));
               }}
-              onDrag={(i, x, y) => setDragGuide(i === null ? null : { i, x, y })}
-              onDrop={dropGuide}
+              onDrag={(i, x, y) => {
+                setDragGuide(i === null ? null : { i, x, y });
+                if (i === null) {
+                  heatLibrary(null);
+                  setLibPeek(false);
+                } else libHover(x, y, true);
+              }}
+              onDrop={(i, x, y) => {
+                const aim = libAt(x, y);
+                if (aim) {
+                  setDragGuide(null);
+                  const d = draftOfColor(i, doc, f);
+                  if (d) void storeBlocks([d], aim.section);
+                  return;
+                }
+                heatLibrary(null);
+                setLibPeek(false);
+                dropGuide(i, x, y);
+              }}
+              onDragAll={(x, y, end) => {
+                if (!end) return libHover(x, y, true);
+                const aim = x === null ? null : libAt(x, y);
+                heatLibrary(null);
+                if (!aim) return setLibPeek(false);
+                const d = draftOfPalette(doc);
+                if (d) void storeBlocks([d], aim.section);
+              }}
               tabReq={palTabReq}
               wizardOn={wizard && isEdit(tool)}
               onWizard={
@@ -8322,6 +8488,7 @@ function PaletteBubble({
   onGuides,
   onDrag,
   onDrop,
+  onDragAll,
   declared,
   variant,
   matter,
@@ -8352,7 +8519,11 @@ function PaletteBubble({
   onGuides: (g: Guide[], commit?: boolean) => void;
   onDrag: (i: number | null, x: number, y: number) => void;
   onDrop: (i: number, x: number, y: number) => void;
+  /** La palette entière tirée par son titre : vers la bibliothèque (`end` au lâcher, x null si annulé). */
+  onDragAll?: (x: number | null, y: number, end?: boolean) => void;
 }) {
+  const all0 = useRef<{ x: number; y: number; on: boolean } | null>(null);
+  const [allGhost, setAllGhost] = useState<{ x: number; y: number } | null>(null);
   // glisser une couleur jusqu'à un objet : elle devient sa couleur de fond ; jusqu'à « Mes couleurs » (en mode Modifier) : elle y est reprise
   const drag = useRef<{ i: number; x: number; y: number; on: boolean } | null>(null);
   const [over, setOver] = useState(false);
@@ -8508,7 +8679,42 @@ function PaletteBubble({
   return (
     <div className={`bubble palette-bubble ${edit ? 'editing' : ''}`}>
       <div className="pal-head">
-        <div className="b-title">Palette</div>
+        <div
+          className={`b-title ${onDragAll ? 'pal-grab' : ''}`}
+          title={onDragAll ? 'Glisse le titre sur le ＋ (ou dans la bibliothèque) pour y ranger toute la palette' : undefined}
+          onPointerDown={(e) => {
+            if (!onDragAll || e.button !== 0) return;
+            (e.currentTarget as Element).setPointerCapture(e.pointerId);
+            all0.current = { x: e.clientX, y: e.clientY, on: false };
+          }}
+          onPointerMove={(e) => {
+            const d = all0.current;
+            if (!d) return;
+            if (!d.on && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8) d.on = true;
+            if (!d.on) return;
+            setAllGhost({ x: e.clientX, y: e.clientY });
+            onDragAll?.(e.clientX, e.clientY);
+          }}
+          onPointerUp={(e) => {
+            const d = all0.current;
+            all0.current = null;
+            setAllGhost(null);
+            if (d?.on) onDragAll?.(e.clientX, e.clientY, true);
+          }}
+          onPointerCancel={() => {
+            all0.current = null;
+            setAllGhost(null);
+            onDragAll?.(null, 0, true);
+          }}
+        >
+          Palette
+        </div>
+        {allGhost && (
+          <span
+            className="drag-dot pal-ghost"
+            style={{ left: allGhost.x, top: allGhost.y, background: `linear-gradient(90deg, ${doc.guides.filter((g) => g.type !== 'image').slice(0, 8).map((g, k, a) => `${guideColor(g)} ${(k / a.length) * 100}% ${((k + 1) / a.length) * 100}%`).join(', ')})` }}
+          />
+        )}
         <button
           className={`pal-wand ${wizardOn ? 'on' : ''}`}
           aria-pressed={!!wizardOn}

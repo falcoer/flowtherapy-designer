@@ -25,6 +25,9 @@ export interface AtelierMeta {
   thumbs?: number;
   /** Texte d'accompagnement propre à la composition, lu dans le document pour l'aperçu des envois. */
   caption?: string;
+  /** Bibliothèque (objets) : la section où le bloc est rangé, et ce qu'il porte (objet, couleur, matière…). */
+  section?: string;
+  block?: string;
 }
 
 export interface Review {
@@ -82,7 +85,7 @@ export class Ateliers {
   }
 
   async write(id: string, input: { title?: string; doc?: unknown; thumb?: string; thumbs?: unknown }, by?: string): Promise<AtelierMeta> {
-    const doc = input.doc as { formatId?: unknown; layers?: unknown; campaign?: unknown; targets?: unknown } | undefined;
+    const doc = input.doc as { formatId?: unknown; layers?: unknown; campaign?: unknown; targets?: unknown; section?: unknown; block?: unknown } | undefined;
     if (!doc || typeof doc !== 'object' || !Array.isArray(doc.layers)) throw new Error('Document d’atelier attendu (couches manquantes)');
     await mkdir(this.root, { recursive: true });
     // l'état de validation suit la composition d'un enregistrement à l'autre
@@ -97,6 +100,8 @@ export class Ateliers {
       ...(typeof doc.formatId === 'string' ? { formatId: doc.formatId } : {}),
       ...(typeof doc.campaign === 'string' && ID.test(doc.campaign) ? { campaign: doc.campaign } : {}),
       ...targetsOf(doc.targets),
+      ...(typeof doc.section === 'string' && doc.section.trim() ? { section: doc.section.trim().slice(0, 80) } : {}),
+      ...(typeof doc.block === 'string' && /^[a-z]{1,16}$/.test(doc.block) ? { block: doc.block } : {}),
       ...(previous?.review ? { review: previous.review } : {}),
     };
     // écriture atomique : un fichier temporaire puis renommage
@@ -140,6 +145,24 @@ export class Ateliers {
   async retitle(id: string, title: string): Promise<AtelierMeta> {
     const full = await this.read(id);
     const next = { ...full, title: title.trim().slice(0, 120) || 'Sans titre' };
+    const target = this.file(id, 'json');
+    await writeFile(target + '.tmp', JSON.stringify(next));
+    await rename(target + '.tmp', target);
+    const { doc: _doc, ...meta } = next;
+    return meta;
+  }
+
+  /** Bibliothèque : renomme un bloc ou le range dans une autre section, sans toucher au reste. */
+  async patchMeta(id: string, p: { title?: string; section?: string }): Promise<AtelierMeta> {
+    const full = (await this.read(id)) as AtelierMeta & { doc: Record<string, unknown> };
+    const next = { ...full };
+    if (typeof p.title === 'string') next.title = p.title.trim().slice(0, 120) || 'Sans titre';
+    if (typeof p.section === 'string') {
+      const section = p.section.trim().slice(0, 80);
+      if (section) next.section = section;
+      else delete next.section;
+      next.doc = { ...full.doc, section: section || undefined };
+    }
     const target = this.file(id, 'json');
     await writeFile(target + '.tmp', JSON.stringify(next));
     await rename(target + '.tmp', target);
