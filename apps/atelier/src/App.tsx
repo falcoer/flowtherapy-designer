@@ -3465,7 +3465,7 @@ export function App() {
       if (!l || l.kind === 'surface') {
         // glisser sur le fond : un tracé de geste, lu si la pointe s'arrête au bout ; s'il fait le tour d'éléments
         // et se lève sans arrêt, c'est un lasso qui les choisit (avec Maj, il les ajoute au choix)
-        // sans outil choisi, ou dans le mode Modifier l'objet (lasso seulement) : un doigt qui déplace pendant
+        // sans outil choisi, ou attributs déployés (forme reconnue et lasso aussi) : un doigt qui déplace pendant
         // qu'un outil est actif ne trace pas de geste
         // le choix ne change qu'au lever (lasso, ou fond touché) : le vider dès le toucher fermerait le volet des
         // attributs et recadrerait la page pendant le tracé
@@ -3473,7 +3473,7 @@ export function App() {
           closeGestMenu();
           sketch.current = [p];
           live.current = { kind: 'sketch', page: sketch.current, lassoAdd: withShift, bg: l?.id ?? null };
-          if (gesturePause > 0 && !withShift && tool === 'move') armPaintStill(e.clientX, e.clientY);
+          if (gesturePause > 0 && !withShift) armPaintStill(e.clientX, e.clientY);
         } else if (!withShift) setSelected(l?.id ?? null);
         // avec Maj, toucher le fond garde le choix en cours
         return;
