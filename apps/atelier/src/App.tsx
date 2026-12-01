@@ -5813,7 +5813,8 @@ export function App() {
    */
   const selGen = sel?.anim && sel.anim.kind !== 'rig' ? generatorOf(sel.anim) : undefined;
   const selGuide = selGen?.guide && !sel?.molded && selGen.guide.points(sel!.anim!).length ? selGen.guide : undefined;
-  const skel = !!sel?.anim && (sel.anim.kind === 'rig' || !!selGuide || (!!selGen?.skeleton && animated && animMode));
+  // allumé, le bouton reste là pour l'éteindre, même sur un objet sans squelette (la vue des os touche toute la page)
+  const skel = bonesOn || (!!sel?.anim && (sel.anim.kind === 'rig' || !!selGuide || (!!selGen?.skeleton && animated && animMode)));
   const boneBtn = (
     <button
       className={`btn bone-btn ${bonesOn ? 'on' : ''}`}
