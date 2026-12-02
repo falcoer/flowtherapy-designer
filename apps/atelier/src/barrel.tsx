@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 /**
@@ -91,6 +91,11 @@ export function useBarrel(n: number, value: number, onPick: (i: number) => void,
   const next = () => n && go(cur.current < 0 ? 0 : (cur.current + 1) % n);
   // choix en attente (mode `lazy`) : appliqué si le doigt s'arrête dessus
   const wait = useRef<{ i: number; t: number } | null>(null);
+  // réglage retiré pendant l'attente (onglet changé d'un autre doigt) : le choix en attente ne s'applique plus
+  useEffect(() => () => {
+    if (wait.current) clearTimeout(wait.current.t);
+    wait.current = null;
+  }, []);
   const hold = (i: number) => {
     if (!lazy) return go(i);
     if (wait.current?.i === i) return;
