@@ -7522,9 +7522,6 @@ export function App() {
                   </button>
                 </>
               )}
-              <button className="row" onClick={() => setBubble(null)}>
-                Garder tel quel
-              </button>
             </div>
           )}
           {bubble === 'user' && (
