@@ -6101,7 +6101,7 @@ export function App() {
       title={sel.visible ? `Cacher « ${sel.name} »` : `Montrer « ${sel.name} » (caché)`}
       aria-label={sel.visible ? 'Cacher' : 'Montrer'}
     >
-      <Icon name={sel.visible ? 'eye' : 'eyeoff'} />
+      <Icon name={sel.visible ? 'eye' : 'eyeclosed'} />
     </button>
   );
   /** Verrouiller ou libérer l'objet choisi : à côté de l'œil. Un essai de modification le fait clignoter. */
