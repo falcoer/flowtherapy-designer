@@ -24,7 +24,7 @@ export interface FanItem {
 export function Fan({ items, onPick, dir, style }: { items: FanItem[]; onPick: (key: string) => void; dir: 'left' | 'right'; style?: CSSProperties }) {
   const stacked = items.some((it) => it.row);
   const groups = !stacked && items.some((it) => it.group) ? [...new Set(items.map((it) => it.group ?? ''))] : null;
-  const scroll = !groups && items.length > 8;
+  const scroll = !stacked && !groups && items.length > 8;
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
