@@ -2394,7 +2394,7 @@ export function App() {
     } else {
       // édition : la page nette, sans objectif, transformation ni flou de mise au point ;
       // l'aperçu (s'il est allumé) se calcule une fois le geste fini
-      drawLayers(ctx, sceneless(doc), f, { scale: scale * dpr, rot: view.rot, onImage: redraw, progressive: true, wet, burning, posed: true, bones: bonesView, focus: tool === 'paint' || tool === 'stamp' || tool === 'mold' ? (selected ?? undefined) : undefined });
+      drawLayers(ctx, sceneless(doc), f, { scale: scale * dpr, rot: view.rot, onImage: redraw, progressive: true, wet, burning, posed: true, bones: bonesView, focus: !rendu && (tool === 'paint' || tool === 'stamp' || tool === 'mold') ? (selected ?? undefined) : undefined });
       drawLampTint(ctx, doc, f);
       if (look && !busy) scheduleLook(doc, f, lookS);
       else if (!look) {
@@ -3599,7 +3599,7 @@ export function App() {
     const target1 = sel && !invertOf(sel) && insideRings(maskRings(sel, f), p.x, p.y) ? sel : spills && sel && sel.kind !== 'surface' && !invertOf(sel) && (!under || under.kind === 'surface') ? sel : under;
     if (!target1) return;
     // le premier plan ne reçoit que des éléments qui flottent : un revêtement a besoin d'un support (forme, image, fond)
-    if (target1.front && elDef.family === 'Revêtements') return;
+    if (target1.front && needsSupport) return;
     if (target1.locked) return denyLock();
     // cache d'une surface inversée : la peinture va sur la plaque, portée par la première pièce de l'ensemble
     const target = invertOf(target1) ? plateCarrier(target1, doc.layers) : target1;
@@ -5510,6 +5510,8 @@ export function App() {
     const front = ord.find((l) => l.front) ?? null;
     return [front, ...ord.filter((l) => !l.front).reverse()];
   }, [doc.layers]);
+  /** Un revêtement et le feu (qui brûle la couche) ont besoin d'un vrai support : le premier plan, transparent, ne les reçoit pas. */
+  const needsSupport = elDef.family === 'Revêtements' || elDef.brush === 'burn';
   const ensureFront = () => {
     const have = doc.layers.find((l) => l.front);
     if (have) return have.id;
@@ -5532,11 +5534,11 @@ export function App() {
     180,
   );
   // un élément qui flotte, sans objet visé : il se pose au premier plan
-  const floating = (tool === 'paint') && elDef.family !== 'Revêtements';
+  const floating = tool === 'paint' && !needsSupport;
   useEffect(() => {
     if (floating && !sel) setSelected(ensureFront());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [floating, !!sel]);
+  }, [floating, elDef.id]);
   const textShelf = (bubble === 'add' || libPeek) && addTab === 'texte';
   useEffect(() => {
     if (textShelf) void loadFonts().then(() => TEXT_PRESETS.forEach((p) => void ensureFont(p.style.font)));
@@ -7984,7 +7986,7 @@ export function App() {
 
           {bubble === 'light' && <LampPanel doc={doc} f={f} preview={preview} onPreview={setPreview} onFull={() => { setBubble(null); setRendu(true); }} selected={sel?.id} onSelect={setSelected} onChange={(lamp) => setDoc((d) => ({ ...d, lamp }))} onScene={(scene) => setDoc((d) => ({ ...d, scene }))} onClose={() => setBubble(null)} />}
 
-          {(tool === 'paint' || tool === 'stamp') && sel?.front && elDef.family === 'Revêtements' && <div className="status">Le premier plan reçoit les éléments qui flottent : choisis Particules, Vivant ou Lumière et feu</div>}
+          {(tool === 'paint' || tool === 'stamp') && sel?.front && needsSupport && <div className="status">Le premier plan reçoit les éléments qui flottent : choisis Particules, Vivant, Étincelles ou Lumière</div>}
           {tool === 'edge' && (!sel || sel.kind === 'surface') && <div className="status">Sélectionne une photo ou une forme pour régler ses bords</div>}
           {tool === 'material' && !sel && <div className="status">Sélectionne une photo ou une forme pour choisir sa matière</div>}
           {(tool === 'transform' || tool === 'coat' || tool === 'filter') && !sel && <div className="status">Sélectionne une photo ou une forme pour la modifier</div>}
