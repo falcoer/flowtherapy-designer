@@ -2553,39 +2553,9 @@ button.cm-star:hover, .cm-trash:hover { background: var(--accent-soft); }
 .ap-tools > .ap-ctl { align-content: center; justify-content: center; }
 .ap-tools > .ap-knobs { align-content: center; }
 
-/* Teinte : la palette en petit sous le doigt pendant le geste */
-.tint-strip { position: fixed; z-index: 400; display: flex; gap: 0; padding: 4px 0; border-radius: 12px; background: var(--chrome-solid); box-shadow: var(--shadow); pointer-events: none; transition: left 0.12s ease-out; }
-.tint-strip i { width: 22px; height: 18px; display: block; flex: none; transform: scale(0.72); border-radius: 5px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); transition: transform 0.12s; }
-.tint-strip i.on { transform: scale(1.05); box-shadow: 0 0 0 2px var(--accent); }
-.tint-strip b { position: absolute; top: 100%; margin-top: 3px; transform: translateX(-50%); font: 600 10px/1.2 Inter, sans-serif; white-space: nowrap; padding: 1px 6px; border-radius: 6px; background: var(--ink); color: var(--chrome-solid); }
+/* Teinte, lettre, type de forme : le cercle tenu ouvre un barillet (barrel.tsx) */
 .cp-tint .tint-b.held { transform: scale(0.94); }
 .cp-tint .tint-b { touch-action: none; }
-/* bande collée sous le cercle : les couleurs défilent sous un repère fixe en surbrillance */
-.tint-strip { transform: translateX(-50%); left: 0; width: 7.5 * 22px; width: 154px; height: 30px; padding: 0; border-radius: 15px; overflow: visible; transition: none; background: var(--chrome-solid); -webkit-mask: none; }
-.tint-strip .tint-reel { position: absolute; left: 50%; top: 6px; display: flex; transition: transform 0.14s cubic-bezier(.3,.7,.3,1); }
-.tint-strip .tint-reel i { width: 22px; height: 18px; transform: scale(0.7); border-radius: 9px; }
-.tint-strip .tint-reel i.on { transform: scale(1); box-shadow: none; }
-.tint-strip { clip-path: inset(-30px 0 -30px 0 round 15px); }
-.tint-strip .tint-lens { position: absolute; left: 50%; top: 2px; width: 28px; height: 26px; margin-left: -14px; border-radius: 13px; box-shadow: 0 0 0 2px var(--accent), 0 0 10px 2px var(--accent-soft, rgba(124,92,255,.35)); pointer-events: none; }
-.tint-strip b { left: 50%; }
-/* bande qui traverse le cercle (croquis de Lauris) : la teinte choisie dans le cercle, les autres de part et d'autre, bouts flous */
-.tint-strip { width: 260px; height: 30px; transform: translate(-50%, -50%); border-radius: 0; background: color-mix(in srgb, var(--chrome-solid) 92%, transparent); box-shadow: 0 2px 10px rgba(0,0,0,.18); clip-path: none; border-top: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); overflow: visible; }
-.tint-strip .tint-reel { top: 5px; }
-.tint-strip .tint-reel i { width: 34px; height: 18px; transform: scale(0.72, 1); border-radius: 9px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
-.tint-strip .tint-reel i.on { transform: scale(0.72, 1); }
-.tint-strip .tint-lens { left: 50%; top: 50%; width: var(--tint-d, 46px); height: var(--tint-d, 46px); margin: 0; transform: translate(-50%, -50%); border-radius: 50%; box-shadow: 0 0 0 5px var(--chrome-solid), 0 0 0 7px var(--ink), 0 0 12px 6px var(--accent-soft, rgba(124,92,255,.35)); }
-.tint-strip b { top: calc(50% + var(--tint-d, 46px) / 2 + 10px); margin-top: 0; }
-.tint-strip { background: none; box-shadow: none; border: 0; -webkit-mask-image: none; mask-image: none; }
-.tint-strip .tint-band { position: absolute; inset: 0; background: color-mix(in srgb, var(--chrome-solid) 94%, transparent); border-top: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); -webkit-mask-image: linear-gradient(90deg, transparent, #000 24%, #000 76%, transparent); mask-image: linear-gradient(90deg, transparent, #000 24%, #000 76%, transparent); overflow: hidden; }
-.tint-strip .tint-band { background: var(--chrome-solid); }
-/* bande plus grande, traits fins comme le reste de l'interface, couleurs en ronds */
-.tint-strip { width: 340px; height: 40px; }
-.tint-strip .tint-band { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); box-shadow: var(--tool-lift, 0 1px 2px rgba(0,0,0,.12)); }
-.tint-strip .tint-reel { top: 50%; margin-top: -13px; }
-.tint-strip .tint-reel i { width: 40px; height: 26px; transform: none; border-radius: 0; background-clip: content-box !important; padding: 0 7px; box-shadow: none; -webkit-mask: radial-gradient(circle at center, #000 12.5px, transparent 13px); mask: radial-gradient(circle at center, #000 12.5px, transparent 13px); }
-.tint-strip .tint-reel i.on { transform: none; }
-.tint-strip .tint-lens { width: calc(var(--tint-d, 46px) + 8px); height: calc(var(--tint-d, 46px) + 8px); box-shadow: 0 0 0 6px var(--chrome-solid), 0 0 0 7px var(--line), 0 0 0 9px var(--accent), var(--tool-lift, 0 2px 6px rgba(0,0,0,.18)); }
-.tint-strip .tint-reel i { width: 46px; padding: 0 10px; }
 
 /* Volume : trois encarts comme le Bord (biseau, extrusion, un volume en plus facultatif) */
 .ap-depths .ap-slot.shape-depth { color: var(--ink); }
@@ -3242,23 +3212,12 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .cp-letter .tint-b { background: var(--chrome-solid); color: var(--ink); }
 .cp-letter .letter-face { font: 700 20px/1 Inter, sans-serif; }
 .cp-letter .letter-face.all { font-size: 12px; letter-spacing: .02em; }
-.letter-strip .tint-reel i { display: flex; align-items: center; justify-content: center; width: 46px; height: 20px; transform: none; background: none; box-shadow: none; border-radius: 0; font: 700 15px/1 Inter, sans-serif; color: var(--ink); }
-.letter-strip .tint-reel i.on { transform: none; }
-.letter-strip .tint-reel i.all { font-size: 10px; }
-.letter-strip .letter-lens { display: flex; align-items: center; justify-content: center; background: var(--chrome-solid); color: var(--accent); font: 800 20px/1 Inter, sans-serif; }
-.letter-strip .letter-lens.all { font-size: 11px; }
 
 /* Choix d'un type (espèce, ailes, bec, queue) : une bulle qui montre la forme, la bande des formes sous le doigt */
 .cp-shape .tint-b { display: grid; place-items: center; color: var(--ink); background: var(--chrome-solid); box-shadow: inset 0 0 0 1px var(--line), var(--tool-lift, 0 1px 2px rgba(0,0,0,.15)); }
 .cp-shape .sd-in { display: grid; place-items: center; width: 90%; height: 90%; pointer-events: none; }
 .sd-face { width: 100%; height: 100%; display: block; overflow: hidden; border-radius: 50%; }
 .cp-shape output { font-size: 11px; }
-.shape-strip { width: 380px; height: 52px; }
-.shape-strip .tint-reel { margin-top: -19px; }
-.shape-strip .sd-it { box-sizing: border-box; width: 52px; height: 38px; flex: none; display: grid; place-items: center; padding: 0 6px; color: var(--muted); }
-.shape-strip .sd-it.on { color: var(--ink); }
-.shape-strip .tint-lens.sd-lens { display: grid; place-items: center; background: var(--chrome-solid); color: var(--ink); }
-.shape-strip .sd-lens .sd-face { width: 76%; height: 76%; }
 /* menu de côté des onglets Forme, Texte et Image : toujours là ; sur tablette, rangé à droite */
 .ap-side .ap-unmold { justify-self: stretch; height: 32px; margin-top: 2px; background: var(--accent); color: #fff; }
 @media (min-width: 541px) {
@@ -3696,3 +3655,19 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .legend-tag.below, .legend-tag.below-l, .legend-tag.below-r { transform: translateX(-50%); padding: 2px 5px; font-size: 8.5px; letter-spacing: 0.03em; z-index: 1; }
 .legend-tag.below-l { transform: none; }
 .legend-tag.below-r { transform: translateX(-100%); }
+/* Barillet de sélection : les choix en arc autour du cercle tenu, du côté où il y a de la place ; le choix en cours grossit dans la loupe */
+.barrel { position: fixed; inset: 0; z-index: 400; pointer-events: none; }
+.br-band { position: absolute; inset: 0; overflow: visible; }
+.br-band path { fill: none; stroke-linecap: round; }
+.br-band .br-edge { stroke: var(--line); }
+.br-band .br-fill { stroke: color-mix(in srgb, var(--chrome-solid) 96%, transparent); filter: drop-shadow(0 2px 6px rgba(0,0,0,.18)); }
+.br-band .br-axle { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 2 4; opacity: .7; }
+.br-lens { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; background: var(--chrome-solid); box-shadow: 0 0 0 1px var(--line), 0 0 0 3px var(--accent), var(--tool-lift, 0 2px 6px rgba(0,0,0,.18)); }
+.br-it { position: absolute; display: grid; place-items: center; color: var(--muted); }
+.br-it.on { color: var(--ink); }
+.br-name { position: absolute; transform: translate(-50%, -50%); font: 600 11px/1.2 Inter, sans-serif; white-space: nowrap; padding: 2px 8px; border-radius: 7px; background: var(--ink); color: var(--chrome-solid); }
+.br-tint .br-it i { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.14); }
+.br-letter .br-it i { font: 700 16px/1 Inter, sans-serif; font-style: normal; color: var(--ink); }
+.br-letter .br-it i.all { font-size: 10px; letter-spacing: .02em; }
+.br-letter .br-it.on i { color: var(--accent); }
+.br-shape .br-it .sd-face { width: 100%; height: 100%; }

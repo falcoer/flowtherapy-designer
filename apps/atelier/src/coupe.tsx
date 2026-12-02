@@ -9,6 +9,7 @@ import { lookGuides, lookOf, LOOKS, type LookId, type LookSettings } from './loo
 import { animName, animOf, animRatio, CYCLES, cycleName, generatorOf, glyphCut, timingOf, valueOf, withActs, type Act, type Anim, type Param } from './anim';
 import { presetOf } from './stickers';
 import { ChoiceDial, ShapeFace } from './shape-dial';
+import { Barrel, useBarrel } from './barrel';
 import { GEN_DEFAULTS, LAYER_BLENDS, SKINS, VOLUMES, bevelLift, guideColor, bevelSoftName, bevelSoftOf, volumeName, type Doc, type Layer } from './model';
 import { ensureFont, lettersOf, fontFamily, fontsFor, fontOf, leanOf, loadFonts, WARPS, withLean, type TextStyle, type WarpKind } from './text';
 import { lettersPicked } from './stickers/letters';
@@ -1468,23 +1469,19 @@ function FontDialog({ text: t, onPick, onClose }: { text: TextStyle; onPick: (id
 
 
 /**
- * Teinte d'un réglage : une pastille de la taille d'un potard. Doigt posé, la palette s'affiche en petit
- * dessous ; glisser à droite ou à gauche défile dans l'ordre (et revient), relâcher garde la teinte.
- * Un simple toucher passe à la suivante. Une couleur de la palette déposée sur la zone du réglage
+ * Teinte d'un réglage : une pastille de la taille d'un potard. Doigt posé, la palette se déploie en barillet autour
+ * d'elle, du côté où il y a de la place ; tourner le doigt autour de la pastille défile dans l'ordre, relâcher garde
+ * la teinte. Un simple toucher passe à la suivante. Une couleur de la palette déposée sur la zone du réglage
  * (la plaque, le formulaire) arrive ici par l'événement « tint-drop ».
  */
-const TINT_STEP = 22;
-/** Écart des couleurs sur la bande (plus large que le pas du geste : le cercle en cache une). */
-const TINT_VIS = 46;
+/** Taille d'une teinte ou d'une lettre sur le barillet. */
+const BARREL_ITEM = 30;
 export function Dots({ label, value, doc, onPick }: { label: string; value: number; doc: Doc; onPick: (i: number) => void }) {
   const n = doc.guides.length;
   const ref = useRef<HTMLDivElement>(null);
   const pick = useRef(onPick);
   pick.current = onPick;
-  const cur = useRef(value);
-  cur.current = value;
-  const drag = useRef<{ id: number; x0: number; i0: number; moved: boolean } | null>(null);
-  const [strip, setStrip] = useState<{ cx: number; top: number; i0: number; d: number } | null>(null);
+  const { bind, open, held } = useBarrel(n, value, onPick, BARREL_ITEM, true);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -1492,47 +1489,10 @@ export function Dots({ label, value, doc, onPick }: { label: string; value: numb
     el.addEventListener('tint-drop', on);
     return () => el.removeEventListener('tint-drop', on);
   }, []);
-  const step = (d = 1) => n && pick.current((((cur.current + d) % n) + n) % n);
-  const end = (e: React.PointerEvent) => {
-    const d = drag.current;
-    if (!d || d.id !== e.pointerId) return;
-    drag.current = null;
-    setStrip(null);
-    if (!d.moved && e.type === 'pointerup') step();
-  };
   const g = doc.guides[value];
   return (
-    <div className="cp-dial cp-tint" ref={ref} data-tint title={`${label} : glisser à droite ou à gauche pour changer de couleur, toucher pour la suivante, ou déposer une couleur de la palette`}>
-      <button
-        className={`tint-b ${strip ? 'held' : ''}`}
-        style={{ background: g ? swatch(g) : undefined }}
-        aria-label={`${label} : ${g?.name ?? 'aucune'}`}
-        onPointerDown={(e) => {
-          if (e.button || !n) return;
-          e.currentTarget.setPointerCapture(e.pointerId);
-          drag.current = { id: e.pointerId, x0: e.clientX, i0: cur.current, moved: false };
-          const r = e.currentTarget.getBoundingClientRect();
-          setStrip({ cx: r.left + r.width / 2, top: r.top + r.height / 2, i0: cur.current, d: r.width });
-        }}
-        onPointerMove={(e) => {
-          const d = drag.current;
-          if (!d || d.id !== e.pointerId) return;
-          const dx = e.clientX - d.x0;
-          if (Math.abs(dx) > 6) d.moved = true;
-          const i = Math.max(0, Math.min(n - 1, d.i0 + Math.round(dx / TINT_STEP)));
-          if (i !== cur.current) pick.current(i);
-        }}
-        onPointerUp={end}
-        onPointerCancel={end}
-        onLostPointerCapture={end}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') step(-1);
-          else if (e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') step(1);
-          else return;
-          e.preventDefault();
-        }}
-        onContextMenu={(e) => e.preventDefault()}
-      >
+    <div className="cp-dial cp-tint" ref={ref} data-tint title={`${label} : tenir et tourner autour pour changer de couleur, toucher pour la suivante, ou déposer une couleur de la palette`}>
+      <button className={`tint-b ${held ? 'held' : ''}`} style={{ background: g ? swatch(g) : undefined }} aria-label={`${label} : ${g?.name ?? 'aucune'}`} {...bind}>
         <span className="tint-ring" aria-hidden>
           {doc.guides.map((x, i) => (
             <i key={i} className={i === value ? 'on' : ''} style={{ background: swatch(x), transform: `rotate(${(i / Math.max(1, n)) * 360}deg) translateY(calc(var(--tint-r, 19.5px) * -1))` }} />
@@ -1541,114 +1501,31 @@ export function Dots({ label, value, doc, onPick }: { label: string; value: numb
       </button>
       <span className="cp-dial-l">{label}</span>
       <output>{g?.name ?? '—'}</output>
-      {strip &&
-        createPortal(
-          // la palette en petit, la teinte choisie sous le doigt : elle défile avec le geste
-          <div className="tint-strip" style={{ top: strip.top, left: strip.cx, ['--tint-d' as string]: `${strip.d}px` }} aria-hidden>
-            <div className="tint-band">
-            <div className="tint-reel" style={{ transform: `translateX(${-(value + 0.5) * TINT_VIS}px)` }}>
-              {doc.guides.map((x, i) => {
-                const k = Math.abs(i - value);
-                return <i key={i} className={i === value ? 'on' : ''} style={{ background: swatch(x), filter: k > 1 ? `blur(${Math.min(3, (k - 1) * 1.2)}px)` : undefined }} />;
-              })}
-            </div>
-            </div>
-            <span className="tint-lens" style={{ background: g ? swatch(g) : undefined }} />
-            <b>{g?.name}</b>
-          </div>,
-          document.body,
-        )}
+      {open && <Barrel open={open} n={n} value={value} item={BARREL_ITEM} className="br-tint" render={(i) => <i style={{ background: swatch(doc.guides[i]!) }} />} name={g?.name} />}
     </div>
   );
 }
 
 /**
- * Lettre visée par un geste : un cercle qui montre la lettre (ou « Tout »). On le tient et on glisse à droite ou à gauche :
- * le texte défile en bande sous le doigt, la lettre choisie dans le cercle, comme la teinte. Toucher passe à la suivante.
+ * Lettre visée par un geste : un cercle qui montre la lettre (ou « Tout »). On le tient : le texte se déploie en barillet
+ * autour du cercle, la lettre choisie dans la loupe ; tourner le doigt autour défile. Toucher passe à la suivante.
  * `value` = −1 pour toutes les lettres, sinon le numéro de la lettre (sans les blancs).
  */
 export function LetterDial({ label, chars, value, onPick }: { label: string; chars: string[]; value: number; onPick: (i: number) => void }) {
   const n = chars.length;
-  // place sur la bande : 0 = toutes, puis chaque lettre
+  // place sur le barillet : 0 = toutes, puis chaque lettre
   const pos = Math.max(0, Math.min(n, value + 1));
-  const pick = useRef(onPick);
-  pick.current = onPick;
-  const cur = useRef(pos);
-  cur.current = pos;
-  const drag = useRef<{ id: number; x0: number; i0: number; moved: boolean } | null>(null);
-  const [strip, setStrip] = useState<{ cx: number; top: number; d: number } | null>(null);
-  const go = (k: number) => {
-    const c = Math.max(0, Math.min(n, k));
-    if (c !== cur.current) {
-      cur.current = c;
-      pick.current(c - 1);
-    }
-  };
-  const end = (e: React.PointerEvent) => {
-    const d = drag.current;
-    if (!d || d.id !== e.pointerId) return;
-    drag.current = null;
-    setStrip(null);
-    if (!d.moved && e.type === 'pointerup') go((cur.current + 1) % (n + 1));
-  };
+  const { bind, open, held } = useBarrel(n + 1, pos, (i) => onPick(i - 1), BARREL_ITEM);
   const items = ['Tout', ...chars];
   const shown = items[pos] ?? 'Tout';
   return (
-    <div className="cp-dial cp-tint cp-letter" title={`${label} : glisser à droite ou à gauche pour choisir la lettre (ou toutes), toucher pour la suivante ; pour une autre lettre, pose un autre geste`}>
-      <button
-        className={`tint-b ${strip ? 'held' : ''}`}
-        aria-label={`${label} : ${pos ? `lettre ${pos}, ${shown}` : 'toutes'}`}
-        onPointerDown={(e) => {
-          if (e.button) return;
-          e.currentTarget.setPointerCapture(e.pointerId);
-          drag.current = { id: e.pointerId, x0: e.clientX, i0: cur.current, moved: false };
-          const r = e.currentTarget.getBoundingClientRect();
-          setStrip({ cx: r.left + r.width / 2, top: r.top + r.height / 2, d: r.width });
-        }}
-        onPointerMove={(e) => {
-          const d = drag.current;
-          if (!d || d.id !== e.pointerId) return;
-          const dx = e.clientX - d.x0;
-          if (Math.abs(dx) > 6) d.moved = true;
-          go(d.i0 + Math.round(dx / TINT_STEP));
-        }}
-        onPointerUp={end}
-        onPointerCancel={end}
-        onLostPointerCapture={end}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') go(cur.current - 1);
-          else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') go(cur.current + 1);
-          else if (e.key === 'Enter' || e.key === ' ') go((cur.current + 1) % (n + 1));
-          else return;
-          e.preventDefault();
-        }}
-        onContextMenu={(e) => e.preventDefault()}
-      >
+    <div className="cp-dial cp-tint cp-letter" title={`${label} : tenir et tourner autour pour choisir la lettre (ou toutes), toucher pour la suivante ; pour une autre lettre, pose un autre geste`}>
+      <button className={`tint-b ${held ? 'held' : ''}`} aria-label={`${label} : ${pos ? `lettre ${pos}, ${shown}` : 'toutes'}`} {...bind}>
         <span className={`letter-face ${pos ? '' : 'all'}`}>{shown}</span>
       </button>
       <span className="cp-dial-l">{label}</span>
       <output>{pos ? `${pos} sur ${n}` : 'toutes'}</output>
-      {strip &&
-        createPortal(
-          // le texte en bande, la lettre choisie dans le cercle : il défile avec le geste
-          <div className="tint-strip letter-strip" style={{ top: strip.top, left: strip.cx, ['--tint-d' as string]: `${strip.d}px` }} aria-hidden>
-            <div className="tint-band">
-              <div className="tint-reel" style={{ transform: `translateX(${-(pos + 0.5) * TINT_VIS}px)` }}>
-                {items.map((c, i) => {
-                  const k = Math.abs(i - pos);
-                  return (
-                    <i key={i} className={`${i === pos ? 'on' : ''} ${i ? '' : 'all'}`} style={{ filter: k > 1 ? `blur(${Math.min(2, (k - 1) * 0.8)}px)` : undefined }}>
-                      {c}
-                    </i>
-                  );
-                })}
-              </div>
-            </div>
-            <span className={`tint-lens letter-lens ${pos ? "" : "all"}`}>{shown}</span>
-            <b>{pos ? `Lettre ${pos} sur ${n}` : 'Toutes les lettres'}</b>
-          </div>,
-          document.body,
-        )}
+      {open && <Barrel open={open} n={n + 1} value={pos} item={BARREL_ITEM} className="br-letter" render={(i) => <i className={i ? '' : 'all'}>{items[i]}</i>} name={pos ? `Lettre ${pos} sur ${n}` : 'Toutes les lettres'} />}
     </div>
   );
 }
