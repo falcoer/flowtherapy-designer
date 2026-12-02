@@ -1871,7 +1871,7 @@ export function App() {
   /** Place réellement visible à l'écran : entre la barre du haut, les barres posées à gauche et à droite (outils, réglages, hauteur) et l'éditeur d'objet en bas. */
   const freeArea = () => {
     let [left, right] = [12, vp.w - 12];
-    for (const el of document.querySelectorAll('.side, .height-bar')) {
+    for (const el of document.querySelectorAll('.side')) {
       const r = el.getBoundingClientRect();
       if (!r.width) continue;
       if (r.left + r.width / 2 < vp.w / 2) left = Math.max(left, r.right + 12);
@@ -1909,7 +1909,7 @@ export function App() {
   useLayoutEffect(() => {
     if (bubble !== 'format' && bubble !== 'projects' && bubble !== 'composition') return;
     let x = 0;
-    for (const el of document.querySelectorAll('.side, .height-bar')) {
+    for (const el of document.querySelectorAll('.side')) {
       const r = el.getBoundingClientRect();
       if (r.width && r.left + r.width / 2 < vp.w / 2) x = Math.max(x, Math.round(r.right));
     }
@@ -6586,16 +6586,6 @@ export function App() {
               </div>
             </aside>
           )}
-          {/* menu de gauche des attributs : la hauteur, ranger dans la bibliothèque (l'assistant est dans la palette, l'œil dans la barre du haut) */}
-          {isEdit(tool) && sel && (
-            <aside className="height-bar edit-rail" style={bandH ? ({ '--band': `${bandH}px` } as React.CSSProperties) : undefined}>
-              {sel.kind !== 'surface' && (
-                <div className="rail-height" title="Hauteur : au-dessus de 0 l'objet se soulève (ombre), en dessous il se creuse">
-                  <VSlider label="Hauteur" center value={0.5 + (sel.height - (sel.inner ?? 0)) / 2} onChange={(v) => setPickedLevel(sel, Math.abs(v - 0.5) < 0.03 ? 0 : Math.round((v * 2 - 1) * 100) / 100)} />
-                </div>
-              )}
-            </aside>
-          )}
           {wizard && isEdit(tool) && sel && (
             <MaterialWizard
               key={`${sel.id}-${wizardTab.n}`}
@@ -6615,6 +6605,13 @@ export function App() {
           {isEdit(tool) && sel && (
             <CoupePanel
               list={layersJsx}
+              level={
+                sel.kind !== 'surface' && (
+                  <div className="rail-height" title="Hauteur : au-dessus de 0 l'objet se soulève (ombre), en dessous il se creuse">
+                    <VSlider label="Hauteur" center value={0.5 + (sel.height - (sel.inner ?? 0)) / 2} onChange={(v) => setPickedLevel(sel, Math.abs(v - 0.5) < 0.03 ? 0 : Math.round((v * 2 - 1) * 100) / 100)} />
+                  </div>
+                )
+              }
               patchText={(next, h) => patchText(sel, next, h)}
               unmold={() => unmold(sel)}
               group={{ act: groupAction(), n: picked.filter((x) => x.kind !== 'surface').length, run: toggleGroup }}

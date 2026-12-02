@@ -2314,10 +2314,6 @@ button.cm-star:hover, .cm-trash:hover { background: var(--accent-soft); }
 .ap-card > .cp-h .cp-items { flex: 1; min-width: 0; }
 .ap-pane > .cp-attrs { border-radius: 12px; border: 1px solid var(--line); padding: 6px 10px; }
 /* menu de gauche des attributs : baguette, hauteur, montrer/cacher, bibliothèque */
-.edit-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px 6px; }
-.edit-rail .btn.small { width: 40px; height: 40px; }
-.edit-rail .btn.on { background: var(--accent-soft); color: var(--accent); }
-.atelier .edit-rail .vslider { height: clamp(70px, calc(100dvh - var(--band, 0px) - 126px - 190px), 320px); }
 /* palette de bords : pastilles carrées */
 .pal-sec .guide.edge-chip { border-radius: 8px; padding: 3px; }
 .pal-sec .guide.edge-chip .sw { width: 32px; height: 32px; display: grid; place-items: center; background: var(--chrome-solid); border-radius: 5px; }
@@ -2386,12 +2382,6 @@ button.cm-star:hover, .cm-trash:hover { background: var(--accent-soft); }
 .ap-pane .cp-attrs > .cp-row.colors .dots button { width: 20px; height: 20px; }
 .ap-pane .cp-attrs > .cp-note { flex: 1 1 100%; margin: 0; font-size: 11.5px; }
 .ap-edges .ap-attrs > .cp-row.colors > span:first-child { display: none; }
-/* téléphone : le menu de gauche se resserre pour tenir au-dessus du panneau */
-@media (max-width: 540px), (max-height: 520px) {
-  .edit-rail { gap: 4px; padding: 6px 4px; }
-  .edit-rail .btn.small { width: 34px; height: 34px; }
-  .atelier .edit-rail .vslider { height: clamp(56px, calc(100dvh - var(--band, 0px) - 126px - 150px), 260px); }
-}
 /* quatre onglets dans la palette : ils se resserrent pour tenir dans la bulle */
 .pal-tabs { gap: 2px; }
 .pal-tab { padding: 0 5px; gap: 4px; font-size: 12.5px; min-width: 0; }
@@ -2409,11 +2399,6 @@ button.cm-star:hover, .cm-trash:hover { background: var(--accent-soft); }
   .ap-grid { height: min(156px, 40dvh); }
   .ap-grid > .cp-layers .layer { flex-direction: row; justify-content: flex-start; }
   .ap-grid > .cp-layers .layer-main { display: block; }
-  /* le menu de gauche reste à côté du panneau */
-  .hand-right .coupe.ap { left: calc(max(8px, env(safe-area-inset-left, 0px)) + 54px); border-radius: 18px 0 0 0; }
-  .hand-left .coupe.ap { right: calc(max(8px, env(safe-area-inset-right, 0px)) + 54px); border-radius: 0 18px 0 0; }
-  .hand-right .edit-rail, .hand-left .edit-rail { top: 126px; }
-  .atelier .edit-rail .vslider { height: clamp(48px, calc(100dvh - 126px - 160px), 200px); }
 }
 .ap-more { align-self: flex-start; }
 /* iPad et plus large : tout se regroupe à gauche comme sur le téléphone ; une ligne garde au plus
@@ -3397,8 +3382,6 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 }
 .atelier { --h: 24; }
 .atelier .side { --h: 24; }
-.atelier .edit-rail { --h: 26; }
-@media (max-width: 540px), (max-height: 520px) { .atelier .edit-rail { --h: 21; } }
 .atelier .side, .atelier .height-bar {
   top: calc(var(--corner-top) + var(--corner) / 2); box-shadow: none;
   padding-top: calc(var(--R) * 1px + 8px);
@@ -3641,3 +3624,22 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .rs-area { fill: var(--accent); opacity: .18; }
 .rs-line { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
 .rs-note { color: var(--muted); font-size: 10px; line-height: 1.3; }
+
+/* barre de hauteur : au bord gauche du panneau des attributs, contre la liste, sur toute sa hauteur */
+.ap-grid.with-level { grid-template-columns: 40px 200px minmax(0, 1fr); }
+.ap-level { display: flex; justify-content: center; }
+.ap-level .rail-height { display: flex; height: 100%; }
+.atelier .ap-level .vslider { width: 40px; height: 100%; border-radius: 20px; }
+@media (max-width: 760px) { .ap-grid.with-level { grid-template-columns: 36px 150px minmax(0, 1fr); } }
+@media (max-width: 540px) {
+  .ap-grid.with-level { grid-template-columns: 32px 58px minmax(0, 1fr); }
+  .atelier .ap-level .vslider { width: 32px; border-radius: 16px; }
+}
+@media (max-height: 520px) and (min-width: 541px) { .ap-grid.with-level { grid-template-columns: 34px 150px minmax(0, 1fr); } }
+@media (max-height: 520px) and (min-width: 541px) { .atelier .ap-level .vslider { width: 34px; border-radius: 17px; } .ap-level .vs-label { display: none; } }
+/* téléphone étroit : les onglets défilent, la croix reste au bout, toujours visible */
+@media (max-width: 540px) {
+  .ap-grid.with-level .ap-tabs { overflow-x: auto; scrollbar-width: none; }
+  .ap-grid.with-level .ap-tabs::-webkit-scrollbar { display: none; }
+  .ap-grid.with-level .ap-close { position: sticky; right: 0; background: var(--chrome-solid); }
+}
