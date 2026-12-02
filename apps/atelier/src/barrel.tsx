@@ -71,7 +71,7 @@ export function aimBarrel(cx: number, cy: number, d: number, item: number): Barr
  * et la place continue sous la loupe pendant le geste (pour que le barillet glisse sans à-coups).
  * `value` = −1 quand rien ne correspond : le barillet se cale alors sur le premier.
  */
-export function useBarrel(n: number, value: number, onPick: (i: number) => void, item: number) {
+export function useBarrel(n: number, value: number, onPick: (i: number) => void, item: number, wrap = false) {
   const pick = useRef(onPick);
   pick.current = onPick;
   const cur = useRef(value);
@@ -115,6 +115,8 @@ export function useBarrel(n: number, value: number, onPick: (i: number) => void,
         return;
       }
       const a = Math.atan2(dy, dx);
+      // un doigt qui s'éloigne nettement n'est plus un toucher, même sans avoir tourné
+      if (Math.hypot(dx, dy) > d.at.d) d.moved = true;
       if (d.prev != null) {
         let da = a - d.prev;
         if (da > Math.PI) da -= 2 * Math.PI;
@@ -123,7 +125,7 @@ export function useBarrel(n: number, value: number, onPick: (i: number) => void,
         const p = d.pos + (da * d.at.r) / (item + GAP);
         d.pos = Math.max(-0.45, Math.min(n - 0.55, p));
         // un doigt qui bouge à peine reste un toucher (passe au suivant au lâcher)
-        if (Math.abs(d.pos - d.p0) > 0.3 || Math.hypot(dx, dy) > d.at.d) d.moved = true;
+        if (Math.abs(d.pos - d.p0) > 0.3) d.moved = true;
         if (!d.moved) return void (d.prev = a);
         go(Math.round(d.pos));
         setOpen({ at: d.at, pos: d.pos });
@@ -134,8 +136,10 @@ export function useBarrel(n: number, value: number, onPick: (i: number) => void,
     onPointerCancel: end,
     onLostPointerCapture: end,
     onKeyDown: (e: React.KeyboardEvent) => {
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') go(cur.current - 1);
-      else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') go(cur.current + 1);
+      // la teinte fait le tour de la palette au clavier ; les autres s'arrêtent aux bouts
+      const k = (s: number) => go(wrap ? (((cur.current + s) % n) + n) % n : cur.current + s);
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') k(-1);
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') k(1);
       else if (e.key === 'Enter' || e.key === ' ') next();
       else return;
       e.preventDefault();

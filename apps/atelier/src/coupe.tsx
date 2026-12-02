@@ -1481,7 +1481,7 @@ export function Dots({ label, value, doc, onPick }: { label: string; value: numb
   const ref = useRef<HTMLDivElement>(null);
   const pick = useRef(onPick);
   pick.current = onPick;
-  const { bind, open, held } = useBarrel(n, value, onPick, BARREL_ITEM);
+  const { bind, open, held } = useBarrel(n, value, onPick, BARREL_ITEM, true);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
