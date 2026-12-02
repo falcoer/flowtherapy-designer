@@ -3671,3 +3671,9 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .br-letter .br-it i.all { font-size: 10px; letter-spacing: .02em; }
 .br-letter .br-it.on i { color: var(--accent); }
 .br-shape .br-it .sd-face { width: 100%; height: 100%; }
+
+/* Maj + Dupliquer / Corbeille : l'action passe au document entier */
+.atelier .btn.doc-alt { color: var(--accent); }
+.atelier .btn.trash.doc-alt { color: var(--danger); }
+.atelier .bubble.doc-ask { --w: min(320px, calc(100vw - 20px)); position: fixed; top: calc(56px + env(safe-area-inset-top, 0px)); left: calc(50% - var(--w) / 2) !important; right: auto !important; width: var(--w); z-index: 14; }
+.atelier .bubble.doc-ask p { margin: 2px 4px 6px; font-size: 14px; line-height: 1.4; }
