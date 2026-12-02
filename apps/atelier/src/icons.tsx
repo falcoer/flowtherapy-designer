@@ -145,9 +145,9 @@ export function Icon({ name }: { name: string }) {
   const [base, mark] = name.split('+');
   if (mark) {
     return (
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden overflow="visible">
         <path d={PATHS[base!] ?? ''} transform="scale(0.72)" strokeWidth="2.3" />
-        <path d={DROP} transform="translate(9.4 8.6) scale(0.8)" strokeWidth="2.1" fill={mark === 'drop-solid' ? 'currentColor' : 'none'} />
+        <path d={DROP} transform="translate(8.8 8) scale(0.76)" strokeWidth="2.2" fill={mark === 'drop-solid' ? 'currentColor' : 'none'} />
       </svg>
     );
   }
