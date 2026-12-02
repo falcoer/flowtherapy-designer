@@ -3678,10 +3678,12 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .fan-stacked .fan-col::-webkit-scrollbar { display: none; }
 .fan-fam { flex: none; display: flex; flex-direction: column; align-items: flex-start; }
 .fan-cells { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, auto); }
-.fan-fam + .fan-fam { border-left: 1px solid var(--line); }
+.fan-fam + .fan-fam .fan-cells { border-left: 1px solid var(--line); }
+/* le séparateur suit le sens du titre : une diagonale à 45° dans la zone des titres, puis la verticale */
+.fan-fam + .fan-fam .fan-head::before { content: ''; position: absolute; left: 0; bottom: 0; width: 110px; height: 1px; background: var(--line); transform-origin: left bottom; transform: rotate(-45deg); pointer-events: none; }
 .fan-stacked .fan-fam .fan-item { width: 58px; }
 .fan-head { display: block; position: relative; width: 100%; height: 78px; flex: none; }
-.fan-head > span { position: absolute; left: 14px; bottom: 6px; transform-origin: left bottom; transform: rotate(-45deg); white-space: nowrap; font-size: 10px; line-height: 1; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.fan-head > span { position: absolute; left: 24px; bottom: 6px; transform-origin: left bottom; transform: rotate(-45deg); white-space: nowrap; font-size: 10px; line-height: 1; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .fan-head.flat { height: auto; padding: 6px 12px 2px; font-size: 10px; line-height: 1.2; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .fan-stacked .fan-tools { flex: none; margin-top: 4px; padding: 2px 0 0; border-top: 2px solid var(--line); background: color-mix(in srgb, var(--accent-soft) 35%, transparent); border-radius: 0 0 18px 18px; }
 .fan-stacked .fan-trow { display: flex; gap: 2px; justify-content: flex-end; }
