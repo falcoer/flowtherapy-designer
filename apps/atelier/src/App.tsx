@@ -150,7 +150,7 @@ const EDIT_SECTIONS: Array<[EditTool, string, string]> = [
   ['edge', 'Bords', 'frame'],
 ];
 const isEdit = (t: Tool): t is EditTool => EDIT_SECTIONS.some(([k]) => k === t);
-type Bubble = 'activity' | 'catalog' | 'user' | 'prefs' | 'add' | 'layers' | 'palette' | 'light' | 'format' | 'projects' | 'composition' | 'export' | null;
+type Bubble = 'activity' | 'catalog' | 'user' | 'prefs' | 'add' | 'layers' | 'palette' | 'light' | 'format' | 'projects' | 'composition' | 'export' | 'doc-reset' | 'doc-copy' | null;
 type View = { zoom: number; rot: number; px: number; py: number };
 
 const STORE = 'ftd-atelier-doc-v2';
@@ -680,9 +680,11 @@ export function App() {
       setProjects((l) => l.map((x) => (x.id === meta.id ? { ...x, ...meta } : x)));
       setSaving(docRef.current === d ? 'saved' : 'dirty');
       if (docRef.current === d) setPending(null);
+      return true;
     } catch (err) {
       setSaving('error');
       setToast(`Enregistrement impossible : ${(err as Error).message}`);
+      return false;
     }
   };
   // enregistrement automatique, quelques secondes après la dernière retouche
@@ -3171,6 +3173,30 @@ export function App() {
     const group = first.link ? doc.layers.filter((x) => x.link === first.link) : [first];
     setToast(gone.size === 1 ? `« ${first.name} » à la corbeille` : group.length === gone.size && group.every((x) => gone.has(x.id)) ? `« ${first.name} » et ses objets solidaires à la corbeille` : `${gone.size} éléments à la corbeille`);
   };
+  /** Maj + corbeille : toutes les publications repartent d'une page vierge (formats, marges, palette et campagne gardés). Annulable. */
+  const resetDocument = () => {
+    update((d) => {
+      const n = d.targets?.length ?? 0;
+      return { ...d, layers: blankDoc().layers, scene: undefined, pubs: n > 1 ? d.targets!.map((_, i) => (i === pubIndex(d) ? null : copyPage(blankDoc().layers))) : d.pubs };
+    });
+    // la palette reste entière : les couleurs importées ne partent pas avec les objets effacés
+    pruneDue.current = false;
+    forgetPaint();
+    setSelected(null);
+    setBubble(null);
+    setToast('Document réinitialisé (Annuler le rétablit)');
+  };
+  /** Maj + dupliquer : la composition entière (toutes ses publications) copiée dans sa campagne, après l'enregistrement en cours. */
+  const copyDocument = async () => {
+    setBubble(null);
+    if (!project || !online) return setToast('Copie impossible hors ligne');
+    // sans l'enregistrement, la copie partirait de l'ancienne version (le message d'erreur reste affiché)
+    if ((await saveNow()) === false) return;
+    const m = projects.find((x) => x.id === project.id) ?? { id: project.id, title: project.title, updated: '', campaign: doc.campaign };
+    await duplicateComposition({ ...m, title: project.title });
+  };
+  // Maj enclenchée (hors glisser d'un objet) : Dupliquer et Corbeille agissent sur tout le document
+  const docKeys = shift && live.current.kind !== 'move';
   const removeRef = useRef(removeSelection);
   removeRef.current = removeSelection;
   /**
@@ -6207,21 +6233,23 @@ export function App() {
               </button>
               <button
                 ref={dupRef}
-                className={`btn dup-drop ${dupHot ? 'hot' : ''} ${live.current.kind === 'move' ? 'armed' : ''}`}
-                onClick={() => duplicate()}
-                disabled={(!sel || sel.kind === 'surface') && live.current.kind !== 'move'}
-                title="Dupliquer : touche pour l'élément choisi, ou glisse un élément dessus"
+                className={`btn dup-drop ${dupHot ? 'hot' : ''} ${live.current.kind === 'move' ? 'armed' : ''} ${docKeys ? 'doc-alt' : ''} ${bubble === 'doc-copy' ? 'on' : ''}`}
+                onClick={() => (docKeys ? setBubble(bubble === 'doc-copy' ? null : 'doc-copy') : duplicate())}
+                disabled={docKeys ? !project || !online : (!sel || sel.kind === 'surface') && live.current.kind !== 'move'}
+                title={docKeys ? 'Maj + Dupliquer : copier toute la composition dans sa campagne' : "Dupliquer : touche pour l'élément choisi, ou glisse un élément dessus (avec Maj : toute la composition)"}
+                aria-label={docKeys ? 'Copier la composition' : 'Dupliquer'}
               >
-                <Icon name="duplicate" />
+                <Icon name={docKeys ? 'doc-copy' : 'duplicate'} />
               </button>
               <button
                 ref={trashRef}
-                className={`btn trash ${trashHot ? 'hot' : ''} ${live.current.kind === 'move' ? 'armed' : ''}`}
-                onClick={() => removeSelection()}
-                disabled={(!sel || sel.kind === 'surface') && live.current.kind !== 'move'}
-                title={sel && sel.kind !== 'surface' ? `Corbeille : touche pour supprimer « ${sel.name} », ou glisse un élément dessus` : 'Corbeille : choisis un élément, ou glisse-le dessus'}
+                className={`btn trash ${trashHot ? 'hot' : ''} ${live.current.kind === 'move' ? 'armed' : ''} ${docKeys ? 'doc-alt' : ''} ${bubble === 'doc-reset' ? 'on' : ''}`}
+                onClick={() => (docKeys ? setBubble(bubble === 'doc-reset' ? null : 'doc-reset') : removeSelection())}
+                disabled={docKeys ? false : (!sel || sel.kind === 'surface') && live.current.kind !== 'move'}
+                title={docKeys ? 'Maj + Corbeille : réinitialiser tout le document' : sel && sel.kind !== 'surface' ? `Corbeille : touche pour supprimer « ${sel.name} », ou glisse un élément dessus (avec Maj : tout le document)` : 'Corbeille : choisis un élément, ou glisse-le dessus (avec Maj : tout le document)'}
+                aria-label={docKeys ? 'Réinitialiser le document' : 'Corbeille'}
               >
-                <Icon name="trash" />
+                <Icon name={docKeys ? 'doc-reset' : 'trash'} />
               </button>
               {skel && lefty && boneBtn}
               {lefty && eyeBtn}
@@ -7479,6 +7507,27 @@ export function App() {
                 loadActivity();
               }}
             />
+          )}
+          {(bubble === 'doc-reset' || bubble === 'doc-copy') && (
+            <div className="bubble doc-ask" role="dialog">
+              {bubble === 'doc-reset' ? (
+                <>
+                  <p>
+                    Réinitialiser tout le document ? {doc.targets && doc.targets.length > 1 ? `Les ${doc.targets.length} publications repartent` : 'La page repart'} d’une page vierge ; formats, marges et palette restent. « Annuler » le rétablit.
+                  </p>
+                  <button className="row danger" onClick={resetDocument}>
+                    <Icon name="doc-reset" /> Réinitialiser le document
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p>Copier toute la composition{project ? ` « ${project.title} »` : ''}, avec ses publications, dans sa campagne ?</p>
+                  <button className="row primary" onClick={() => void copyDocument()}>
+                    <Icon name="doc-copy" /> Créer la copie
+                  </button>
+                </>
+              )}
+            </div>
           )}
           {bubble === 'user' && (
             <UserMenu

@@ -3672,6 +3672,11 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .br-letter .br-it.on i { color: var(--accent); }
 .br-shape .br-it .sd-face { width: 100%; height: 100%; }
 
+/* Maj + Dupliquer / Corbeille : l'action passe au document entier */
+.atelier .btn.doc-alt { color: var(--accent); }
+.atelier .btn.trash.doc-alt { color: var(--danger); }
+.atelier .bubble.doc-ask { --w: min(320px, calc(100vw - 20px)); position: fixed; top: calc(56px + env(safe-area-inset-top, 0px)); left: calc(50% - var(--w) / 2) !important; right: auto !important; width: var(--w); z-index: 14; }
+.atelier .bubble.doc-ask p { margin: 2px 4px 6px; font-size: 14px; line-height: 1.4; }
 /* éventail à deux niveaux : une colonne par famille (titre incliné à 45°), outil en rangée dessous, séparée */
 .fan-stacked { flex-direction: column; flex-wrap: nowrap; gap: 0; padding: 4px; transform: translateY(-34px); max-height: calc(100dvh - 140px); width: max-content; max-width: calc(100vw - 96px); }
 .fan-stacked .fan-col { display: flex; align-items: flex-start; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; min-height: 0; flex: 1 1 auto; padding-right: 56px; touch-action: pan-x pan-y; }

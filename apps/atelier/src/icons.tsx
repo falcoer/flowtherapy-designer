@@ -109,6 +109,10 @@ const PATHS: Record<string, string> = {
   library: 'M4 4h4v16H4zM10 4h4v16h-4zM18 11v8M14 15h8',
   'burn-hole': 'M12 4c3 1 6 3.5 6 7.5a6 6 0 0 1-12 0C6 8 9 6.5 12 4zM10.5 11.5a1.5 2 0 1 0 3 0a1.5 2 0 1 0-3 0',
   duplicate: 'M8 8h11v11H8zM5 16V5h11',
+  // Maj + Dupliquer : une page entière (coin plié) posée sur une autre
+  'doc-copy': 'M9 7h7l3 3v11H9zM16 7v3h3M6 18V3h8',
+  // Maj + Corbeille : une page qui repart à neuf (flèche qui tourne)
+  'doc-reset': 'M14 3H6v18h12V7zM14 3v4h4M9.2 14.5a3 3 0 1 0 .8-3.1M9.5 9.5v2h2',
   'paint-reset': 'M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4M9 9l6 6M15 9l-6 6',
   'tip-round': 'M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10z',
   'tip-flat': 'M4 10.5h16v3H4z',
