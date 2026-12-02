@@ -431,7 +431,14 @@ export function extraStrokes(def: ElementDef, s: Stroke, params: Params): Stroke
 }
 
 /** Toutes les fiches : celles d'origine, puis les copies des gérants (cachées comprises). */
-export const elementList = (store: ElementStore | null | undefined): ElementDef[] => [...ELEMENTS, ...(store?.sheets ?? []).map(elementFrom).filter((d): d is ElementDef => !!d)];
+/** Ordre des familles dans les éventails (Lauris 2026-12-02 : Vivant entre Eau et Poudres) ; les autres suivent. */
+const FAMILY_ORDER = ['Revêtements', 'Eau', 'Vivant', 'Poudres', 'Lumière et feu'];
+const familyRank = (f: string) => {
+  const i = FAMILY_ORDER.indexOf(f);
+  return i < 0 ? FAMILY_ORDER.length : i;
+};
+export const elementList = (store: ElementStore | null | undefined): ElementDef[] =>
+  [...ELEMENTS, ...(store?.sheets ?? []).map(elementFrom).filter((d): d is ElementDef => !!d)].sort((a, b) => familyRank(a.family) - familyRank(b.family));
 
 /** La fiche d'un élément ; une copie retirée entre-temps revient à l'aquarelle. */
 export const elementOf = (id: string, list: ElementDef[] = ELEMENTS) => list.find((e) => e.id === id) ?? ORIGIN.get(id) ?? ORIGIN.get('aquarelle')!;
