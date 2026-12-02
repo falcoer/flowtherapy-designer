@@ -95,7 +95,7 @@ export function useOutside(open: boolean, keep: Array<React.RefObject<HTMLElemen
 }
 
 /** Bouton de la barre latérale qui déploie son éventail vers la page. */
-export function FanButton({ face, title, items, onPick, dir }: { face: ReactNode; title: string; items: FanItem[]; onPick: (key: string) => void; dir: 'left' | 'right' }) {
+export function FanButton({ face, title, items, onPick, dir, className }: { face: ReactNode; title: string; items: FanItem[]; onPick: (key: string) => void; dir: 'left' | 'right'; className?: string }) {
   const [open, setOpen] = useState<number | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const fan = useRef<HTMLDivElement>(null);
@@ -104,7 +104,7 @@ export function FanButton({ face, title, items, onPick, dir }: { face: ReactNode
     <>
       <button
         ref={btn}
-        className={`btn small ${open !== null ? 'on' : ''}`}
+        className={`btn small ${className ?? ''} ${open !== null ? 'on' : ''}`}
         title={title}
         aria-haspopup="menu"
         aria-expanded={open !== null}
