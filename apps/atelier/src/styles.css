@@ -3689,3 +3689,9 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .fan-stacked .fan-tools { display: flex; align-items: stretch; }
 .fan-stacked .fan-tools .fan-head { width: 64px; height: auto; min-height: 56px; flex: none; }
 .fan-stacked .fan-trow { display: flex; gap: 2px; justify-content: flex-end; flex: 1; }
+@media (max-width: 600px) {
+  .fan-stacked { max-width: calc(100vw - 80px); }
+  .fan-stacked .fan-col { padding-right: 30px; }
+  .fan-stacked .fan-fam .fan-item { width: 46px; padding-left: 0; padding-right: 0; }
+  .fan-stacked .fan-fam .fan-item small { font-size: 9px; max-width: 46px; letter-spacing: -0.02em; }
+}
