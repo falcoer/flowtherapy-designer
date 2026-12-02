@@ -7057,7 +7057,7 @@ export function App() {
                   <BrushWheel
                     key="wheel"
                     side={lefty ? 'right' : 'left'}
-                    tips={tips}
+                    tips={legendsOn}
                     hideAfter={wheelHide}
                     size={(size - 0.01) / 0.14}
                     sizeText={`${Math.round(size * 100)}`}
@@ -7107,7 +7107,7 @@ export function App() {
                   <BrushWheel
                     key="wheel"
                     side={lefty ? 'right' : 'left'}
-                    tips={tips}
+                    tips={legendsOn}
                     hideAfter={wheelHide}
                     size={(stampSize - 0.02) / 0.28}
                     sizeText={`${Math.round(stampSize * 100)}`}
@@ -7147,7 +7147,7 @@ export function App() {
                     <BrushWheel
                       key="wheel"
                       side={lefty ? 'right' : 'left'}
-                      tips={tips}
+                      tips={legendsOn}
                       hideAfter={wheelHide}
                       size={((swash.w ?? (sel?.text ? swashWidth(sel.text.weight) * 0.8 : 0.08)) - 0.01) / 0.29}
                       sizeText={`${Math.round((swash.w ?? (sel?.text ? swashWidth(sel.text.weight) * 0.8 : 0.08)) * 100)}`}
@@ -7161,7 +7161,7 @@ export function App() {
                     <BrushWheel
                       key="wheel"
                       side={lefty ? 'right' : 'left'}
-                      tips={tips}
+                      tips={legendsOn}
                       hideAfter={wheelHide}
                       size={(swash.r - 0.06) / 0.94}
                       sizeText={`${Math.round(swash.r * 100)}`}
