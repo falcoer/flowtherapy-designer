@@ -1673,6 +1673,10 @@ export function App() {
   const elDef = elementOf(element, elements);
   const elP = paramsOf(elParams, elDef);
   const elToolDef = elDef.tools?.find((t) => t.key === elTool[elDef.id]) ?? elDef.tools?.[0];
+  /** Icône du bouton Décorer : l'outil (pinceau, rouleau, tampon) + une goutte vide (aquarelle) ou pleine (acrylique) ; autres éléments : leur propre icône. */
+  const decorDrop = elDef.base === 'acrylic' ? 'drop-solid' : elDef.base === 'aquarelle' ? 'drop' : null;
+  const decorTool = tool === 'stamp' ? 'stamp' : elToolDef?.key === 'roller' ? 'brush-roller' : 'brush';
+  const decorFace = decorDrop ? `${decorTool}+${decorDrop}` : tool === 'stamp' ? 'stamp' : elDef.icon;
   /** Moteur qui calcule le trait : celui de l'élément, ou de l'outil choisi. */
   const brushKind: BrushKind = elToolDef?.brush ?? elDef.brush;
   /** Passe fraîche de l'élément en cours (aquarelle, acrylique, bombe), et son contexte : changer d'élément ou d'outil la sèche. */
@@ -6609,11 +6613,11 @@ export function App() {
               className={`tb-fam ${tool === 'paint' || tool === 'stamp' ? 'on' : ''}`}
               active={tool === 'paint' || tool === 'stamp'}
               onActivate={() => setTool(lastDeposit.current)}
-              face={<Icon name={tool === 'stamp' ? 'stamp' : (elToolDef?.key && elToolDef.key !== 'brush' ? elToolDef.icon : elDef.icon)} />}
+              face={<Icon name={decorFace} />}
               title={`Décorer (B, S) : ${elDef.name}, ${tool === 'stamp' ? 'Tampon' : (elToolDef?.label ?? 'Pinceau')}`}
               items={[
                 ...elements.filter((d) => d.id === elDef.id || !elStore?.hidden.includes(d.id)).map((d) => ({ key: `el:${d.id}`, icon: <Icon name={d.icon} />, label: d.name, hint: d.hint, group: d.family, on: elDef.id === d.id })),
-                ...(depositTools.length > 1 ? depositTools.map((t) => ({ key: `tool:${t.key}`, icon: <Icon name={t.icon} />, label: t.label, hint: t.hint, group: 'Outil', on: t.key === 'stamp' ? tool === 'stamp' : tool === 'paint' && (elToolDef?.key ?? 'brush') === t.key })) : []),
+                ...(depositTools.length > 1 ? depositTools.map((t) => ({ key: `tool:${t.key}`, icon: <Icon name={decorDrop ? `${t.key === 'stamp' ? 'stamp' : t.key === 'roller' ? 'brush-roller' : 'brush'}+${decorDrop}` : t.icon} />, label: t.label, hint: t.hint, group: 'Outil', on: t.key === 'stamp' ? tool === 'stamp' : tool === 'paint' && (elToolDef?.key ?? 'brush') === t.key })) : []),
               ]}
               onPick={(k) => {
                 if (k.startsWith('tool:')) {
