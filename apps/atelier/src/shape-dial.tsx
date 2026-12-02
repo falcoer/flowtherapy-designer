@@ -3,6 +3,8 @@ import { Barrel, useBarrel } from './barrel';
 
 /** Taille d'un choix sur le barillet. */
 const ITEM = 40;
+/** Une forme se recalcule seulement quand le doigt s'arrête sur elle (ms) ou au lâcher : la passer ne ralentit pas. */
+const LAZY = 380;
 
 /**
  * Une forme dessinée par sa découpe (coordonnées 0..1 de sa boîte), à ses proportions, dans un carré.
@@ -36,7 +38,9 @@ export function ChoiceDial({ label, items, value, current, none = 'Sur mesure', 
   title?: string;
 }) {
   const n = items.length;
-  const { bind, open, held } = useBarrel(n, value, onPick, ITEM);
+  const { bind, open, held } = useBarrel(n, value, onPick, ITEM, false, LAZY);
+  // pendant le geste, le nom suit le choix sous la loupe (il ne s'applique qu'à l'arrêt du doigt)
+  const under = open ? items[Math.max(0, Math.min(n - 1, Math.round(open.pos)))] : undefined;
   const it = value >= 0 ? items[value] : undefined;
   return (
     <div className="cp-dial cp-tint cp-shape" title={title ?? `${label} : tenir et tourner autour pour choisir, toucher pour le suivant`}>
@@ -45,7 +49,7 @@ export function ChoiceDial({ label, items, value, current, none = 'Sur mesure', 
       </button>
       <span className="cp-dial-l">{label}</span>
       <output>{it?.name ?? none}</output>
-      {open && <Barrel open={open} n={n} value={value} item={ITEM} className="br-shape" render={(i) => items[i]!.face} name={it?.name ?? none} />}
+      {open && <Barrel open={open} n={n} value={value} item={ITEM} className="br-shape" render={(i) => items[i]!.face} name={under?.name ?? it?.name ?? none} />}
     </div>
   );
 }

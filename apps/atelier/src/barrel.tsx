@@ -70,8 +70,10 @@ export function aimBarrel(cx: number, cy: number, d: number, item: number): Barr
  * Geste du barillet sur un bouton : renvoie les gestionnaires à poser sur le bouton, l'état ouvert (ou null)
  * et la place continue sous la loupe pendant le geste (pour que le barillet glisse sans à-coups).
  * `value` = −1 quand rien ne correspond : le barillet se cale alors sur le premier.
+ * `lazy` (ms) : pour un choix coûteux à calculer (une forme complexe), rien n'est appliqué au passage ; le choix
+ * sous la loupe s'applique quand le doigt s'y arrête ce temps-là, ou au lâcher. 0 = appliqué à chaque cran.
  */
-export function useBarrel(n: number, value: number, onPick: (i: number) => void, item: number, wrap = false) {
+export function useBarrel(n: number, value: number, onPick: (i: number) => void, item: number, wrap = false, lazy = 0) {
   const pick = useRef(onPick);
   pick.current = onPick;
   const cur = useRef(value);
@@ -87,12 +89,24 @@ export function useBarrel(n: number, value: number, onPick: (i: number) => void,
     }
   };
   const next = () => n && go(cur.current < 0 ? 0 : (cur.current + 1) % n);
+  // choix en attente (mode `lazy`) : appliqué si le doigt s'arrête dessus
+  const wait = useRef<{ i: number; t: number } | null>(null);
+  const hold = (i: number) => {
+    if (!lazy) return go(i);
+    if (wait.current?.i === i) return;
+    if (wait.current) clearTimeout(wait.current.t);
+    wait.current = i === cur.current ? null : { i, t: window.setTimeout(() => ((wait.current = null), go(i)), lazy) };
+  };
   const end = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     drag.current = null;
+    if (wait.current) clearTimeout(wait.current.t);
+    wait.current = null;
     setOpen(null);
     if (!d.moved && e.type === 'pointerup') next();
+    // lâché : le choix sous la loupe s'applique (sauf geste annulé)
+    else if (d.moved && e.type !== 'pointercancel') go(Math.round(d.pos));
   };
   const bind = {
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
@@ -127,7 +141,7 @@ export function useBarrel(n: number, value: number, onPick: (i: number) => void,
         // un doigt qui bouge à peine reste un toucher (passe au suivant au lâcher)
         if (Math.abs(d.pos - d.p0) > 0.3) d.moved = true;
         if (!d.moved) return void (d.prev = a);
-        go(Math.round(d.pos));
+        hold(Math.round(d.pos));
         setOpen({ at: d.at, pos: d.pos });
       }
       d.prev = a;
