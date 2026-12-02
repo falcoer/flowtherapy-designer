@@ -6616,8 +6616,8 @@ export function App() {
               face={<Icon name={decorFace} />}
               title={`Décorer (B, S) : ${elDef.name}, ${tool === 'stamp' ? 'Tampon' : (elToolDef?.label ?? 'Pinceau')}`}
               items={[
-                ...elements.filter((d) => d.id === elDef.id || !elStore?.hidden.includes(d.id)).map((d) => ({ key: `el:${d.id}`, icon: <Icon name={d.icon} />, label: d.name, hint: d.hint, group: d.family, on: elDef.id === d.id })),
-                ...(depositTools.length > 1 ? depositTools.map((t) => ({ key: `tool:${t.key}`, icon: <Icon name={decorDrop ? `${t.key === 'stamp' ? 'stamp' : t.key === 'roller' ? 'brush-roller' : 'brush'}+${decorDrop}` : t.icon} />, label: t.label, hint: t.hint, group: 'Outil', on: t.key === 'stamp' ? tool === 'stamp' : tool === 'paint' && (elToolDef?.key ?? 'brush') === t.key })) : []),
+                ...elements.filter((d) => d.id === elDef.id || !elStore?.hidden.includes(d.id)).map((d) => ({ key: `el:${d.id}`, icon: <Icon name={d.icon} />, label: d.name, hint: d.hint, group: d.family, stay: depositTools.length > 1, on: elDef.id === d.id })),
+                ...(depositTools.length > 1 ? depositTools.map((t) => ({ key: `tool:${t.key}`, icon: <Icon name={decorDrop ? `${t.key === 'stamp' ? 'stamp' : t.key === 'roller' ? 'brush-roller' : 'brush'}+${decorDrop}` : t.icon} />, label: t.label, hint: t.hint, group: 'Outil', row: true, on: t.key === 'stamp' ? tool === 'stamp' : tool === 'paint' && (elToolDef?.key ?? 'brush') === t.key })) : []),
               ]}
               onPick={(k) => {
                 if (k.startsWith('tool:')) {
