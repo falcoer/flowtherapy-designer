@@ -3651,34 +3651,13 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
   .ap-grid.with-level .ap-close { position: sticky; right: 0; background: var(--chrome-solid); }
 }
 
-/* barre de droite : la famille (Couper, Modeler, Décorer) puis ses outils, sans texte (noms en infobulle) ; les réglages restent à gauche */
-.atelier .side.tools-bar .tb-fam.on { background: var(--accent-soft); box-shadow: none; color: var(--accent); border-radius: 19px 19px 0 0; }
-.atelier .side.tools-bar .tb-sub { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 0; margin: -8px 0 0; border-radius: 0 0 19px 19px; background: var(--accent-soft); width: 38px; }
-.atelier .side.tools-bar .tb-pick { background: var(--chrome-solid); }
-.atelier .side.tools-bar .tb-pick.on { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent); }
-/* l'élément ouvre un éventail : petit coin pour le dire, un peu d'écart avant les outils */
-.atelier .side.tools-bar .tb-el { position: relative; }
-.atelier .side.tools-bar .tb-el::after { content: ''; position: absolute; top: 3px; left: 3px; border: 4px solid transparent; border-top-color: currentColor; border-left-color: currentColor; border-radius: 2px 0 0 0; opacity: 0.55; }
-.hand-left .side.tools-bar .tb-el::after { left: auto; right: 3px; border-left-color: transparent; border-right-color: currentColor; border-radius: 0 2px 0 0; }
-.atelier .side.tools-bar .tb-el + .btn { margin-top: 4px; }
-/* la barre d'outils est à droite (droitier) : le choix de l'élément s'ouvre vers la gauche */
+/* barre de droite : trois actions (Couper, Modeler, Décorer) ; l'icône du sous-outil choisi prend la place, la teinte montre l'action active, le choix s'ouvre en éventail vers la page */
+.atelier .side.tools-bar .btn.tb-fam.on { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
 .hand-right .side.tools-bar .fan-at { left: auto; right: calc(100% + 8px); }
 .hand-left .side.tools-bar .fan-at { right: auto; left: calc(100% + 8px); }
-/* l'éventail ouvert ne fait pas passer la barre au-dessus du gros ＋ (l'enveloppe du disque reste dessus) */
 .atelier .side.tools-bar:has(.fan-at) { z-index: 4; }
 .atelier .side.tools-bar .fan-left .fan-group { width: 88px; }
-/* écran bas (téléphone couché) : les outils de la famille sortent en bande à côté de la barre au lieu de l'allonger */
-@media (max-height: 560px) {
-  .atelier .side.tools-bar .tb-sub {
-    position: absolute; top: calc(var(--R) * 1px + 8px + var(--n, 0) * 46px - 4px); width: auto; flex-direction: row-reverse; margin: 0; padding: 4px; gap: 4px; border-radius: 23px;
-    background: var(--chrome-solid); box-shadow: 0 0 0 1px var(--line), var(--tool-lift);
-  }
-  .hand-right .side.tools-bar .tb-sub { right: calc(100% + 8px); }
-  .hand-left .side.tools-bar .tb-sub { left: calc(100% + 8px); flex-direction: row; }
-  .atelier .side.tools-bar .tb-fam.on { border-radius: 50%; }
-  .atelier .side.tools-bar .tb-el + .btn { margin-top: 0; margin-right: 4px; }
-  .hand-left .side.tools-bar .tb-el + .btn { margin-right: 0; margin-left: 4px; }
-}
+
 /* Maj sans texte, flèche plus grande ; « ? » même disque juste dessous, les deux enveloppes se rejoignent (barre dessous) */
 .atelier .shift-big svg { width: 30px; height: 30px; }
 .atelier .help-btn { top: calc(var(--corner-top) + var(--corner) + 2px); left: var(--edge-l); font: 700 26px/1 system-ui, sans-serif; color: var(--muted); }

@@ -6574,78 +6574,60 @@ export function App() {
           </button>
           <span className="pair-neck r" aria-hidden="true" />
           <aside className="side tools-bar">
-            {/* à droite on choisit l'outil (famille puis outil, écrits) ; à gauche restent Maj et ses réglages */}
-            <button className={`btn small tb-fam ${tool === 'cut' ? 'on' : ''}`} onClick={() => (tool === 'cut' ? leaveTool() : setTool('cut'))} title="Couper (C) : ciseaux ou scalpel">
-              <Icon name="scissors" />
-            </button>
-            {tool === 'cut' && (
-              <div className="tb-sub" style={{ '--n': 0 } as React.CSSProperties}>
-                {(
-                  [
-                    ['scissors', 'Ciseaux', 'Ciseaux : le morceau tracé se détache'],
-                    ['scalpel', 'Scalpel', 'Scalpel : le morceau tracé reste en place, lié à son objet'],
-                  ] as const
-                ).map(([k, label, hint]) => (
-                  <button key={k} className={`btn small tb-pick ${blade === k ? 'on' : ''}`} onClick={() => setBlade(k)} title={hint} aria-pressed={blade === k}>
-                    <Icon name={k} />
-                  </button>
-                ))}
-              </div>
-            )}
-            <button className={`btn small tb-fam ${tool === 'mold' ? 'on' : ''}`} onClick={() => (tool === 'mold' ? leaveTool() : setTool('mold'))} title="Modeler (G) : contour, plume ou relief">
-              <Icon name="mold" />
-            </button>
-            {tool === 'mold' && (
-              <div className="tb-sub" style={{ '--n': 1 } as React.CSSProperties}>
-                {MOLD_MODES.map((m) => (
-                  <button
-                    key={m.key}
-                    className={`btn small tb-pick ${(swash.mode ?? 'mold') === m.key ? 'on' : ''}`}
-                    onClick={() => setSwash({ ...swash, mode: m.key as 'mold' | 'orn' | 'relief' })}
-                    title={`${m.key === 'mold' ? 'Contour' : m.label} : ${m.hint}`}
-                    aria-pressed={(swash.mode ?? 'mold') === m.key}
-                  >
-                    {m.icon}
-                  </button>
-                ))}
-              </div>
-            )}
-            <button className={`btn small tb-fam ${tool === 'paint' || tool === 'stamp' ? 'on' : ''}`} onClick={() => (tool === 'paint' || tool === 'stamp' ? leaveTool() : setTool(lastDeposit.current))} title="Décorer (B, S) : choisir l'élément déposé sur l'objet, puis son outil">
-              <Icon name="brush" />
-            </button>
-            {(tool === 'paint' || tool === 'stamp') && (
-              <div className="tb-sub" style={{ '--n': 2 } as React.CSSProperties}>
-                <FanButton
-                  dir={lefty ? 'right' : 'left'}
-                  className="tb-pick tb-el"
-                  face={<Icon name={elDef.icon} />}
-                  title={`${elDef.name} : élément déposé (${elDef.family}), toucher pour en choisir un autre`}
-                  items={elements.filter((d) => d.id === elDef.id || !elStore?.hidden.includes(d.id)).map((d) => ({ key: d.id, icon: <Icon name={d.icon} />, label: d.name, hint: d.hint, group: d.family, on: elDef.id === d.id }))}
-                  onPick={(k) => {
-                    setElement(k);
-                    if (tool === 'stamp' && !STAMPABLE.includes(elementOf(k, elements).base)) setTool('paint');
-                  }}
-                />
-                {depositTools.map((t) => {
-                  const on = t.key === 'stamp' ? tool === 'stamp' : tool === 'paint' && (elToolDef?.key ?? 'brush') === t.key;
-                  return (
-                    <button
-                      key={t.key}
-                      className={`btn small tb-pick ${on ? 'on' : ''}`}
-                      aria-pressed={on}
-                      title={t.hint ? `${t.label} : ${t.hint}` : t.label}
-                      onClick={() => {
-                        if (t.key === 'stamp') return setTool('stamp');
-                        if (elDef.tools) setElTool((all) => ({ ...all, [elDef.id]: t.key }));
-                        setTool('paint');
-                      }}
-                    >
-                      <Icon name={t.icon} />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            {/* trois actions : un toucher choisit le sous-outil, son icône prend la place de celle du bouton, la teinte montre la sélection */}
+            <FanButton
+              dir={lefty ? 'right' : 'left'}
+              className={`tb-fam ${tool === 'cut' ? 'on' : ''}`}
+              active={tool === 'cut'}
+              onActivate={() => setTool('cut')}
+              face={<Icon name={blade} />}
+              title={`Couper (C) : ${blade === 'scalpel' ? 'Scalpel' : 'Ciseaux'}`}
+              items={[
+                { key: 'scissors', icon: <Icon name="scissors" />, label: 'Ciseaux', hint: 'Trace un contour : le morceau se détache', on: blade === 'scissors' },
+                { key: 'scalpel', icon: <Icon name="scalpel" />, label: 'Scalpel', hint: 'Trace un contour : le morceau reste en place, lié à son objet', on: blade === 'scalpel' },
+              ]}
+              onPick={(k) => {
+                setTool('cut');
+                setBlade(k as 'scissors' | 'scalpel');
+              }}
+            />
+            <FanButton
+              dir={lefty ? 'right' : 'left'}
+              className={`tb-fam ${tool === 'mold' ? 'on' : ''}`}
+              active={tool === 'mold'}
+              onActivate={() => setTool('mold')}
+              face={MOLD_MODES.find((m) => m.key === (swash.mode ?? 'mold'))!.icon}
+              title={`Modeler (G) : ${MOLD_MODES.find((m) => m.key === (swash.mode ?? 'mold'))!.label}`}
+              items={MOLD_MODES.map((m) => ({ ...m, label: m.key === 'mold' ? 'Contour' : m.label, on: (swash.mode ?? 'mold') === m.key }))}
+              onPick={(k) => {
+                setTool('mold');
+                setSwash({ ...swash, mode: k as 'mold' | 'orn' | 'relief' });
+              }}
+            />
+            <FanButton
+              dir={lefty ? 'right' : 'left'}
+              className={`tb-fam ${tool === 'paint' || tool === 'stamp' ? 'on' : ''}`}
+              active={tool === 'paint' || tool === 'stamp'}
+              onActivate={() => setTool(lastDeposit.current)}
+              face={<Icon name={tool === 'stamp' ? 'stamp' : (elToolDef?.key && elToolDef.key !== 'brush' ? elToolDef.icon : elDef.icon)} />}
+              title={`Décorer (B, S) : ${elDef.name}, ${tool === 'stamp' ? 'Tampon' : (elToolDef?.label ?? 'Pinceau')}`}
+              items={[
+                ...elements.filter((d) => d.id === elDef.id || !elStore?.hidden.includes(d.id)).map((d) => ({ key: `el:${d.id}`, icon: <Icon name={d.icon} />, label: d.name, hint: d.hint, group: d.family, on: elDef.id === d.id })),
+                ...(depositTools.length > 1 ? depositTools.map((t) => ({ key: `tool:${t.key}`, icon: <Icon name={t.icon} />, label: t.label, hint: t.hint, group: 'Outil', on: t.key === 'stamp' ? tool === 'stamp' : tool === 'paint' && (elToolDef?.key ?? 'brush') === t.key })) : []),
+              ]}
+              onPick={(k) => {
+                if (k.startsWith('tool:')) {
+                  const t = k.slice(5);
+                  if (t === 'stamp') return setTool('stamp');
+                  if (elDef.tools) setElTool((all) => ({ ...all, [elDef.id]: t }));
+                  return setTool('paint');
+                }
+                const id = k.slice(3);
+                setElement(id);
+                if (tool === 'stamp' && !STAMPABLE.includes(elementOf(id, elements).base)) setTool('paint');
+                else if (tool !== 'paint' && tool !== 'stamp') setTool(lastDeposit.current);
+              }}
+            />
           </aside>
 
 
