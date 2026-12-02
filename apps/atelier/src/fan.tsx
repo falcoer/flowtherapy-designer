@@ -70,7 +70,7 @@ export function Fan({ items, onPick, dir, style }: { items: FanItem[]; onPick: (
           ))}
         </div>
         <div className="fan-tools" role="group" aria-label={items.find((it) => it.row)?.group}>
-          <span className="fan-head flat">{items.find((it) => it.row)?.group}</span>
+          <span className="fan-head"><span>{items.find((it) => it.row)?.group}</span></span>
           <div className="fan-trow">{items.filter((it) => it.row).map((it, i) => item(it, i))}</div>
         </div>
       </div>
