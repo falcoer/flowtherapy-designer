@@ -117,10 +117,12 @@ export function BrushWheel(p: Props) {
   const RB = three ? THREE.rb : RB2;
   const AP = three ? THREE.ap : AP2;
   const AT = three ? THREE.at : AT2;
-  const [TX, TY] = at(AT, RB);
-  const [PX, PY] = at(AP, RB);
+  // la roue tourne d'un quart : le quart vide (choix du pinceau, perspective) passe en haut, côté page (Lauris, 2026-12-02)
+  const OFF = left ? -Math.PI / 2 : Math.PI;
+  const [TX, TY] = at(AT + OFF, RB);
+  const [PX, PY] = at(AP + OFF, RB);
   const [PX0, PY0, TX0, TY0] = [PX, PY, TX, TY];
-  const [DX, DY] = at(THREE.ad, RB);
+  const [DX, DY] = at(THREE.ad + OFF, RB);
   // écartée sur le côté ; elle revient au survol ou au toucher, puis repart
   const [out, setOut] = useState(true);
   const away = useRef<number | null>(null);
@@ -202,7 +204,7 @@ export function BrushWheel(p: Props) {
       p.onSizing?.(true);
     }
     if (d.zone === 'ring' && p.onIntensity) {
-      const v = Math.round(gaugeT(angle(x, y)) * 100) / 100;
+      const v = Math.round(gaugeT(angle(x, y) - OFF) * 100) / 100;
       p.onIntensity(v);
       setActive(`Intensité ${Math.round(v * 100)} %`);
     } else if (d.zone === 'tilt' && p.onTilt) {
@@ -293,8 +295,8 @@ export function BrushWheel(p: Props) {
     [C, C, RO + 6],
     [PX, PY, TR + 7],
     [TX, TY, TR + 7],
-    [...at((AP + AT) / 2, RB - 4), TR - 7],
-    ...(three ? [[DX, DY, TR + 7] as [number, number, number], [...at((THREE.ad + AP) / 2, RB - 4), TR - 7] as [number, number, number]] : []),
+    [...at((AP + AT) / 2 + OFF, RB - 4), TR - 7],
+    ...(three ? [[DX, DY, TR + 7] as [number, number, number], [...at((THREE.ad + AP) / 2 + OFF, RB - 4), TR - 7] as [number, number, number]] : []),
   ];
   // entre les deux boutons, l'enveloppe passe par une courbe douce qui rentre vers la roue (moins creusée que la rencontre des deux ronds)
   const bridge = (r: number, [PX, PY]: number[] = [PX0, PY0], [TX, TY]: number[] = [TX0, TY0]) => {
@@ -337,14 +339,14 @@ export function BrushWheel(p: Props) {
         </g>
         <circle cx={C} cy={C} r={RO} className="bw-disc" />
         {segs.map(([a, b], i) => (
-          <path key={i} d={band(a + 0.012, b - 0.012, RG, RO - 3)} className={`bw-seg ${p.intensity === undefined ? 'off' : (i + 1) / SEG <= level + 1e-6 ? 'on' : (i + 0.5) / SEG <= level ? 'half' : ''}`} />
+          <path key={i} d={band(a + OFF + 0.012, b + OFF - 0.012, RG, RO - 3)} className={`bw-seg ${p.intensity === undefined ? 'off' : (i + 1) / SEG <= level + 1e-6 ? 'on' : (i + 0.5) / SEG <= level ? 'half' : ''}`} />
         ))}
         {p.tips && (
           <>
-            <text x={at(A0 + 0.16, RO + 12)[0]} y={at(A0 + 0.16, RO + 12)[1] + 3} className="bw-label faint">
+            <text x={at(A0 + OFF + 0.16, RO + 12)[0]} y={at(A0 + OFF + 0.16, RO + 12)[1] + 3} className="bw-label faint">
               0 %
             </text>
-            <text x={at(A1 - 0.16, RO + 14)[0] + 4} y={at(A1 - 0.16, RO + 14)[1] + 3} className="bw-label faint">
+            <text x={at(A1 + OFF - 0.16, RO + 14)[0] + 4} y={at(A1 + OFF - 0.16, RO + 14)[1] + 3} className="bw-label faint">
               100 %
             </text>
           </>
@@ -387,7 +389,7 @@ export function BrushWheel(p: Props) {
             <text x={C} y={C - RI + 14}>
               Taille
             </text>
-            <text x={TX} y={TY + TR + 11}>
+            <text x={left ? TX + TR + 8 : TX - TR - 8} y={TY + 3} style={{ textAnchor: left ? 'start' : 'end' }}>
               {p.onTilt ? 'Inclinaison' : ''}
             </text>
             {p.onRotation && (

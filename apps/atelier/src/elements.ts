@@ -92,7 +92,7 @@ const BUILTIN: Array<Omit<ElementDef, 'id' | 'base'> & { id: ElementId }> = [
     hint: 'pâte couvrante, tirée au pinceau ou au rouleau',
     brush: 'acrylic',
     tools: [
-      { key: 'brush', label: 'Pinceau', icon: 'brush-acrylic', hint: 'pâte striée', brush: 'acrylic' },
+      { key: 'brush', label: 'Pinceau', icon: 'brush', hint: 'pâte striée', brush: 'acrylic' },
       { key: 'roller', label: 'Rouleau', icon: 'brush-roller', hint: 'bande large pochée', brush: 'roller' },
     ],
     knobs: [],

@@ -55,7 +55,8 @@ const PATHS: Record<string, string> = {
   'glow-halo': 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
   'glow-aura': 'M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-3 2-4 2-7 2 1 3 3 3 5 0-3 0-6 0-9z',
   'brush-aquarelle': 'M12 3c3 4.5 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 3-6.5 6-11zM9 15a3 3 0 0 0 3 3',
-  'brush-acrylic': 'M18.4 3.6a2 2 0 0 1 2.8 2.8l-8.5 8.5-2.8-2.8zM9.2 13.4l1.4 1.4a3 3 0 0 1-1 4.9c-1.7.7-4.1.6-5.6.3.9-1 1-2.2 1.2-3.4a3 3 0 0 1 4-3.2z',
+  // acrylique : goutte pleine (couvrante), en face de la goutte vide de l'aquarelle (transparente)
+  'brush-acrylic': 'M12 3c3 4.5 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 3-6.5 6-11z',
   'brush-roller': 'M4 4h13v5H4zM17 6.5h3v5h-8v3M11 14.5h2V21h-2z',
   'brush-spray': 'M7 10h6v11H7zM9 10V7h2v3M11 7.5h3M16.5 5h.5M18.5 3h.5M18.5 7h.5M20.5 5h.5M20.5 9h.5M16.5 9h.5',
   'matter-dust': 'M5 7h.01M9 5h.01M13 7.500h.01M17 5.500h.01M7 11h.01M11 10h.01M15.5 11.500h.01M19 9.500h.01M9 14.500h.01M13 14h.01M4 19c2.5-2.5 5-3.5 8-3.500s5.5 1 8 3.500z',
@@ -133,9 +134,25 @@ const PATHS: Record<string, string> = {
   palettes: 'M5 4h14v6H5zM8 4v6M11 4v6M14 4v6M5 14h14v6H5zM9 17h6',
 };
 
+const FILLED = new Set(['brush-acrylic']);
+const DROP = 'M12 3c3 4.5 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 3-6.5 6-11z';
+
+/**
+ * `outil+goutte` : un outil (brush, stamp, brush-roller) avec, en bas à droite, une petite goutte vide (aquarelle)
+ * ou pleine (`goutte-pleine`, acrylique), pour dire à la fois comment on dépose et quoi.
+ */
 export function Icon({ name }: { name: string }) {
+  const [base, mark] = name.split('+');
+  if (mark) {
+    return (
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden overflow="visible">
+        <path d={PATHS[base!] ?? ''} transform="scale(0.72)" strokeWidth="2.3" />
+        <path d={DROP} transform="translate(8.8 8) scale(0.76)" strokeWidth="2.2" fill={mark === 'drop-solid' ? 'currentColor' : 'none'} />
+      </svg>
+    );
+  }
   return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg width="22" height="22" viewBox="0 0 24 24" fill={FILLED.has(name) ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d={PATHS[name] ?? ''} />
     </svg>
   );

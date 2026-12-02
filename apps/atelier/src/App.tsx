@@ -1068,6 +1068,39 @@ export function App() {
   const [tool, setToolState] = useState<Tool>('move');
   /** Maj : le bouton de la barre (tenu, ou verrouillé d'un double appui), ou la touche du clavier. */
   const [shiftBtn, setShiftBtn] = useState(SHIFT_IDLE);
+  /** « ? » à côté de Maj : les barres n'ont pas de texte, les légendes s'affichent quelques secondes à la demande. */
+  const [legends, setLegends] = useState<Array<{ text: string; x: number; y: number; side: 'left' | 'right' | 'below' | 'below-l' | 'below-r' }> | null>(null);
+  const legendsOn = legends !== null;
+  useEffect(() => {
+    if (!legendsOn) return;
+    const read = () => {
+      const all = [...document.querySelectorAll<HTMLElement>('.atelier .side .btn[title], .atelier .corner-btn[title]')]
+        .filter((b) => b.offsetParent !== null && !b.classList.contains('help-btn'))
+        .map((b) => [b, b.getBoundingClientRect()] as const);
+      const obstacles = [...all, ...[...document.querySelectorAll<HTMLElement>('.atelier .side-params > *')].map((o) => [o, o.getBoundingClientRect()] as const)];
+      // la légende va du côté de la page ; un autre bouton de ce côté (deux colonnes, bande) : elle passe dessous
+      const tags = all
+        .map(([b, r]) => {
+          const text = (b.getAttribute('title') ?? '').split(/\s+[:(]|,|\s+—/)[0]!.trim();
+          const left = r.left + r.width / 2 > window.innerWidth / 2;
+          const cy = r.top + r.height / 2;
+          const blocked = obstacles.some(([o, q]) => o !== b && q.width > 0 && Math.abs(q.top + q.height / 2 - cy) < r.height / 2 && (left ? q.right <= r.left && q.right > r.left - 160 : q.left >= r.right && q.left < r.right + 160));
+          const W = window.innerWidth;
+          // dessous : centrée, ou calée sur le bouton près d'un bord de l'écran
+          if (blocked) return r.left < 90 ? { text, x: r.left, y: r.bottom + 2, side: 'below-l' as const } : r.right > W - 90 ? { text, x: r.right, y: r.bottom + 2, side: 'below-r' as const } : { text, x: r.left + r.width / 2, y: r.bottom + 2, side: 'below' as const };
+          return { text, x: left ? r.left - 6 : r.right + 6, y: cy, side: left ? ('left' as const) : ('right' as const) };
+        })
+        .filter((t) => t.text);
+      setLegends(tags);
+    };
+    read();
+    const every = window.setInterval(read, 400);
+    const end = window.setTimeout(() => setLegends(null), 6000);
+    return () => {
+      window.clearInterval(every);
+      window.clearTimeout(end);
+    };
+  }, [legendsOn]);
   const shiftLatch = shiftButtonOn(shiftBtn);
   const [shiftKey, setShiftKey] = useState(false);
   const shift = shiftHeld(shiftLatch, shiftKey);
@@ -1640,6 +1673,10 @@ export function App() {
   const elDef = elementOf(element, elements);
   const elP = paramsOf(elParams, elDef);
   const elToolDef = elDef.tools?.find((t) => t.key === elTool[elDef.id]) ?? elDef.tools?.[0];
+  /** Icône du bouton Décorer : l'outil (pinceau, rouleau, tampon) + une goutte vide (aquarelle) ou pleine (acrylique) ; autres éléments : leur propre icône. */
+  const decorDrop = elDef.base === 'acrylic' ? 'drop-solid' : elDef.base === 'aquarelle' ? 'drop' : null;
+  const decorTool = tool === 'stamp' ? 'stamp' : elToolDef?.key === 'roller' ? 'brush-roller' : 'brush';
+  const decorFace = decorDrop ? `${decorTool}+${decorDrop}` : tool === 'stamp' ? 'stamp' : elDef.icon;
   /** Moteur qui calcule le trait : celui de l'élément, ou de l'outil choisi. */
   const brushKind: BrushKind = elToolDef?.brush ?? elDef.brush;
   /** Passe fraîche de l'élément en cours (aquarelle, acrylique, bombe), et son contexte : changer d'élément ou d'outil la sèche. */
@@ -6234,47 +6271,6 @@ export function App() {
               <button className={`btn ${bubble === 'light' ? 'on' : ''}`} onClick={() => setBubble(bubble === 'light' ? null : 'light')} title="Scène : lumière, objectif, transformation" aria-label="Scène">
                 <SceneGlyph color={lampOf(doc).color} on={sceneOn(doc)} />
               </button>
-              <button
-                ref={guideBtn}
-                className={`btn guide-btn ${bubble === 'palette' ? 'on' : ''}`}
-                onClick={() => {
-                  // un glisser vient de poser la couleur : pas d'ouverture de la palette
-                  if (guideDrag.current?.on) return void (guideDrag.current = null);
-                  setBubble(bubble === 'palette' ? null : 'palette');
-                }}
-                title={`Palette : touche pour l’ouvrir, glisse « ${g?.name ?? 'la couleur'} » sur un objet pour la lui donner`}
-                onPointerDown={(e) => {
-                  if (e.button !== 0 || !g) return;
-                  // suivi sur la fenêtre plutôt que par capture : une capture posée sur ce bouton faisait perdre le toucher suivant sur iPad
-                  const id = e.pointerId;
-                  const d = { x: e.clientX, y: e.clientY, on: false };
-                  guideDrag.current = d;
-                  const move = (ev: PointerEvent) => {
-                    if (ev.pointerId !== id) return;
-                    if (!d.on && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 8) d.on = true;
-                    if (d.on) setDragGuide({ i: guide, x: ev.clientX, y: ev.clientY });
-                  };
-                  const end = (ev: PointerEvent) => {
-                    if (ev.pointerId !== id) return;
-                    window.removeEventListener('pointermove', move);
-                    window.removeEventListener('pointerup', end);
-                    window.removeEventListener('pointercancel', end);
-                    if (!d.on || ev.type === 'pointercancel') {
-                      setDragGuide(null);
-                      if (guideDrag.current === d) guideDrag.current = null;
-                      return;
-                    }
-                    dropGuide(guide, ev.clientX, ev.clientY);
-                    // le clic qui suit éventuellement est absorbé ; sans clic, l'état est oublié peu après
-                    window.setTimeout(() => guideDrag.current === d && (guideDrag.current = null), 300);
-                  };
-                  window.addEventListener('pointermove', move);
-                  window.addEventListener('pointerup', end);
-                  window.addEventListener('pointercancel', end);
-                }}
-              >
-                <span className="dot" style={{ background: swatch(g) }} />
-              </button>
               {online && me?.team && (
                 <StageButton
                   meta={curMeta}
@@ -6504,9 +6500,69 @@ export function App() {
             title="Maj (comme la touche du clavier), tenue du doigt ; double appui pour la verrouiller, un appui pour la relâcher. Sans aimant, une pièce bouge sans se détacher de son ensemble"
           >
             <Icon name="shift" />
-            <span>maj</span>
           </button>
 
+          {legends && (
+            <div className="legend-layer" aria-hidden="true">
+              {legends.map((t, i) => (
+                <span key={i} className={`legend-tag ${t.side}`} style={{ left: t.x, top: t.y }}>
+                  {t.text}
+                </span>
+              ))}
+            </div>
+          )}
+          {/* ? : même disque que Maj, juste dessous, dans la même enveloppe ; légendes des barres quelques secondes */}
+          {!space && (
+            <button className={`corner-btn help-btn ${legendsOn ? 'on' : ''}`} onClick={() => setLegends(legendsOn ? null : [])} aria-pressed={legendsOn} aria-label="Légendes des outils" title="Légendes : montre le nom de chaque outil quelques secondes">
+              <span>?</span>
+            </button>
+          )}
+          {!space && <span className="pair-neck l" aria-hidden="true" />}
+          {/* Support (couleur) : gros disque en tête de la barre de droite, le ＋ juste dessous, comme Maj et « ? » à gauche */}
+          {!space && (
+        <button
+          ref={guideBtn}
+          className={`corner-btn guide-btn guide-big ${bubble === 'palette' ? 'on' : ''}`}
+          onClick={() => {
+            // un glisser vient de poser la couleur : pas d'ouverture de la palette
+            if (guideDrag.current?.on) return void (guideDrag.current = null);
+            setBubble(bubble === 'palette' ? null : 'palette');
+          }}
+          aria-label="Support : palette"
+          title={`Support (palette) : touche pour l’ouvrir, glisse « ${g?.name ?? 'la couleur'} » sur un objet pour la lui donner`}
+          onPointerDown={(e) => {
+            if (e.button !== 0 || !g) return;
+            // suivi sur la fenêtre plutôt que par capture : une capture posée sur ce bouton faisait perdre le toucher suivant sur iPad
+            const id = e.pointerId;
+            const d = { x: e.clientX, y: e.clientY, on: false };
+            guideDrag.current = d;
+            const move = (ev: PointerEvent) => {
+              if (ev.pointerId !== id) return;
+              if (!d.on && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 8) d.on = true;
+              if (d.on) setDragGuide({ i: guide, x: ev.clientX, y: ev.clientY });
+            };
+            const end = (ev: PointerEvent) => {
+              if (ev.pointerId !== id) return;
+              window.removeEventListener('pointermove', move);
+              window.removeEventListener('pointerup', end);
+              window.removeEventListener('pointercancel', end);
+              if (!d.on || ev.type === 'pointercancel') {
+                setDragGuide(null);
+                if (guideDrag.current === d) guideDrag.current = null;
+                return;
+              }
+              dropGuide(guide, ev.clientX, ev.clientY);
+              // le clic qui suit éventuellement est absorbé ; sans clic, l'état est oublié peu après
+              window.setTimeout(() => guideDrag.current === d && (guideDrag.current = null), 300);
+            };
+            window.addEventListener('pointermove', move);
+            window.addEventListener('pointerup', end);
+            window.addEventListener('pointercancel', end);
+          }}
+        >
+          <span className="dot" style={{ background: swatch(g) }} />
+        </button>
+          )}
           {/* ＋ : gros bouton en tête de la barre d'outils, comme Maj en face */}
           <button
             className={`corner-btn plus-big ${bubble === 'add' ? 'on' : ''}`}
@@ -6520,17 +6576,62 @@ export function App() {
           >
             <Icon name="plus" />
           </button>
+          <span className="pair-neck r" aria-hidden="true" />
           <aside className="side tools-bar">
-            {/* découper et modeler : deux gestes différents, deux entrées */}
-            <button className={`btn small ${tool === 'cut' ? 'on' : ''}`} onClick={() => (tool === 'cut' ? leaveTool() : setTool('cut'))} title="Découper (C) : ciseaux ou scalpel">
-              <Icon name={blade} />
-            </button>
-            <button className={`btn small ${tool === 'mold' ? 'on' : ''}`} onClick={() => (tool === 'mold' ? leaveTool() : setTool('mold'))} title="Modeler (G) : tirer ou repousser le contour de l'objet">
-              <Icon name="mold" />
-            </button>
-            <button className={`btn small ${tool === 'paint' || tool === 'stamp' ? 'on' : ''}`} onClick={() => (tool === 'paint' || tool === 'stamp' ? leaveTool() : setTool(lastDeposit.current))} title="Éléments (B, S) : ce qu'on dépose sur l'objet, choisir un élément, un outil, un jeu de paramètres">
-              <Icon name="brush" />
-            </button>
+            {/* trois actions : un toucher choisit le sous-outil, son icône prend la place de celle du bouton, la teinte montre la sélection */}
+            <FanButton
+              dir={lefty ? 'right' : 'left'}
+              className={`tb-fam ${tool === 'cut' ? 'on' : ''}`}
+              active={tool === 'cut'}
+              onActivate={() => setTool('cut')}
+              face={<Icon name={blade} />}
+              title={`Couper (C) : ${blade === 'scalpel' ? 'Scalpel' : 'Ciseaux'}`}
+              items={[
+                { key: 'scissors', icon: <Icon name="scissors" />, label: 'Ciseaux', hint: 'Trace un contour : le morceau se détache', on: blade === 'scissors' },
+                { key: 'scalpel', icon: <Icon name="scalpel" />, label: 'Scalpel', hint: 'Trace un contour : le morceau reste en place, lié à son objet', on: blade === 'scalpel' },
+              ]}
+              onPick={(k) => {
+                setTool('cut');
+                setBlade(k as 'scissors' | 'scalpel');
+              }}
+            />
+            <FanButton
+              dir={lefty ? 'right' : 'left'}
+              className={`tb-fam ${tool === 'mold' ? 'on' : ''}`}
+              active={tool === 'mold'}
+              onActivate={() => setTool('mold')}
+              face={MOLD_MODES.find((m) => m.key === (swash.mode ?? 'mold'))!.icon}
+              title={`Modeler (G) : ${MOLD_MODES.find((m) => m.key === (swash.mode ?? 'mold'))!.label}`}
+              items={MOLD_MODES.map((m) => ({ ...m, label: m.key === 'mold' ? 'Contour' : m.label, on: (swash.mode ?? 'mold') === m.key }))}
+              onPick={(k) => {
+                setTool('mold');
+                setSwash({ ...swash, mode: k as 'mold' | 'orn' | 'relief' });
+              }}
+            />
+            <FanButton
+              dir={lefty ? 'right' : 'left'}
+              className={`tb-fam ${tool === 'paint' || tool === 'stamp' ? 'on' : ''}`}
+              active={tool === 'paint' || tool === 'stamp'}
+              onActivate={() => setTool(lastDeposit.current)}
+              face={<Icon name={decorFace} />}
+              title={`Décorer (B, S) : ${elDef.name}, ${tool === 'stamp' ? 'Tampon' : (elToolDef?.label ?? 'Pinceau')}`}
+              items={[
+                ...elements.filter((d) => d.id === elDef.id || !elStore?.hidden.includes(d.id)).map((d) => ({ key: `el:${d.id}`, icon: <Icon name={d.icon} />, label: d.name, hint: d.hint, group: d.family, on: elDef.id === d.id })),
+                ...(depositTools.length > 1 ? depositTools.map((t) => ({ key: `tool:${t.key}`, icon: <Icon name={decorDrop ? `${t.key === 'stamp' ? 'stamp' : t.key === 'roller' ? 'brush-roller' : 'brush'}+${decorDrop}` : t.icon} />, label: t.label, hint: t.hint, group: 'Outil', on: t.key === 'stamp' ? tool === 'stamp' : tool === 'paint' && (elToolDef?.key ?? 'brush') === t.key })) : []),
+              ]}
+              onPick={(k) => {
+                if (k.startsWith('tool:')) {
+                  const t = k.slice(5);
+                  if (t === 'stamp') return setTool('stamp');
+                  if (elDef.tools) setElTool((all) => ({ ...all, [elDef.id]: t }));
+                  return setTool('paint');
+                }
+                const id = k.slice(3);
+                setElement(id);
+                if (tool === 'stamp' && !STAMPABLE.includes(elementOf(id, elements).base)) setTool('paint');
+                else if (tool !== 'paint' && tool !== 'stamp') setTool(lastDeposit.current);
+              }}
+            />
           </aside>
 
 
@@ -6704,45 +6805,6 @@ export function App() {
             className={`side ${tool === 'edge' && sel && sel.kind !== 'surface' ? ['', '', '', 'dense', 'denser', 'densest'][1 + (sel.border ? 1 : 0) + (sel.glow ? 2 : 0)] : tool === 'filter' && sel ? ['', '', 'dense', 'denser'][(sel.look?.style ? 1 : 0) + (sel.look?.draw ? 1 : 0)] : ''}`}
           >
             <div ref={paramsRef} className={`side-params ${sideTwo ? 'two' : ''} ${sideOdd ? 'odd' : ''}`}>
-              {tool === 'cut' && (
-                <FanButton
-                  dir={lefty ? 'left' : 'right'}
-                  face={<Icon name={blade} />}
-                  title={`Découper : ${blade === 'scalpel' ? 'Scalpel' : 'Ciseaux'}`}
-                  items={[
-                    { key: 'scissors', icon: <Icon name="scissors" />, label: 'Ciseaux', hint: 'Trace un contour : le morceau se détache', on: blade === 'scissors' },
-                    { key: 'scalpel', icon: <Icon name="scalpel" />, label: 'Scalpel', hint: 'Trace un contour : le morceau reste en place, lié à son objet', on: blade === 'scalpel' },
-                  ]}
-                  onPick={(k) => setBlade(k as 'scissors' | 'scalpel')}
-                />
-              )}
-              {(tool === 'paint' || tool === 'stamp') && (
-                <>
-                  <FanButton
-                    dir={lefty ? 'left' : 'right'}
-                    face={<Icon name={elDef.icon} />}
-                    title={`Élément : ${elDef.name} (${elDef.family})`}
-                    items={elements.filter((d) => d.id === elDef.id || !elStore?.hidden.includes(d.id)).map((d) => ({ key: d.id, icon: <Icon name={d.icon} />, label: d.name, hint: d.hint, group: d.family, on: elDef.id === d.id }))}
-                    onPick={(k) => {
-                      setElement(k);
-                      if (tool === 'stamp' && !STAMPABLE.includes(elementOf(k, elements).base)) setTool('paint');
-                    }}
-                  />
-                  {depositTools.length > 1 && (
-                    <FanButton
-                      dir={lefty ? 'left' : 'right'}
-                      face={<Icon name={tool === 'stamp' ? 'stamp' : (elToolDef?.icon ?? 'brush')} />}
-                      title={`Outil : ${tool === 'stamp' ? 'Tampon' : (elToolDef?.label ?? 'Pinceau')}`}
-                      items={depositTools.map((t) => ({ ...t, icon: <Icon name={t.icon} />, on: t.key === 'stamp' ? tool === 'stamp' : tool === 'paint' && (elToolDef?.key ?? 'brush') === t.key }))}
-                      onPick={(k) => {
-                        if (k === 'stamp') return setTool('stamp');
-                        if (elDef.tools) setElTool((all) => ({ ...all, [elDef.id]: k }));
-                        setTool('paint');
-                      }}
-                    />
-                  )}
-                </>
-              )}
               {tool === 'paint' && (
                 <>
                   {(elDef.presets.length > 0 || elDef.knobs.length > 0) &&
@@ -6843,13 +6905,6 @@ export function App() {
               )}
               {tool === 'mold' && (
                 <>
-                  <FanButton
-                    dir={lefty ? 'left' : 'right'}
-                    face={MOLD_MODES.find((m) => m.key === (swash.mode ?? 'mold'))!.icon}
-                    title={`Mode : ${MOLD_MODES.find((m) => m.key === (swash.mode ?? 'mold'))!.label} (toucher pour changer)`}
-                    items={MOLD_MODES.map((m) => ({ ...m, on: (swash.mode ?? 'mold') === m.key }))}
-                    onPick={(k) => setSwash({ ...swash, mode: k as 'mold' | 'orn' | 'relief' })}
-                  />
                   {swash.mode === 'relief' ? (
                     <>
                       <button
@@ -6994,7 +7049,7 @@ export function App() {
                   <BrushWheel
                     key="wheel"
                     side={lefty ? 'right' : 'left'}
-                    tips={tips}
+                    tips={legendsOn}
                     hideAfter={wheelHide}
                     size={(size - 0.01) / 0.14}
                     sizeText={`${Math.round(size * 100)}`}
@@ -7044,7 +7099,7 @@ export function App() {
                   <BrushWheel
                     key="wheel"
                     side={lefty ? 'right' : 'left'}
-                    tips={tips}
+                    tips={legendsOn}
                     hideAfter={wheelHide}
                     size={(stampSize - 0.02) / 0.28}
                     sizeText={`${Math.round(stampSize * 100)}`}
@@ -7084,7 +7139,7 @@ export function App() {
                     <BrushWheel
                       key="wheel"
                       side={lefty ? 'right' : 'left'}
-                      tips={tips}
+                      tips={legendsOn}
                       hideAfter={wheelHide}
                       size={((swash.w ?? (sel?.text ? swashWidth(sel.text.weight) * 0.8 : 0.08)) - 0.01) / 0.29}
                       sizeText={`${Math.round((swash.w ?? (sel?.text ? swashWidth(sel.text.weight) * 0.8 : 0.08)) * 100)}`}
@@ -7098,7 +7153,7 @@ export function App() {
                     <BrushWheel
                       key="wheel"
                       side={lefty ? 'right' : 'left'}
-                      tips={tips}
+                      tips={legendsOn}
                       hideAfter={wheelHide}
                       size={(swash.r - 0.06) / 0.94}
                       sizeText={`${Math.round(swash.r * 100)}`}

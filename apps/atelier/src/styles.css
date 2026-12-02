@@ -1150,12 +1150,13 @@ input[type='color'] { width: 40px; height: 36px; padding: 2px; border-radius: 10
 /* Roue : logée dans le coin (le quart vide de la jauge, en bas à droite, porte le choix du pinceau
    et la perspective, de même taille) ; plus de place perdue à gauche et en bas */
 
-.brush-wheel.side-right { translate: 3% 3%; }
+.brush-wheel.side-right { translate: 3% 12.8%; }
 .bw-pick { width: var(--disc, 19.7%); height: auto; aspect-ratio: 1; }
 @media (pointer: coarse) and (min-width: 600px) { .bw-pick { width: var(--disc, 19.7%); height: auto; } }
 @media (max-width: 560px) { .bw-pick { width: var(--disc, 19.7%); height: auto; } }
 .brush-wheel .bw-groove { fill: none; stroke: var(--accent); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.45; pointer-events: none; }
-.brush-wheel.side-left { translate: -9% 3%; }
+/* roue tournée : la jauge occupe le bas, même marge en bas qu à gauche */
+.brush-wheel.side-left { translate: -9% 12.8%; }
 /* enveloppe de la roue : même face, même filet, même ombre que les barres d'outils */
 .brush-wheel > svg { filter: drop-shadow(0 6px 16px rgba(20, 16, 30, 0.18)); }
 .brush-wheel .bw-shell-edge { fill: var(--line); stroke: none; }
@@ -3325,9 +3326,15 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .atelier .shift-big.latched { color: #fff; background: transparent; box-shadow: none; }
 .atelier .shift-big.latched::before { background: var(--accent); box-shadow: inset 0 0 0 4px color-mix(in srgb, #fff 35%, var(--accent)); transform: none; }
 .hand-left .shift-big { left: auto; right: var(--edge-r); }
-.atelier .plus-big { left: auto; right: var(--edge-r); }
+.atelier .plus-big { left: auto; right: var(--edge-r); top: calc(var(--corner-top) + var(--corner) + 2px); }
+.atelier .guide-big { left: auto; right: var(--edge-r); touch-action: none; }
+.hand-left .guide-big { right: auto; left: var(--edge-l); }
+.atelier .guide-big .dot { width: 38px; height: 38px; border-radius: 50%; box-shadow: 0 0 0 2px var(--chrome-solid), 0 0 0 3.5px var(--line); }
+.atelier .guide-big.on .dot { box-shadow: 0 0 0 2px var(--chrome-solid), 0 0 0 3.5px var(--accent); }
+.atelier .guide-big.on::before { background: var(--chrome-solid); box-shadow: inset 0 0 0 4px var(--accent); transform: none; }
+.atelier.in-space .guide-big { display: none; }
 .atelier .plus-big svg { width: 26px; height: 26px; }
-.hand-left .plus-big { right: auto; left: var(--edge-l); }
+.hand-left .plus-big { right: auto; left: var(--edge-l); top: calc(var(--corner-top) + var(--corner) + 2px); }
 /* ＋ reste au niveau de sa barre d'outils (sous les vues posées dessus : campagnes, rendu) */
 .atelier .plus-big::before, .atelier .plus-big > * { z-index: 5; }
 .atelier.in-space .plus-big { display: none; }
@@ -3603,6 +3610,51 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
   .ap-grid.with-level .ap-close { position: sticky; right: 0; background: var(--chrome-solid); }
 }
 
+/* barre de droite : trois actions (Couper, Modeler, Décorer) ; l'icône du sous-outil choisi prend la place, la teinte montre l'action active, le choix s'ouvre en éventail vers la page */
+.atelier .side.tools-bar .btn.tb-fam.on { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
+.hand-right .side.tools-bar .fan-at { left: auto; right: calc(100% + 8px); }
+.hand-left .side.tools-bar .fan-at { right: auto; left: calc(100% + 8px); }
+.atelier .side.tools-bar:has(.fan-at) { z-index: 4; }
+.atelier .side.tools-bar .fan-left .fan-group { width: 88px; }
+
+/* Maj sans texte, flèche plus grande ; « ? » même disque juste dessous, les deux enveloppes se rejoignent (barre dessous) */
+.atelier .shift-big svg { width: 30px; height: 30px; }
+.atelier .help-btn { top: calc(var(--corner-top) + var(--corner) + 2px); left: var(--edge-l); font: 700 26px/1 system-ui, sans-serif; color: var(--muted); }
+.hand-left .help-btn { left: auto; right: var(--edge-r); }
+.atelier .help-btn.on { color: #fff; }
+.atelier .help-btn.on::before { background: var(--accent); box-shadow: inset 0 0 0 4px color-mix(in srgb, #fff 35%, var(--accent)); transform: none; }
+.atelier.in-space .help-btn { display: none; }
+/* deux disques l'un sur l'autre (Maj + « ? », Support + ＋) : chacun garde son cercle, un raccord concave les relie comme sur la roue du pinceau ; la barre part du centre du second */
+.pair-neck {
+  position: absolute; z-index: 4; pointer-events: none; width: calc(var(--h) * 2px); height: calc(var(--corner) + 2px);
+  top: calc(var(--corner-top) + var(--corner) / 2); background-color: var(--chrome-solid);
+  background-image: linear-gradient(var(--line), var(--line)), linear-gradient(var(--line), var(--line));
+  background-repeat: no-repeat; background-size: 1px calc(100% - var(--y0) * 2px);
+  background-position: left calc(var(--y0) * 1px), right calc(var(--y0) * 1px);
+}
+.hand-right .pair-neck.l, .hand-left .pair-neck.r { left: calc(var(--edge-l) + (var(--R) - var(--h)) * 1px); }
+.hand-left .pair-neck.l, .hand-right .pair-neck.r { right: calc(var(--edge-r) + (var(--R) - var(--h)) * 1px); }
+.pair-neck::before, .pair-neck::after {
+  --w: calc((var(--tx) - var(--h)) * 1px); --fh: calc((var(--y0) - var(--ty)) * 1px); --fy: calc((var(--y0) - var(--ty)) * 1px); --r: calc(var(--rho) * 1px);
+  content: ''; position: absolute; left: calc(-1 * var(--w)); right: calc(-1 * var(--w)); height: var(--fh);
+  background:
+    radial-gradient(circle calc(var(--r) + 0.5px) at calc(var(--w) - var(--r)) var(--fy), transparent calc(var(--r) - 1px), var(--line) calc(var(--r) - 1px), var(--line) var(--r), var(--chrome-solid) calc(var(--r) + 0.5px)) left top / var(--w) 100% no-repeat,
+    radial-gradient(circle calc(var(--r) + 0.5px) at var(--r) var(--fy), transparent calc(var(--r) - 1px), var(--line) calc(var(--r) - 1px), var(--line) var(--r), var(--chrome-solid) calc(var(--r) + 0.5px)) right top / var(--w) 100% no-repeat;
+}
+.pair-neck::before { top: calc(var(--ty) * 1px); }
+.pair-neck::after { bottom: calc(var(--ty) * 1px); transform: scaleY(-1); }
+.atelier.in-space .pair-neck { display: none; }
+.atelier.hand-right .side:not(.zz), .atelier.hand-left .side:not(.zz) { top: calc(var(--corner-top) + var(--corner) * 1.5 + 2px); }
+.legend-layer { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
+.legend-tag {
+  position: absolute; transform: translateY(-50%); padding: 3px 7px; border-radius: 8px; white-space: nowrap;
+  font: var(--tool-label); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink);
+  background: var(--chrome-solid); box-shadow: 0 0 0 1px var(--line), var(--tool-lift); animation: pop 0.14s ease-out;
+}
+.legend-tag.left { transform: translate(-100%, -50%); }
+.legend-tag.below, .legend-tag.below-l, .legend-tag.below-r { transform: translateX(-50%); padding: 2px 5px; font-size: 8.5px; letter-spacing: 0.03em; z-index: 1; }
+.legend-tag.below-l { transform: none; }
+.legend-tag.below-r { transform: translateX(-100%); }
 /* Barillet de sélection : les choix en arc autour du cercle tenu, du côté où il y a de la place ; le choix en cours grossit dans la loupe */
 .barrel { position: fixed; inset: 0; z-index: 400; pointer-events: none; }
 .br-band { position: absolute; inset: 0; overflow: visible; }

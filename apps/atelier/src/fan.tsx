@@ -95,8 +95,10 @@ export function useOutside(open: boolean, keep: Array<React.RefObject<HTMLElemen
 }
 
 /** Bouton de la barre latérale qui déploie son éventail vers la page. */
-export function FanButton({ face, title, items, onPick, dir }: { face: ReactNode; title: string; items: FanItem[]; onPick: (key: string) => void; dir: 'left' | 'right' }) {
+export function FanButton({ face, title, items, onPick, dir, className, active, onActivate }: { face: ReactNode; title: string; items: FanItem[]; onPick: (key: string) => void; dir: 'left' | 'right'; className?: string; active?: boolean; onActivate?: () => void }) {
   const [open, setOpen] = useState<number | null>(null);
+  /** Éventail en familles : décalé vers le haut et borné pour tenir dans l'écran, quel que soit l'endroit du bouton. */
+  const [fit, setFit] = useState<CSSProperties | undefined>();
   const btn = useRef<HTMLButtonElement>(null);
   const fan = useRef<HTMLDivElement>(null);
   useOutside(open !== null, [btn, fan], () => setOpen(null));
@@ -104,13 +106,23 @@ export function FanButton({ face, title, items, onPick, dir }: { face: ReactNode
     <>
       <button
         ref={btn}
-        className={`btn small ${open !== null ? 'on' : ''}`}
+        className={`btn small ${className ?? ''} ${open !== null ? 'on' : ''}`}
         title={title}
         aria-haspopup="menu"
         aria-expanded={open !== null}
         onClick={() => {
           const b = btn.current;
-          setOpen(open !== null || !b ? null : b.offsetTop + b.offsetHeight / 2);
+          // bouton d'un outil pas encore pris : le toucher prend l'outil et ouvre aussitôt son choix
+          if (active === false) onActivate?.();
+          if (b && (open === null || active !== undefined) && items.some((it) => it.group)) {
+            const r = b.getBoundingClientRect();
+            const H = window.innerHeight;
+            const want = r.top + r.height / 2 - 34; // haut de l'éventail sans correction (translateY(-34px))
+            const top = Math.max(56, Math.min(want, H - 8 - Math.min(360, H - 64))); // sous la barre du haut
+            setFit({ top: top - want, maxHeight: H - 8 - top });
+          } else setFit(undefined);
+          // bouton d'outil (active défini) : toucher reprend l'outil courant et déploie son choix, qui se replie en touchant ailleurs
+          setOpen(!b || (open !== null && active === undefined) ? null : b.offsetTop + b.offsetHeight / 2);
         }}
       >
         {face}
@@ -120,6 +132,7 @@ export function FanButton({ face, title, items, onPick, dir }: { face: ReactNode
           <Fan
             items={items}
             dir={dir}
+            style={fit}
             onPick={(k) => {
               onPick(k);
               setOpen(null);
