@@ -680,9 +680,11 @@ export function App() {
       setProjects((l) => l.map((x) => (x.id === meta.id ? { ...x, ...meta } : x)));
       setSaving(docRef.current === d ? 'saved' : 'dirty');
       if (docRef.current === d) setPending(null);
+      return true;
     } catch (err) {
       setSaving('error');
       setToast(`Enregistrement impossible : ${(err as Error).message}`);
+      return false;
     }
   };
   // enregistrement automatique, quelques secondes après la dernière retouche
@@ -3177,6 +3179,8 @@ export function App() {
       const n = d.targets?.length ?? 0;
       return { ...d, layers: blankDoc().layers, scene: undefined, pubs: n > 1 ? d.targets!.map((_, i) => (i === pubIndex(d) ? null : copyPage(blankDoc().layers))) : d.pubs };
     });
+    // la palette reste entière : les couleurs importées ne partent pas avec les objets effacés
+    pruneDue.current = false;
     forgetPaint();
     setSelected(null);
     setBubble(null);
@@ -3186,7 +3190,8 @@ export function App() {
   const copyDocument = async () => {
     setBubble(null);
     if (!project || !online) return setToast('Copie impossible hors ligne');
-    await saveNow();
+    // sans l'enregistrement, la copie partirait de l'ancienne version (le message d'erreur reste affiché)
+    if ((await saveNow()) === false) return;
     const m = projects.find((x) => x.id === project.id) ?? { id: project.id, title: project.title, updated: '', campaign: doc.campaign };
     await duplicateComposition({ ...m, title: project.title });
   };
