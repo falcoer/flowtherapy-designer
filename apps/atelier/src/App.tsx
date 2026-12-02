@@ -1068,6 +1068,39 @@ export function App() {
   const [tool, setToolState] = useState<Tool>('move');
   /** Maj : le bouton de la barre (tenu, ou verrouillé d'un double appui), ou la touche du clavier. */
   const [shiftBtn, setShiftBtn] = useState(SHIFT_IDLE);
+  /** « ? » à côté de Maj : les barres n'ont pas de texte, les légendes s'affichent quelques secondes à la demande. */
+  const [legends, setLegends] = useState<Array<{ text: string; x: number; y: number; side: 'left' | 'right' | 'below' | 'below-l' | 'below-r' }> | null>(null);
+  const legendsOn = legends !== null;
+  useEffect(() => {
+    if (!legendsOn) return;
+    const read = () => {
+      const all = [...document.querySelectorAll<HTMLElement>('.atelier .side .btn[title], .atelier .corner-btn[title]')]
+        .filter((b) => b.offsetParent !== null && !b.classList.contains('help-btn') && !b.classList.contains('shift-big'))
+        .map((b) => [b, b.getBoundingClientRect()] as const);
+      const obstacles = [...all, ...[...document.querySelectorAll<HTMLElement>('.atelier .side-params > *')].map((o) => [o, o.getBoundingClientRect()] as const)];
+      // la légende va du côté de la page ; un autre bouton de ce côté (deux colonnes, bande) : elle passe dessous
+      const tags = all
+        .map(([b, r]) => {
+          const text = (b.getAttribute('title') ?? '').split(/\s+[:(]|,|\s+—/)[0]!.trim();
+          const left = r.left + r.width / 2 > window.innerWidth / 2;
+          const cy = r.top + r.height / 2;
+          const blocked = obstacles.some(([o, q]) => o !== b && q.width > 0 && Math.abs(q.top + q.height / 2 - cy) < r.height / 2 && (left ? q.right <= r.left && q.right > r.left - 160 : q.left >= r.right && q.left < r.right + 160));
+          const W = window.innerWidth;
+          // dessous : centrée, ou calée sur le bouton près d'un bord de l'écran
+          if (blocked) return r.left < 90 ? { text, x: r.left, y: r.bottom + 2, side: 'below-l' as const } : r.right > W - 90 ? { text, x: r.right, y: r.bottom + 2, side: 'below-r' as const } : { text, x: r.left + r.width / 2, y: r.bottom + 2, side: 'below' as const };
+          return { text, x: left ? r.left - 6 : r.right + 6, y: cy, side: left ? ('left' as const) : ('right' as const) };
+        })
+        .filter((t) => t.text);
+      setLegends(tags);
+    };
+    read();
+    const every = window.setInterval(read, 400);
+    const end = window.setTimeout(() => setLegends(null), 6000);
+    return () => {
+      window.clearInterval(every);
+      window.clearTimeout(end);
+    };
+  }, [legendsOn]);
   const shiftLatch = shiftButtonOn(shiftBtn);
   const [shiftKey, setShiftKey] = useState(false);
   const shift = shiftHeld(shiftLatch, shiftKey);
@@ -6507,6 +6540,15 @@ export function App() {
             <span>maj</span>
           </button>
 
+          {legends && (
+            <div className="legend-layer" aria-hidden="true">
+              {legends.map((t, i) => (
+                <span key={i} className={`legend-tag ${t.side}`} style={{ left: t.x, top: t.y }}>
+                  {t.text}
+                </span>
+              ))}
+            </div>
+          )}
           {/* ＋ : gros bouton en tête de la barre d'outils, comme Maj en face */}
           <button
             className={`corner-btn plus-big ${bubble === 'add' ? 'on' : ''}`}
@@ -6524,7 +6566,6 @@ export function App() {
             {/* à droite on choisit l'outil (famille puis outil, écrits) ; à gauche restent Maj et ses réglages */}
             <button className={`btn small tb-fam ${tool === 'cut' ? 'on' : ''}`} onClick={() => (tool === 'cut' ? leaveTool() : setTool('cut'))} title="Couper (C) : ciseaux ou scalpel">
               <Icon name="scissors" />
-              <span className="tb-lab">Couper</span>
             </button>
             {tool === 'cut' && (
               <div className="tb-sub" style={{ '--n': 0 } as React.CSSProperties}>
@@ -6536,14 +6577,12 @@ export function App() {
                 ).map(([k, label, hint]) => (
                   <button key={k} className={`btn small tb-pick ${blade === k ? 'on' : ''}`} onClick={() => setBlade(k)} title={hint} aria-pressed={blade === k}>
                     <Icon name={k} />
-                    <span className="tb-lab">{label}</span>
                   </button>
                 ))}
               </div>
             )}
             <button className={`btn small tb-fam ${tool === 'mold' ? 'on' : ''}`} onClick={() => (tool === 'mold' ? leaveTool() : setTool('mold'))} title="Modeler (G) : contour, plume ou relief">
               <Icon name="mold" />
-              <span className="tb-lab">Modeler</span>
             </button>
             {tool === 'mold' && (
               <div className="tb-sub" style={{ '--n': 1 } as React.CSSProperties}>
@@ -6552,31 +6591,24 @@ export function App() {
                     key={m.key}
                     className={`btn small tb-pick ${(swash.mode ?? 'mold') === m.key ? 'on' : ''}`}
                     onClick={() => setSwash({ ...swash, mode: m.key as 'mold' | 'orn' | 'relief' })}
-                    title={`${m.label} : ${m.hint}`}
+                    title={`${m.key === 'mold' ? 'Contour' : m.label} : ${m.hint}`}
                     aria-pressed={(swash.mode ?? 'mold') === m.key}
                   >
                     {m.icon}
-                    <span className="tb-lab">{m.key === 'mold' ? 'Contour' : m.label}</span>
                   </button>
                 ))}
               </div>
             )}
             <button className={`btn small tb-fam ${tool === 'paint' || tool === 'stamp' ? 'on' : ''}`} onClick={() => (tool === 'paint' || tool === 'stamp' ? leaveTool() : setTool(lastDeposit.current))} title="Décorer (B, S) : choisir l'élément déposé sur l'objet, puis son outil">
               <Icon name="brush" />
-              <span className="tb-lab">Décorer</span>
             </button>
             {(tool === 'paint' || tool === 'stamp') && (
               <div className="tb-sub" style={{ '--n': 2 } as React.CSSProperties}>
                 <FanButton
                   dir={lefty ? 'right' : 'left'}
                   className="tb-pick tb-el"
-                  face={
-                    <>
-                      <Icon name={elDef.icon} />
-                      <span className="tb-lab">{elDef.name}</span>
-                    </>
-                  }
-                  title={`Élément : ${elDef.name} (${elDef.family}), toucher pour en choisir un autre`}
+                  face={<Icon name={elDef.icon} />}
+                  title={`${elDef.name} : élément déposé (${elDef.family}), toucher pour en choisir un autre`}
                   items={elements.filter((d) => d.id === elDef.id || !elStore?.hidden.includes(d.id)).map((d) => ({ key: d.id, icon: <Icon name={d.icon} />, label: d.name, hint: d.hint, group: d.family, on: elDef.id === d.id }))}
                   onPick={(k) => {
                     setElement(k);
@@ -6598,7 +6630,6 @@ export function App() {
                       }}
                     >
                       <Icon name={t.icon} />
-                      <span className="tb-lab">{t.label}</span>
                     </button>
                   );
                 })}
@@ -6776,6 +6807,10 @@ export function App() {
             ref={sideRef}
             className={`side ${tool === 'edge' && sel && sel.kind !== 'surface' ? ['', '', '', 'dense', 'denser', 'densest'][1 + (sel.border ? 1 : 0) + (sel.glow ? 2 : 0)] : tool === 'filter' && sel ? ['', '', 'dense', 'denser'][(sel.look?.style ? 1 : 0) + (sel.look?.draw ? 1 : 0)] : ''}`}
           >
+              {/* ? sous Maj : légendes des barres, quelques secondes */}
+              <button className={`btn small help-btn ${legendsOn ? 'on' : ''}`} onClick={() => setLegends(legendsOn ? null : [])} aria-pressed={legendsOn} aria-label="Légendes des outils" title="Légendes : montre le nom de chaque outil quelques secondes">
+                ?
+              </button>
             <div ref={paramsRef} className={`side-params ${sideTwo ? 'two' : ''} ${sideOdd ? 'odd' : ''}`}>
               {tool === 'paint' && (
                 <>

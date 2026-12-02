@@ -3644,45 +3644,45 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
   .ap-grid.with-level .ap-close { position: sticky; right: 0; background: var(--chrome-solid); }
 }
 
-/* barre de droite : la famille (Couper, Modeler, Décorer) puis ses outils, écrits ; les réglages restent à gauche */
-.atelier .side.tools-bar { gap: 6px; }
-.atelier .side.tools-bar .btn.tb-fam, .atelier .side.tools-bar .btn.tb-pick {
-  width: 46px; height: 50px; border-radius: 16px; flex-direction: column; gap: 1px; padding: 4px 0 3px; display: flex; align-items: center; justify-content: center;
-}
-.atelier .side.tools-bar .tb-lab {
-  font: var(--tool-label); font-size: 7.5px; letter-spacing: 0.02em; text-transform: uppercase; line-height: 1.3;
-  max-width: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted);
-}
-.atelier .side.tools-bar .btn.on .tb-lab { color: var(--accent); }
-.atelier .side.tools-bar .tb-fam.on { background: var(--accent-soft); box-shadow: none; }
-.atelier .side.tools-bar .tb-fam.on .tb-lab { color: var(--accent); }
-.atelier .side.tools-bar .tb-sub { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 3px 0; margin: -3px 0 0; border-radius: 0 0 18px 18px; background: var(--accent-soft); }
-.atelier .side.tools-bar .tb-fam.on { border-radius: 16px 16px 0 0; }
-/* l'élément ouvre un éventail : petit coin pour le dire, filet avant les outils */
-.atelier .side.tools-bar .tb-el { position: relative; }
-.atelier .side.tools-bar .tb-el::after { content: ''; position: absolute; top: 5px; left: 5px; border: 4px solid transparent; border-top-color: currentColor; border-left-color: currentColor; border-radius: 2px 0 0 0; opacity: 0.55; }
-.hand-left .side.tools-bar .tb-el::after { left: auto; right: 5px; border-left-color: transparent; border-right-color: currentColor; border-radius: 0 2px 0 0; }
-.atelier .side.tools-bar .tb-el + .btn { margin-top: 4px; }
+/* barre de droite : la famille (Couper, Modeler, Décorer) puis ses outils, sans texte (noms en infobulle) ; les réglages restent à gauche */
+.atelier .side.tools-bar .tb-fam.on { background: var(--accent-soft); box-shadow: none; color: var(--accent); border-radius: 19px 19px 0 0; }
+.atelier .side.tools-bar .tb-sub { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 0; margin: -8px 0 0; border-radius: 0 0 19px 19px; background: var(--accent-soft); width: 38px; }
 .atelier .side.tools-bar .tb-pick { background: var(--chrome-solid); }
-.atelier .side.tools-bar .tb-pick.on { background: var(--chrome-solid); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent); }
-.atelier .side.tools-bar .tb-pick svg, .atelier .side.tools-bar .tb-fam svg { width: 20px; height: 20px; flex: none; }
-.atelier .side.tools-bar .tb-el .tb-lab { color: var(--fg, inherit); }
+.atelier .side.tools-bar .tb-pick.on { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent); }
+/* l'élément ouvre un éventail : petit coin pour le dire, un peu d'écart avant les outils */
+.atelier .side.tools-bar .tb-el { position: relative; }
+.atelier .side.tools-bar .tb-el::after { content: ''; position: absolute; top: 3px; left: 3px; border: 4px solid transparent; border-top-color: currentColor; border-left-color: currentColor; border-radius: 2px 0 0 0; opacity: 0.55; }
+.hand-left .side.tools-bar .tb-el::after { left: auto; right: 3px; border-left-color: transparent; border-right-color: currentColor; border-radius: 0 2px 0 0; }
+.atelier .side.tools-bar .tb-el + .btn { margin-top: 4px; }
 /* la barre d'outils est à droite (droitier) : le choix de l'élément s'ouvre vers la gauche */
 .hand-right .side.tools-bar .fan-at { left: auto; right: calc(100% + 8px); }
 .hand-left .side.tools-bar .fan-at { right: auto; left: calc(100% + 8px); }
 /* l'éventail ouvert ne fait pas passer la barre au-dessus du gros ＋ (l'enveloppe du disque reste dessus) */
 .atelier .side.tools-bar:has(.fan-at) { z-index: 4; }
 .atelier .side.tools-bar .fan-left .fan-group { width: 88px; }
-.atelier .side.tools-bar .tb-el .tb-lab { letter-spacing: 0; }
 /* écran bas (téléphone couché) : les outils de la famille sortent en bande à côté de la barre au lieu de l'allonger */
 @media (max-height: 560px) {
   .atelier .side.tools-bar .tb-sub {
-    position: absolute; top: calc(var(--R) * 1px + 8px + var(--n, 0) * 56px - 3px); flex-direction: row-reverse; margin: 0; padding: 3px; gap: 3px; border-radius: 19px;
+    position: absolute; top: calc(var(--R) * 1px + 8px + var(--n, 0) * 46px - 4px); width: auto; flex-direction: row-reverse; margin: 0; padding: 4px; gap: 4px; border-radius: 23px;
     background: var(--chrome-solid); box-shadow: 0 0 0 1px var(--line), var(--tool-lift);
   }
   .hand-right .side.tools-bar .tb-sub { right: calc(100% + 8px); }
   .hand-left .side.tools-bar .tb-sub { left: calc(100% + 8px); flex-direction: row; }
-  .atelier .side.tools-bar .tb-fam.on { border-radius: 16px; }
+  .atelier .side.tools-bar .tb-fam.on { border-radius: 50%; }
   .atelier .side.tools-bar .tb-el + .btn { margin-top: 0; margin-right: 4px; }
   .hand-left .side.tools-bar .tb-el + .btn { margin-right: 0; margin-left: 4px; }
 }
+/* « ? » sous Maj, en tête de la barre de gauche (toujours là) ; les légendes s'affichent par-dessus quelques secondes */
+.atelier .side:not(.tools-bar):not(:has(.side-params > *)) { display: flex; }
+.atelier .side .help-btn { font: 700 16px/1 system-ui, sans-serif; color: var(--muted); }
+.atelier .side .help-btn.on { color: #fff; background: var(--accent); box-shadow: none; }
+.legend-layer { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
+.legend-tag {
+  position: absolute; transform: translateY(-50%); padding: 3px 7px; border-radius: 8px; white-space: nowrap;
+  font: var(--tool-label); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink);
+  background: var(--chrome-solid); box-shadow: 0 0 0 1px var(--line), var(--tool-lift); animation: pop 0.14s ease-out;
+}
+.legend-tag.left { transform: translate(-100%, -50%); }
+.legend-tag.below, .legend-tag.below-l, .legend-tag.below-r { transform: translateX(-50%); padding: 2px 5px; font-size: 8.5px; letter-spacing: 0.03em; z-index: 1; }
+.legend-tag.below-l { transform: none; }
+.legend-tag.below-r { transform: translateX(-100%); }
