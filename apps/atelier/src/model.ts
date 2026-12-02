@@ -191,6 +191,8 @@ export interface Layer {
   id: string;
   name: string;
   kind: LayerKind;
+  /** Surface de premier plan : transparente, toujours au-dessus de tout, elle porte les éléments qui flottent (fumée, particules…). Une seule par page, kind 'surface'. */
+  front?: boolean;
   /** Ancrage dans les repères : la couche suit ce point d'un format à l'autre. */
   anchor: { frame: AnchorFrame; point: string };
   /** Décalage du centre par rapport à l'ancrage, en fraction du format. */
@@ -308,6 +310,8 @@ export interface Layer {
   /** Objets solidaires : même identifiant de groupe, déplacés, tournés et agrandis ensemble. */
   link?: string;
   visible: boolean;
+  /** Verrouillé : plus de déplacement, de peinture ni de réglage (le verrou, la visibilité et le nom restent libres). */
+  locked?: boolean;
   strokes: Stroke[];
 }
 

@@ -643,6 +643,8 @@ export interface DrawOptions {
   burning?: { id: string; stroke: Stroke };
   /** Vue « os seuls » (mode animation) : une forme qui a des os ne montre que son contour et ses os, la chair cachée. */
   bones?: boolean;
+  /** Couche de travail (outil actif) : celles au-dessus se voient en transparence, celles en dessous s'assombrissent. */
+  focus?: string;
 }
 
 const layerBuffers: HTMLCanvasElement[] = [];
@@ -742,11 +744,11 @@ export function dofRadius(l: Layer, doc: Doc, f: Format, scale: number): number 
   return cam.aperture * dh * 0.035 * Math.min(f.width, f.height) * scale;
 }
 
-export const levelOf = (l: Layer) => (l.kind === 'surface' ? -Infinity : l.height - (l.inner ?? 0));
+export const levelOf = (l: Layer) => (l.kind === 'surface' ? (l.front ? Infinity : -Infinity) : l.height - (l.inner ?? 0));
 
 /**
  * Ordre d'affichage, du dessous au-dessus : la surface de fond, puis les couches
- * de la plus basse à la plus haute ; à hauteur égale, l'ordre des couches départage.
+ * de la plus basse à la plus haute, puis la surface de premier plan ; à hauteur égale, l'ordre des couches départage.
  */
 export function renderOrder(layers: Layer[]): Layer[] {
   return layers
@@ -1030,7 +1032,20 @@ function paintLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: Draw
   let pageShadows = false;
   const big = new Path2D();
   big.rect(-f.width, -f.height, 3 * f.width, 3 * f.height);
-  for (const l of order) {
+  // zone de travail : seul l'écran de l'atelier la demande, et seulement au premier niveau
+  const focusAt = o.focus && !depth ? order.findIndex((x) => x.id === o.focus) : -1;
+  for (const [oi, l] of order.entries()) {
+    if (focusAt >= 0) {
+      // les couches au-dessus de la visée s'effacent ; ce qui est posé en dessous s'assombrit juste avant elle
+      ctx.globalAlpha = oi > focusAt ? 0.26 : 1;
+      if (oi === focusAt && oi > 0 && !l.front) {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.fillStyle = 'rgba(18, 14, 28, 0.3)';
+        ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+        ctx.restore();
+      }
+    }
     // une fois le fond posé : toutes les ombres tombent d'abord sur la feuille (hauteur entière) ;
     // les couches plus basses les recouvrent là où elles sont
     if (!pageShadows && l.kind !== 'surface') {
@@ -1094,7 +1109,7 @@ function paintLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: Draw
       }
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.globalAlpha = opacityOf(l);
+      ctx.globalAlpha *= opacityOf(l);
       if (blend) ctx.globalCompositeOperation = blend;
       // un fond flou garde ses bords pleins : la version nette dessous, la floue par-dessus
       if (dof > 0.4 && l.kind === 'surface') ctx.drawImage(c, 0, 0);
@@ -1663,7 +1678,7 @@ function drawMaterial(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Form
       ctx.fillStyle = '#ccc';
       ctx.fillRect(x0, y0, b.w, b.h);
     }
-  } else {
+  } else if (!l.front) {
     const g = doc.guides[l.guide];
     // forme modelée : le dégradé ou l'image posés sur la forme d'origine suivent la matière tirée
     const mm = l.molded && g && g.type !== 'color' ? moldMesh(l) : null;

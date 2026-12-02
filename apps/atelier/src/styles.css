@@ -3443,6 +3443,24 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 
 /* tracé d'une forme à reprendre (bouton squelette de la barre d'édition) : le chemin et ses poignées */
 .bar .bone-btn.on { background: var(--accent); color: #fff; }
+/* verrou : fermé, le cadenas est plein ; un essai de modification secoue la page et le fait clignoter */
+.atelier .lock-btn.on { color: var(--accent); }
+.atelier .lock-btn.hit { animation: lock-blink 0.65s ease-in-out; }
+.atelier .stage.shake { animation: lock-shake 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97); }
+@keyframes lock-blink {
+  0%, 100% { background: transparent; color: var(--accent); transform: none; }
+  20%, 60% { background: #e5484d; color: #fff; transform: scale(1.18); }
+  40%, 80% { background: #fff; color: var(--accent); transform: none; }
+}
+@keyframes lock-shake {
+  10%, 90% { transform: translateX(-2px); }
+  20%, 80% { transform: translateX(4px); }
+  30%, 50%, 70% { transform: translateX(-7px); }
+  40%, 60% { transform: translateX(7px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .atelier .stage.shake { animation: none; }
+}
 .guide-overlay .guide-line { fill: none; stroke: #fff; stroke-width: 2; stroke-dasharray: 6 5; opacity: 0.95; filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.8)); }
 .guide-pt { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; pointer-events: auto; touch-action: none; cursor: grab; background: #7a5cff; border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.35); }
 /* zone de prise plus large que le point : au doigt, on attrape sans viser */
@@ -3700,3 +3718,15 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
   .fan-stacked .fan-fam .fan-item { width: 46px; padding-left: 0; padding-right: 0; }
   .fan-stacked .fan-fam .fan-item small { font-size: 9px; max-width: 46px; letter-spacing: -0.02em; }
 }
+
+/* pad Objet : un disque en bas de l'écran (côté de la main), la pile des objets en barillet */
+.atelier .pad-objet { z-index: 10; top: auto; left: auto; right: var(--edge-r); }
+.atelier.hand-left .pad-objet { right: auto; left: var(--edge-l); }
+.atelier .pad-objet::after { z-index: 0; }
+.atelier .pad-objet::before { z-index: 1; }
+.atelier .pad-objet > * { z-index: 2; }
+.atelier .pad-objet canvas.thumb { width: 38px; height: 38px; }
+.br-pad .br-it canvas { width: 100%; height: 100%; }
+.br-pad .br-it svg { width: 60%; height: 60%; }
+/* œil et cadenas : l'état se lit sur le dessin (ouvert, fermé), pas sur un fond plein */
+.atelier .eye-btn.on { background: transparent; color: var(--accent); }
