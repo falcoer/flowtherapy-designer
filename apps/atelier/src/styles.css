@@ -3674,3 +3674,15 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .atelier .side.tools-bar:has(.fan-at) { z-index: 4; }
 .atelier .side.tools-bar .fan-left .fan-group { width: 88px; }
 .atelier .side.tools-bar .tb-el .tb-lab { letter-spacing: 0; }
+/* écran bas (téléphone couché) : les outils de la famille sortent en bande à côté de la barre au lieu de l'allonger */
+@media (max-height: 560px) {
+  .atelier .side.tools-bar .tb-sub {
+    position: absolute; top: calc(var(--R) * 1px + 8px + var(--n, 0) * 56px - 3px); flex-direction: row-reverse; margin: 0; padding: 3px; gap: 3px; border-radius: 19px;
+    background: var(--chrome-solid); box-shadow: 0 0 0 1px var(--line), var(--tool-lift);
+  }
+  .hand-right .side.tools-bar .tb-sub { right: calc(100% + 8px); }
+  .hand-left .side.tools-bar .tb-sub { left: calc(100% + 8px); flex-direction: row; }
+  .atelier .side.tools-bar .tb-fam.on { border-radius: 16px; }
+  .atelier .side.tools-bar .tb-el + .btn { margin-top: 0; margin-right: 4px; }
+  .hand-left .side.tools-bar .tb-el + .btn { margin-right: 0; margin-left: 4px; }
+}

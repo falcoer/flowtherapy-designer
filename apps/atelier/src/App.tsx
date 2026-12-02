@@ -6527,7 +6527,7 @@ export function App() {
               <span className="tb-lab">Couper</span>
             </button>
             {tool === 'cut' && (
-              <div className="tb-sub">
+              <div className="tb-sub" style={{ '--n': 0 } as React.CSSProperties}>
                 {(
                   [
                     ['scissors', 'Ciseaux', 'Ciseaux : le morceau tracé se détache'],
@@ -6546,7 +6546,7 @@ export function App() {
               <span className="tb-lab">Modeler</span>
             </button>
             {tool === 'mold' && (
-              <div className="tb-sub">
+              <div className="tb-sub" style={{ '--n': 1 } as React.CSSProperties}>
                 {MOLD_MODES.map((m) => (
                   <button
                     key={m.key}
@@ -6566,7 +6566,7 @@ export function App() {
               <span className="tb-lab">Décorer</span>
             </button>
             {(tool === 'paint' || tool === 'stamp') && (
-              <div className="tb-sub">
+              <div className="tb-sub" style={{ '--n': 2 } as React.CSSProperties}>
                 <FanButton
                   dir={lefty ? 'right' : 'left'}
                   className="tb-pick tb-el"
