@@ -173,7 +173,7 @@ const BUILTIN: Array<Omit<ElementDef, 'id' | 'base'> & { id: ElementId }> = [
   {
     id: 'dust',
     name: 'Poussière',
-    family: 'Poudres',
+    family: 'Particules',
     icon: 'matter-dust',
     hint: 'grains mats qui se déposent',
     brush: 'glitter',
@@ -189,7 +189,7 @@ const BUILTIN: Array<Omit<ElementDef, 'id' | 'base'> & { id: ElementId }> = [
   {
     id: 'glitter',
     name: 'Paillettes',
-    family: 'Poudres',
+    family: 'Particules',
     icon: 'matter-glitter',
     hint: 'éclats qui scintillent',
     brush: 'glitter',
@@ -220,7 +220,7 @@ const BUILTIN: Array<Omit<ElementDef, 'id' | 'base'> & { id: ElementId }> = [
   {
     id: 'smoke',
     name: 'Fumée',
-    family: 'Lumière et feu',
+    family: 'Particules',
     icon: 'matter-smoke',
     hint: 'volutes pâles qui montent',
     brush: 'glitter',
@@ -431,7 +431,14 @@ export function extraStrokes(def: ElementDef, s: Stroke, params: Params): Stroke
 }
 
 /** Toutes les fiches : celles d'origine, puis les copies des gérants (cachées comprises). */
-export const elementList = (store: ElementStore | null | undefined): ElementDef[] => [...ELEMENTS, ...(store?.sheets ?? []).map(elementFrom).filter((d): d is ElementDef => !!d)];
+/** Ordre des familles dans les éventails (Lauris 2026-12-02 : Vivant entre Eau et Particules) ; les autres suivent. */
+const FAMILY_ORDER = ['Revêtements', 'Eau', 'Vivant', 'Particules', 'Lumière et feu'];
+const familyRank = (f: string) => {
+  const i = FAMILY_ORDER.indexOf(f);
+  return i < 0 ? FAMILY_ORDER.length : i;
+};
+export const elementList = (store: ElementStore | null | undefined): ElementDef[] =>
+  [...ELEMENTS, ...(store?.sheets ?? []).map(elementFrom).filter((d): d is ElementDef => !!d)].sort((a, b) => familyRank(a.family) - familyRank(b.family));
 
 /** La fiche d'un élément ; une copie retirée entre-temps revient à l'aquarelle. */
 export const elementOf = (id: string, list: ElementDef[] = ELEMENTS) => list.find((e) => e.id === id) ?? ORIGIN.get(id) ?? ORIGIN.get('aquarelle')!;
