@@ -6267,47 +6267,6 @@ export function App() {
               <button className={`btn ${bubble === 'light' ? 'on' : ''}`} onClick={() => setBubble(bubble === 'light' ? null : 'light')} title="Scène : lumière, objectif, transformation" aria-label="Scène">
                 <SceneGlyph color={lampOf(doc).color} on={sceneOn(doc)} />
               </button>
-              <button
-                ref={guideBtn}
-                className={`btn guide-btn ${bubble === 'palette' ? 'on' : ''}`}
-                onClick={() => {
-                  // un glisser vient de poser la couleur : pas d'ouverture de la palette
-                  if (guideDrag.current?.on) return void (guideDrag.current = null);
-                  setBubble(bubble === 'palette' ? null : 'palette');
-                }}
-                title={`Palette : touche pour l’ouvrir, glisse « ${g?.name ?? 'la couleur'} » sur un objet pour la lui donner`}
-                onPointerDown={(e) => {
-                  if (e.button !== 0 || !g) return;
-                  // suivi sur la fenêtre plutôt que par capture : une capture posée sur ce bouton faisait perdre le toucher suivant sur iPad
-                  const id = e.pointerId;
-                  const d = { x: e.clientX, y: e.clientY, on: false };
-                  guideDrag.current = d;
-                  const move = (ev: PointerEvent) => {
-                    if (ev.pointerId !== id) return;
-                    if (!d.on && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 8) d.on = true;
-                    if (d.on) setDragGuide({ i: guide, x: ev.clientX, y: ev.clientY });
-                  };
-                  const end = (ev: PointerEvent) => {
-                    if (ev.pointerId !== id) return;
-                    window.removeEventListener('pointermove', move);
-                    window.removeEventListener('pointerup', end);
-                    window.removeEventListener('pointercancel', end);
-                    if (!d.on || ev.type === 'pointercancel') {
-                      setDragGuide(null);
-                      if (guideDrag.current === d) guideDrag.current = null;
-                      return;
-                    }
-                    dropGuide(guide, ev.clientX, ev.clientY);
-                    // le clic qui suit éventuellement est absorbé ; sans clic, l'état est oublié peu après
-                    window.setTimeout(() => guideDrag.current === d && (guideDrag.current = null), 300);
-                  };
-                  window.addEventListener('pointermove', move);
-                  window.addEventListener('pointerup', end);
-                  window.addEventListener('pointercancel', end);
-                }}
-              >
-                <span className="dot" style={{ background: swatch(g) }} />
-              </button>
               {online && me?.team && (
                 <StageButton
                   meta={curMeta}
@@ -6553,6 +6512,51 @@ export function App() {
             <button className={`corner-btn help-btn ${legendsOn ? 'on' : ''}`} onClick={() => setLegends(legendsOn ? null : [])} aria-pressed={legendsOn} aria-label="Légendes des outils" title="Légendes : montre le nom de chaque outil quelques secondes">
               <span>?</span>
             </button>
+          )}
+          {/* Support (couleur) : gros disque en tête de la barre de droite, le ＋ juste dessous, comme Maj et « ? » à gauche */}
+          {!space && (
+        <button
+          ref={guideBtn}
+          className={`corner-btn guide-btn guide-big ${bubble === 'palette' ? 'on' : ''}`}
+          onClick={() => {
+            // un glisser vient de poser la couleur : pas d'ouverture de la palette
+            if (guideDrag.current?.on) return void (guideDrag.current = null);
+            setBubble(bubble === 'palette' ? null : 'palette');
+          }}
+          aria-label="Support : palette"
+          title={`Support (palette) : touche pour l’ouvrir, glisse « ${g?.name ?? 'la couleur'} » sur un objet pour la lui donner`}
+          onPointerDown={(e) => {
+            if (e.button !== 0 || !g) return;
+            // suivi sur la fenêtre plutôt que par capture : une capture posée sur ce bouton faisait perdre le toucher suivant sur iPad
+            const id = e.pointerId;
+            const d = { x: e.clientX, y: e.clientY, on: false };
+            guideDrag.current = d;
+            const move = (ev: PointerEvent) => {
+              if (ev.pointerId !== id) return;
+              if (!d.on && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 8) d.on = true;
+              if (d.on) setDragGuide({ i: guide, x: ev.clientX, y: ev.clientY });
+            };
+            const end = (ev: PointerEvent) => {
+              if (ev.pointerId !== id) return;
+              window.removeEventListener('pointermove', move);
+              window.removeEventListener('pointerup', end);
+              window.removeEventListener('pointercancel', end);
+              if (!d.on || ev.type === 'pointercancel') {
+                setDragGuide(null);
+                if (guideDrag.current === d) guideDrag.current = null;
+                return;
+              }
+              dropGuide(guide, ev.clientX, ev.clientY);
+              // le clic qui suit éventuellement est absorbé ; sans clic, l'état est oublié peu après
+              window.setTimeout(() => guideDrag.current === d && (guideDrag.current = null), 300);
+            };
+            window.addEventListener('pointermove', move);
+            window.addEventListener('pointerup', end);
+            window.addEventListener('pointercancel', end);
+          }}
+        >
+          <span className="dot" style={{ background: swatch(g) }} />
+        </button>
           )}
           {/* ＋ : gros bouton en tête de la barre d'outils, comme Maj en face */}
           <button
