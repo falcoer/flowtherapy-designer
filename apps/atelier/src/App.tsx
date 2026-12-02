@@ -6513,6 +6513,7 @@ export function App() {
               <span>?</span>
             </button>
           )}
+          {!space && <span className="pair-neck l" aria-hidden="true" />}
           {/* Support (couleur) : gros disque en tête de la barre de droite, le ＋ juste dessous, comme Maj et « ? » à gauche */}
           {!space && (
         <button
@@ -6571,6 +6572,7 @@ export function App() {
           >
             <Icon name="plus" />
           </button>
+          <span className="pair-neck r" aria-hidden="true" />
           <aside className="side tools-bar">
             {/* à droite on choisit l'outil (famille puis outil, écrits) ; à gauche restent Maj et ses réglages */}
             <button className={`btn small tb-fam ${tool === 'cut' ? 'on' : ''}`} onClick={() => (tool === 'cut' ? leaveTool() : setTool('cut'))} title="Couper (C) : ciseaux ou scalpel">
