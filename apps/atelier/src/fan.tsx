@@ -56,21 +56,21 @@ export function Fan({ items, onPick, dir, style }: { items: FanItem[]; onPick: (
     </button>
   );
   if (stacked) {
-    // deux niveaux : le premier en colonne (famille en intertitre), le second en rangée dessous, séparé
+    // deux niveaux : le premier en colonnes (une par famille, titre incliné à 45°), le second en rangée dessous, séparé
     const first = items.filter((it) => !it.row);
     const heads = [...new Set(first.map((it) => it.group ?? ''))];
     return (
       <div ref={ref} className={`fan fan-${dir} fan-stacked`} style={style} role="menu" onPointerDown={(e) => e.stopPropagation()}>
         <div className="fan-col">
           {heads.map((g, r) => (
-            <div key={g} role="group" aria-label={g}>
-              {g && <span className="fan-head">{g}</span>}
-              {first.filter((it) => (it.group ?? '') === g).map((it, i) => item(it, r + i, true))}
+            <div key={g} className="fan-fam" role="group" aria-label={g}>
+              <span className="fan-head"><span>{g}</span></span>
+              <div className="fan-cells">{first.filter((it) => (it.group ?? '') === g).map((it, i) => item(it, r + i))}</div>
             </div>
           ))}
         </div>
         <div className="fan-tools" role="group" aria-label={items.find((it) => it.row)?.group}>
-          <span className="fan-head">{items.find((it) => it.row)?.group}</span>
+          <span className="fan-head flat">{items.find((it) => it.row)?.group}</span>
           <div className="fan-trow">{items.filter((it) => it.row).map((it, i) => item(it, i))}</div>
         </div>
       </div>
