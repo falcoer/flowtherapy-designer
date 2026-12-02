@@ -3443,6 +3443,24 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 
 /* tracé d'une forme à reprendre (bouton squelette de la barre d'édition) : le chemin et ses poignées */
 .bar .bone-btn.on { background: var(--accent); color: #fff; }
+/* verrou : fermé, le cadenas est plein ; un essai de modification secoue la page et le fait clignoter */
+.atelier .lock-btn.on { background: var(--accent); color: #fff; }
+.atelier .lock-btn.hit { animation: lock-blink 0.65s ease-in-out; }
+.atelier .stage.shake { animation: lock-shake 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97); }
+@keyframes lock-blink {
+  0%, 100% { background: var(--accent); color: #fff; transform: none; }
+  20%, 60% { background: #e5484d; color: #fff; transform: scale(1.18); }
+  40%, 80% { background: #fff; color: var(--accent); transform: none; }
+}
+@keyframes lock-shake {
+  10%, 90% { transform: translateX(-2px); }
+  20%, 80% { transform: translateX(4px); }
+  30%, 50%, 70% { transform: translateX(-7px); }
+  40%, 60% { transform: translateX(7px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .atelier .stage.shake { animation: none; }
+}
 .guide-overlay .guide-line { fill: none; stroke: #fff; stroke-width: 2; stroke-dasharray: 6 5; opacity: 0.95; filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.8)); }
 .guide-pt { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; pointer-events: auto; touch-action: none; cursor: grab; background: #7a5cff; border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.35); }
 /* zone de prise plus large que le point : au doigt, on attrape sans viser */

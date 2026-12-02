@@ -310,6 +310,8 @@ export interface Layer {
   /** Objets solidaires : même identifiant de groupe, déplacés, tournés et agrandis ensemble. */
   link?: string;
   visible: boolean;
+  /** Verrouillé : plus de déplacement, de peinture ni de réglage (le verrou, la visibilité et le nom restent libres). */
+  locked?: boolean;
   strokes: Stroke[];
 }
 

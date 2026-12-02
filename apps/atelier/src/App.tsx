@@ -1791,6 +1791,28 @@ export function App() {
     setToastRaw(m);
     setToastUndo(false);
   };
+  /** Verrou : la tentative de modifier un objet verrouillé secoue la page et fait clignoter le cadenas. */
+  const [lockHit, setLockHit] = useState(0);
+  const [lockFx, setLockFx] = useState(false);
+  useEffect(() => {
+    if (!lockHit) return;
+    // l'effet repart de zéro à chaque nouvel essai
+    setLockFx(false);
+    const a = requestAnimationFrame(() => setLockFx(true));
+    const b = window.setTimeout(() => setLockFx(false), 650);
+    return () => {
+      cancelAnimationFrame(a);
+      window.clearTimeout(b);
+    };
+  }, [lockHit]);
+  const denyLock = () => {
+    setLockHit((n) => n + 1);
+    try {
+      navigator.vibrate?.(30);
+    } catch {
+      /* pas de vibration */
+    }
+  };
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(
@@ -3167,6 +3189,7 @@ export function App() {
   const removeSelection = (ids: string[] = picked.map((l) => l.id)) => {
     const gonePicked = doc.layers.filter((x) => ids.includes(x.id) && x.kind !== 'surface');
     if (!gonePicked.length) return;
+    if (gonePicked.some((x) => x.locked)) return denyLock();
     const gone = new Set(gonePicked.map((l) => l.id));
     update((d) => ({ ...d, layers: d.layers.filter((x) => !gone.has(x.id) || x.kind === 'surface') }));
     if (selected && gone.has(selected)) setSelected(null);
@@ -3385,6 +3408,7 @@ export function App() {
       const above = !!other && !!sel && ord.indexOf(other) > ord.indexOf(sel);
       const target0 = other && (above || !nearSel) ? other : sel && sel.kind !== 'surface' ? sel : null;
       if (!target0) return setToast('Choisis d’abord un objet à modeler');
+      if (target0.locked) return denyLock();
       // ensemble inversé : un seul cache, plusieurs fenêtres ; le geste modèle la pièce dont le bord est le plus proche
       const target = invertOf(target0) ? nearestMate(target0, p.x, p.y) : target0;
       if (target.id !== selected) setSelected(target.id);
@@ -3425,6 +3449,7 @@ export function App() {
 
     // Prolonger : le trait part d'une lettre et devient une partie du texte
     if (swash.on && !offBg && (tool === 'move' || isEdit(tool)) && sel?.kind === 'text' && sel.text) {
+      if (sel.locked) return denyLock();
       const loc = toLocal(sel, p.x, p.y);
       const pr = pressure(e, null);
       update((d) => d);
@@ -3495,6 +3520,7 @@ export function App() {
       if (sel && sel.kind !== 'surface') {
         const h = handlesOf(sel);
         const near = (q: Pt) => Math.hypot(p.x - q.x, p.y - q.y) * scale < 22;
+        if (sel.locked && (Math.hypot(p.x - h.pivot.x, p.y - h.pivot.y) * scale < 14 || near(h.rot) || h.corners.some((c) => near(c.q)))) return denyLock();
         if (Math.hypot(p.x - h.pivot.x, p.y - h.pivot.y) * scale < 14) {
           update((d) => d);
           live.current = { kind: 'pivot', layer: sel.id, start: p, orig: structuredClone(sel) };
@@ -3532,6 +3558,8 @@ export function App() {
       }
       // le choix : toucher prend l'ensemble, Maj prend la pièce seule et ajoute ou retire des éléments
       const now = pickOnPress(l, withShift, e);
+      // verrouillé : il se choisit, mais ne se déplace pas
+      if (l.locked || now.some((x) => x.locked)) return denyLock();
       update((d) => d);
       // les autres éléments choisis suivent l'élément tenu
       live.current = { kind: 'move', layer: l.id, start: p, orig: structuredClone(l), snap: null, mates: structuredClone(now.filter((x) => x.id !== l.id)) };
@@ -3572,6 +3600,7 @@ export function App() {
     if (!target1) return;
     // le premier plan ne reçoit que des éléments qui flottent : un revêtement a besoin d'un support (forme, image, fond)
     if (target1.front && elDef.family === 'Revêtements') return;
+    if (target1.locked) return denyLock();
     // cache d'une surface inversée : la peinture va sur la plaque, portée par la première pièce de l'ensemble
     const target = invertOf(target1) ? plateCarrier(target1, doc.layers) : target1;
     if (target.id !== selected && target1.id !== selected) setSelected(target.id);
@@ -5281,7 +5310,12 @@ export function App() {
 
   const patchLayer = (id: string, patch: Partial<Layer>, history = true) => patchMany([[id, patch]], history);
   /** Plusieurs objets modifiés d'un coup : un seul pas d'annulation. */
-  const patchMany = (list: Array<[string, Partial<Layer>]>, history = true) => {
+  const patchMany = (list0: Array<[string, Partial<Layer>]>, history = true) => {
+    // un objet verrouillé ne change plus (sauf le verrou, la visibilité et le nom)
+    const free = list0.filter(([id, p]) => !doc.layers.find((l) => l.id === id)?.locked || Object.keys(p).every((k) => k === 'locked' || k === 'visible' || k === 'name'));
+    if (free.length < list0.length) denyLock();
+    const list = free;
+    if (!list.length) return;
     const fn = (d0: Doc) => list.reduce((d, [id, patch]) => patchFn(id, patch)(d), d0);
     if (history) update(fn);
     else setDoc(fn);
@@ -6068,6 +6102,18 @@ export function App() {
       <Icon name={sel.visible ? 'eye' : 'eyeoff'} />
     </button>
   );
+  /** Verrouiller ou libérer l'objet choisi : à côté de l'œil. Un essai de modification le fait clignoter. */
+  const lockBtn = sel && (
+    <button
+      className={`btn lock-btn ${sel.locked ? 'on' : ''} ${lockFx ? 'hit' : ''}`}
+      aria-pressed={!!sel.locked}
+      onClick={() => patchPicked({ locked: !sel.locked })}
+      title={sel.locked ? `Déverrouiller « ${sel.name} »` : `Verrouiller « ${sel.name} » : plus de modification`}
+      aria-label={sel.locked ? 'Déverrouiller' : 'Verrouiller'}
+    >
+      <Icon name={sel.locked ? 'lock' : 'unlock'} />
+    </button>
+  );
   const startGuide = () => {
     if (!sel?.anim) return;
     const set = sel.anim.set;
@@ -6097,7 +6143,7 @@ export function App() {
     <div className={`atelier ${space ? 'in-space' : ''} ${rendu ? 'rendu' : ''} ${tips ? '' : 'no-tips'} ${lefty ? 'hand-left' : 'hand-right'}`} style={bubbleLeft ? ({ '--bubble-left': `${bubbleLeft + 8}px` } as React.CSSProperties) : undefined}>
       <canvas
         ref={canvasRef}
-        className="stage"
+        className={`stage ${lockFx ? 'shake' : ''}`}
         style={{ width: vp.w, height: vp.h }}
         onPointerDown={onDown}
         onPointerMove={onMove}
@@ -6222,6 +6268,7 @@ export function App() {
           >
             <div className="bar-center" hidden={!!space}>
               {!lefty && eyeBtn}
+              {!lefty && lockBtn}
               {skel && !lefty && boneBtn}
               {(touchScreen || fingerMode !== 'auto') && (
                 <button
@@ -6262,6 +6309,7 @@ export function App() {
                 <Icon name="trash" />
               </button>
               {skel && lefty && boneBtn}
+              {lefty && lockBtn}
               {lefty && eyeBtn}
             </div>
             <div className="bar-left">
