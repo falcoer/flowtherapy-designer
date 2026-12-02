@@ -3672,10 +3672,17 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
   .atelier .side.tools-bar .tb-el + .btn { margin-top: 0; margin-right: 4px; }
   .hand-left .side.tools-bar .tb-el + .btn { margin-right: 0; margin-left: 4px; }
 }
-/* « ? » sous Maj, en tête de la barre de gauche (toujours là) ; les légendes s'affichent par-dessus quelques secondes */
-.atelier .side:not(.tools-bar):not(:has(.side-params > *)) { display: flex; }
-.atelier .side .help-btn { font: 700 16px/1 system-ui, sans-serif; color: var(--muted); }
-.atelier .side .help-btn.on { color: #fff; background: var(--accent); box-shadow: none; }
+/* Maj sans texte, flèche plus grande ; « ? » même disque juste dessous, les deux enveloppes se rejoignent (barre dessous) */
+.atelier .shift-big svg { width: 30px; height: 30px; }
+.atelier .help-btn { top: calc(var(--corner-top) + var(--corner) + 2px); left: var(--edge-l); font: 700 26px/1 system-ui, sans-serif; color: var(--muted); }
+.hand-left .help-btn { left: auto; right: var(--edge-r); }
+.atelier .help-btn.on { color: #fff; }
+.atelier .help-btn.on::before { background: var(--accent); box-shadow: inset 0 0 0 4px color-mix(in srgb, #fff 35%, var(--accent)); transform: none; }
+.atelier.in-space .help-btn { display: none; }
+/* la barre de gauche part toujours de Maj (elle relie les deux disques) et ses réglages commencent sous le « ? » */
+.atelier .side:not(.tools-bar) { padding-top: calc(var(--R) * 1px + var(--corner) + 10px); min-width: calc(var(--h) * 2px); box-sizing: border-box; }
+/* sans réglage : la barre ne fait que relier Maj au « ? » (elle s'arrête au centre du « ? ») */
+.atelier .side:not(.tools-bar):not(:has(.side-params > *)) { display: flex; padding-top: 0; padding-bottom: 0; height: calc(var(--corner) + 2px); min-height: 0; }
 .legend-layer { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
 .legend-tag {
   position: absolute; transform: translateY(-50%); padding: 3px 7px; border-radius: 8px; white-space: nowrap;

@@ -1075,7 +1075,7 @@ export function App() {
     if (!legendsOn) return;
     const read = () => {
       const all = [...document.querySelectorAll<HTMLElement>('.atelier .side .btn[title], .atelier .corner-btn[title]')]
-        .filter((b) => b.offsetParent !== null && !b.classList.contains('help-btn') && !b.classList.contains('shift-big'))
+        .filter((b) => b.offsetParent !== null && !b.classList.contains('help-btn'))
         .map((b) => [b, b.getBoundingClientRect()] as const);
       const obstacles = [...all, ...[...document.querySelectorAll<HTMLElement>('.atelier .side-params > *')].map((o) => [o, o.getBoundingClientRect()] as const)];
       // la légende va du côté de la page ; un autre bouton de ce côté (deux colonnes, bande) : elle passe dessous
@@ -6537,7 +6537,6 @@ export function App() {
             title="Maj (comme la touche du clavier), tenue du doigt ; double appui pour la verrouiller, un appui pour la relâcher. Sans aimant, une pièce bouge sans se détacher de son ensemble"
           >
             <Icon name="shift" />
-            <span>maj</span>
           </button>
 
           {legends && (
@@ -6548,6 +6547,12 @@ export function App() {
                 </span>
               ))}
             </div>
+          )}
+          {/* ? : même disque que Maj, juste dessous, dans la même enveloppe ; légendes des barres quelques secondes */}
+          {!space && (
+            <button className={`corner-btn help-btn ${legendsOn ? 'on' : ''}`} onClick={() => setLegends(legendsOn ? null : [])} aria-pressed={legendsOn} aria-label="Légendes des outils" title="Légendes : montre le nom de chaque outil quelques secondes">
+              <span>?</span>
+            </button>
           )}
           {/* ＋ : gros bouton en tête de la barre d'outils, comme Maj en face */}
           <button
@@ -6807,10 +6812,6 @@ export function App() {
             ref={sideRef}
             className={`side ${tool === 'edge' && sel && sel.kind !== 'surface' ? ['', '', '', 'dense', 'denser', 'densest'][1 + (sel.border ? 1 : 0) + (sel.glow ? 2 : 0)] : tool === 'filter' && sel ? ['', '', 'dense', 'denser'][(sel.look?.style ? 1 : 0) + (sel.look?.draw ? 1 : 0)] : ''}`}
           >
-              {/* ? sous Maj : légendes des barres, quelques secondes */}
-              <button className={`btn small help-btn ${legendsOn ? 'on' : ''}`} onClick={() => setLegends(legendsOn ? null : [])} aria-pressed={legendsOn} aria-label="Légendes des outils" title="Légendes : montre le nom de chaque outil quelques secondes">
-                ?
-              </button>
             <div ref={paramsRef} className={`side-params ${sideTwo ? 'two' : ''} ${sideOdd ? 'odd' : ''}`}>
               {tool === 'paint' && (
                 <>
