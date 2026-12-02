@@ -3695,3 +3695,13 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
   .fan-stacked .fan-fam .fan-item { width: 46px; padding-left: 0; padding-right: 0; }
   .fan-stacked .fan-fam .fan-item small { font-size: 9px; max-width: 46px; letter-spacing: -0.02em; }
 }
+
+/* pad Objet : un disque en bas de l'écran (côté de la main), la pile des objets en barillet */
+.atelier .pad-objet { z-index: 10; top: auto; left: auto; right: var(--edge-r); }
+.atelier.hand-left .pad-objet { right: auto; left: var(--edge-l); }
+.atelier .pad-objet::after { z-index: 0; }
+.atelier .pad-objet::before { z-index: 1; }
+.atelier .pad-objet > * { z-index: 2; }
+.atelier .pad-objet canvas.thumb { width: 38px; height: 38px; }
+.br-pad .br-it canvas { width: 100%; height: 100%; }
+.br-pad .br-it svg { width: 60%; height: 60%; }

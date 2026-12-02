@@ -11,6 +11,7 @@ import { extentOf, rankGenerators, readGesture, type GestureRead } from './gestu
 import { afterPen, fingerDrawsFor, ignoreTouch, pointerTool } from './finger';
 import { allStamps, stampOf, stampSvg, type StampDef } from './stamps';
 import { CoupePanel, Dots } from './coupe';
+import { Barrel, useBarrel } from './barrel';
 import { Frise, scrub } from './frise';
 import { meshOf, unwarp } from './warp';
 import { animRatio, animTime, forPart, generatorOf, withActs, FORM_GENERATORS, GENERATORS, SHAPE_GENERATORS, glyphCut, hasAnim, newAnim, newRig, setAnimTime, setAnimTiming, timingOf, totalOf, type Anim, type Generator } from './anim';
@@ -137,6 +138,8 @@ import {
   tracePath,
 } from './scene';
 
+/** Taille d'un choix dans le barillet du pad Objet. */
+const PAD_ITEM = 44;
 /** Éléments qu'un tampon peut imprimer. */
 const STAMPABLE: ElementId[] = ['acrylic', 'aquarelle'];
 type Tool = 'cut' | 'paint' | 'mold' | 'stamp' | 'filter' | 'transform' | 'material' | 'coat' | 'edge' | 'move';
@@ -2369,7 +2372,7 @@ export function App() {
     } else {
       // édition : la page nette, sans objectif, transformation ni flou de mise au point ;
       // l'aperçu (s'il est allumé) se calcule une fois le geste fini
-      drawLayers(ctx, sceneless(doc), f, { scale: scale * dpr, rot: view.rot, onImage: redraw, progressive: true, wet, burning, posed: true, bones: bonesView });
+      drawLayers(ctx, sceneless(doc), f, { scale: scale * dpr, rot: view.rot, onImage: redraw, progressive: true, wet, burning, posed: true, bones: bonesView, focus: tool === 'paint' || tool === 'stamp' || tool === 'mold' ? (selected ?? undefined) : undefined });
       drawLampTint(ctx, doc, f);
       if (look && !busy) scheduleLook(doc, f, lookS);
       else if (!look) {
@@ -2887,7 +2890,7 @@ export function App() {
     const ord = renderOrder(doc.layers);
     for (let i = ord.length - 1; i >= 0; i--) {
       const l = ord[i]!;
-      if (!l.visible) continue;
+      if (!l.visible || l.front) continue;
       const rings = maskRings(l, f);
       // surface inversée : la plaque se touche, la fenêtre laisse passer jusqu'aux objets du dessous
       if (invertOf(l)) {
@@ -3567,6 +3570,8 @@ export function App() {
     const spills = spill && (t === 'stamp' || (elDef.spill !== false && (brushKind === 'hair' || brushKind === 'branch' || brushKind === 'glitter')));
     const target1 = sel && !invertOf(sel) && insideRings(maskRings(sel, f), p.x, p.y) ? sel : spills && sel && sel.kind !== 'surface' && !invertOf(sel) && (!under || under.kind === 'surface') ? sel : under;
     if (!target1) return;
+    // le premier plan ne reçoit que des éléments qui flottent : un revêtement a besoin d'un support (forme, image, fond)
+    if (target1.front && elDef.family === 'Revêtements') return;
     // cache d'une surface inversée : la peinture va sur la plaque, portée par la première pièce de l'ensemble
     const target = invertOf(target1) ? plateCarrier(target1, doc.layers) : target1;
     if (target.id !== selected && target1.id !== selected) setSelected(target.id);
@@ -5465,6 +5470,39 @@ export function App() {
   }, [undo, redo]);
 
   const sel = doc.layers.find((l) => l.id === selected) ?? null;
+  // pad Objet : la pile des couches, du premier plan au fond, pour changer l'objet visé sans quitter l'outil
+  const stack = useMemo<Array<Layer | null>>(() => {
+    const ord = renderOrder(doc.layers).filter((l) => l.visible || l.front);
+    const front = ord.find((l) => l.front) ?? null;
+    return [front, ...ord.filter((l) => !l.front).reverse()];
+  }, [doc.layers]);
+  const ensureFront = () => {
+    const have = doc.layers.find((l) => l.front);
+    if (have) return have.id;
+    const id = uid();
+    update((d) => ({
+      ...d,
+      layers: [...d.layers, { id, name: 'Premier plan', kind: 'surface', front: true, anchor: { frame: 'repartition', point: 'h1/2 v1/2' }, dx: 0, dy: 0, w: 1, h: 1, guide: 0, height: 0, visible: true, strokes: [] }],
+    }));
+    return id;
+  };
+  const pad = useBarrel(
+    stack.length,
+    stack.findIndex((l) => l?.id === selected),
+    (i) => {
+      const l = stack[i];
+      setSelected(l ? l.id : ensureFront());
+    },
+    PAD_ITEM,
+    false,
+    180,
+  );
+  // un élément qui flotte, sans objet visé : il se pose au premier plan
+  const floating = (tool === 'paint') && elDef.family !== 'Revêtements';
+  useEffect(() => {
+    if (floating && !sel) setSelected(ensureFront());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [floating, !!sel]);
   const textShelf = (bubble === 'add' || libPeek) && addTab === 'texte';
   useEffect(() => {
     if (textShelf) void loadFonts().then(() => TEXT_PRESETS.forEach((p) => void ensureFont(p.style.font)));
@@ -7774,7 +7812,7 @@ export function App() {
                     </div>
                   </div>
                   <div className="add-grid">
-                    {!doc.layers.some((l) => l.kind === 'surface') && (
+                    {!doc.layers.some((l) => l.kind === 'surface' && !l.front) && (
                       <button
                         onClick={() =>
                           update((d) => ({
@@ -7898,6 +7936,7 @@ export function App() {
 
           {bubble === 'light' && <LampPanel doc={doc} f={f} preview={preview} onPreview={setPreview} onFull={() => { setBubble(null); setRendu(true); }} selected={sel?.id} onSelect={setSelected} onChange={(lamp) => setDoc((d) => ({ ...d, lamp }))} onScene={(scene) => setDoc((d) => ({ ...d, scene }))} onClose={() => setBubble(null)} />}
 
+          {(tool === 'paint' || tool === 'stamp') && sel?.front && elDef.family === 'Revêtements' && <div className="status">Le premier plan reçoit les éléments qui flottent : choisis Particules, Vivant ou Lumière et feu</div>}
           {tool === 'edge' && (!sel || sel.kind === 'surface') && <div className="status">Sélectionne une photo ou une forme pour régler ses bords</div>}
           {tool === 'material' && !sel && <div className="status">Sélectionne une photo ou une forme pour choisir sa matière</div>}
           {(tool === 'transform' || tool === 'coat' || tool === 'filter') && !sel && <div className="status">Sélectionne une photo ou une forme pour la modifier</div>}
@@ -7948,6 +7987,21 @@ export function App() {
           <img src={snapshot} alt="Rendu final" />
           <p>Appui long sur l'image pour l'enregistrer · toucher pour fermer</p>
         </div>
+      )}
+      {/* pad Objet : toucher passe à l'objet suivant de la pile (premier plan, formes, fond), tourner le doigt le choisit */}
+      {!rendu && !view3d && (
+        <>
+          <button
+            className="corner-btn pad-objet"
+            style={{ bottom: bandH + 14 + (animated && !friseShown ? 76 : 0) }}
+            title={`Objet visé : ${sel ? sel.name : 'aucun'} (toucher : le suivant, tourner : choisir)`}
+            aria-label="Choisir l'objet visé"
+            {...pad.bind}
+          >
+            {sel ? <LayerThumb layer={sel} doc={doc} /> : <Icon name="layers" />}
+          </button>
+          {pad.open && <Barrel open={pad.open} n={stack.length} value={stack.findIndex((l) => l?.id === selected)} item={PAD_ITEM} className="br-pad" render={(i) => (stack[i] ? <LayerThumb layer={stack[i]!} doc={doc} /> : <Icon name="layers" />)} name={stack[pad.open ? Math.max(0, Math.min(stack.length - 1, Math.round(pad.open.pos))) : 0]?.name ?? 'Premier plan'} />}
+        </>
       )}
       {/* l'onglet Animation des attributs a sa propre lecture : le bouton du coin s'efface */}
       {animated && !rendu && !friseShown && (
@@ -8205,6 +8259,14 @@ function LayerThumb({ layer, doc }: { layer: Layer; doc: Doc }) {
     const y0 = (S - h) / 2;
     const path = new Path2D();
     path.addPath(new Path2D(cutOf(layer)), new DOMMatrix([w, 0, 0, h, x0, y0]));
+    if (layer.front) {
+      // premier plan : transparent, un cadre en pointillés
+      ctx.strokeStyle = 'rgba(120,110,150,0.8)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([3, 3]);
+      ctx.stroke(path);
+      return;
+    }
     if (layer.hollow && layer.kind !== 'surface') {
       // sans surface : le seul trait de son bord
       ctx.strokeStyle = guideColor(doc.guides[layer.border?.guide ?? layer.guide], 0.5);

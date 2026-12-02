@@ -57,7 +57,7 @@ export function buildPlates(doc: Doc, f: Format, r: number): Plate[] {
   // surface inversée : chaque cache devient sa plaque percée de ses fenêtres, un ensemble une seule plaque
   // (dessinées une à une, les pièces d'un ensemble se rebouchaient leurs fenêtres)
   // (avant le tri, comme le rendu à plat : la pièce qui porte le cache reste la première du document)
-  const order = renderOrder(platesOf(doc.layers, f, doc.guides)).filter((l) => l.visible && opacityOf(l) > 0);
+  const order = renderOrder(platesOf(doc.layers, f, doc.guides)).filter((l) => l.visible && !l.front && opacityOf(l) > 0);
   // la feuille : les fonds, et la teinte de la lampe
   const base = page();
   base.ctx.fillStyle = '#fff';
