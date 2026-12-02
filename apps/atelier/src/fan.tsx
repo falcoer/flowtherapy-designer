@@ -14,12 +14,17 @@ export interface FanItem {
   on?: boolean;
   /** Famille : les éléments d'une même famille partagent une ligne. */
   group?: string;
+  /** Second niveau, plus précis : rangé en rangée sous la colonne du premier niveau. */
+  row?: boolean;
+  /** Choisir cet élément laisse l'éventail ouvert (il se referme au choix du second niveau). */
+  stay?: boolean;
 }
 
 /** La barre seule ; `dir` : côté vers lequel elle s'ouvre. */
 export function Fan({ items, onPick, dir, style }: { items: FanItem[]; onPick: (key: string) => void; dir: 'left' | 'right'; style?: CSSProperties }) {
-  const groups = items.some((it) => it.group) ? [...new Set(items.map((it) => it.group ?? ''))] : null;
-  const scroll = !groups && items.length > 8;
+  const stacked = items.some((it) => it.row);
+  const groups = !stacked && items.some((it) => it.group) ? [...new Set(items.map((it) => it.group ?? ''))] : null;
+  const scroll = !stacked && !groups && items.length > 8;
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -36,12 +41,12 @@ export function Fan({ items, onPick, dir, style }: { items: FanItem[]; onPick: (
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
   }, [scroll]);
-  const item = (it: FanItem, i: number) => (
+  const item = (it: FanItem, i: number, line = false) => (
     <button
       key={it.key}
       role="menuitemradio"
       aria-checked={!!it.on}
-      className={`fan-item ${it.on ? 'on' : ''}`}
+      className={`fan-item ${line ? 'line' : ''} ${it.on ? 'on' : ''}`}
       style={{ '--i': Math.min(i, 10) } as CSSProperties}
       title={it.hint ? `${it.label} : ${it.hint}` : it.label}
       onClick={() => onPick(it.key)}
@@ -50,6 +55,27 @@ export function Fan({ items, onPick, dir, style }: { items: FanItem[]; onPick: (
       <small>{it.label}</small>
     </button>
   );
+  if (stacked) {
+    // deux niveaux : le premier en colonnes (une par famille, titre incliné à 45°), le second en rangée dessous, séparé
+    const first = items.filter((it) => !it.row);
+    const heads = [...new Set(first.map((it) => it.group ?? ''))];
+    return (
+      <div ref={ref} className={`fan fan-${dir} fan-stacked`} style={style} role="menu" onPointerDown={(e) => e.stopPropagation()}>
+        <div className="fan-col">
+          {heads.map((g, r) => (
+            <div key={g} className="fan-fam" role="group" aria-label={g}>
+              <span className="fan-head"><span>{g}</span></span>
+              <div className="fan-cells">{first.filter((it) => (it.group ?? '') === g).map((it, i) => item(it, r + i))}</div>
+            </div>
+          ))}
+        </div>
+        <div className="fan-tools" role="group" aria-label={items.find((it) => it.row)?.group}>
+          <span className="fan-head"><span>{items.find((it) => it.row)?.group}</span></span>
+          <div className="fan-trow">{items.filter((it) => it.row).map((it, i) => item(it, i))}</div>
+        </div>
+      </div>
+    );
+  }
   if (groups)
     return (
       <div ref={ref} className={`fan fan-${dir} fan-groups`} style={style} role="menu" onPointerDown={(e) => e.stopPropagation()}>
@@ -63,7 +89,7 @@ export function Fan({ items, onPick, dir, style }: { items: FanItem[]; onPick: (
     );
   return (
     <div ref={ref} className={`fan fan-${dir} ${scroll ? 'fan-scroll' : ''}`} style={style} role="menu" onPointerDown={(e) => e.stopPropagation()}>
-      {items.map(item)}
+      {items.map((it, i) => item(it, i))}
     </div>
   );
 }
@@ -118,8 +144,8 @@ export function FanButton({ face, title, items, onPick, dir, className, active, 
             const r = b.getBoundingClientRect();
             const H = window.innerHeight;
             const want = r.top + r.height / 2 - 34; // haut de l'éventail sans correction (translateY(-34px))
-            const top = Math.max(56, Math.min(want, H - 8 - Math.min(360, H - 64))); // sous la barre du haut
-            setFit({ top: top - want, maxHeight: H - 8 - top });
+            const top = Math.max(56, Math.min(want, H - 48 - Math.min(360, H - 96))); // sous la barre du haut
+            setFit({ top: top - want, maxHeight: H - 48 - top });
           } else setFit(undefined);
           // bouton d'outil (active défini) : toucher reprend l'outil courant et déploie son choix, qui se replie en touchant ailleurs
           setOpen(!b || (open !== null && active === undefined) ? null : b.offsetTop + b.offsetHeight / 2);
@@ -135,7 +161,7 @@ export function FanButton({ face, title, items, onPick, dir, className, active, 
             style={fit}
             onPick={(k) => {
               onPick(k);
-              setOpen(null);
+              if (!items.find((it) => it.key === k)?.stay) setOpen(null);
             }}
           />
         </div>
