@@ -6,9 +6,11 @@ import { arrow, banner, infinity, lightning, road, rule, spiral } from './paths'
 import { cactus, fir, flower, lotus, palm, sun, tree } from './plants';
 import { balloon, cross, pennant, ring_, seal, speech } from './badges';
 import { bird } from './bird';
+import { city } from './city';
 import { cloud } from './cloud';
 import { countdown } from './countdown';
 import { eye } from './eye';
+import { forest } from './forest';
 import { plume, vagueEstampe } from './generated';
 import { humanoid } from './humanoid';
 import type { Anim, Generator } from './kit';
@@ -16,6 +18,7 @@ import { letters } from './letters';
 import { mountain } from './mountain';
 import { propeller } from './propeller';
 import { puddle } from './puddle';
+import { rampart } from './rampart';
 import { rig } from './rig';
 import { views } from './turn';
 import { wave } from './wave';
@@ -32,9 +35,9 @@ export const RIG = rig;
 
 /**
  * Formes réglables posées depuis le rayon Formes (à la place d'une silhouette fixe), rangées sous l'identifiant de leur
- * bouton : la vague, la montagne, le nuage, l'arche, et les surfaces simples (rond, ovale, rectangle arrondi, losange, polygone).
+ * bouton : la vague, la montagne, la ville, le rempart, la forêt lointaine, le nuage, l'arche, et les surfaces simples (rond, ovale, rectangle arrondi, losange, polygone).
  */
-export const SHAPE_GENERATORS: Record<string, Generator> = { wave, mountain, cloud, arch, circle, oval, rounded, diamond, polystar, blob, heart, drop, leaf, moon, semicircle: half, parallelogram, rule, arrow, spiral, banner, road, lightning, infinity, tree, fir, palm, cactus, flower, sun, lotus, ring: ring_, cross, speech, balloon, pennant, seal };
+export const SHAPE_GENERATORS: Record<string, Generator> = { wave, mountain, city, rampart, forest, cloud, arch, circle, oval, rounded, diamond, polystar, blob, heart, drop, leaf, moon, semicircle: half, parallelogram, rule, arrow, spiral, banner, road, lightning, infinity, tree, fir, palm, cactus, flower, sun, lotus, ring: ring_, cross, speech, balloon, pennant, seal };
 
 /** Formes décrites en patterns (stickers/forms.ts, posées par l'adaptateur generated.ts) : leur propre rangée du rayon Formes. */
 export const FORM_GENERATORS: Generator[] = [vagueEstampe, plume];

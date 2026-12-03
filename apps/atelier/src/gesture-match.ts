@@ -27,7 +27,7 @@ export interface GestureSig {
   weight?: number;
   /** Règles de pertinence (chacune note le tracé de 0 à 1 ; la note finale est leur produit). */
   rules: ReadonlyArray<
-    'horizontal' | 'wavy' | 'peaky' | 'arched' | 'round' | 'puffy' | 'smooth' | 'even' | 'long' | 'square' | 'diagonal' | 'cornered' | 'blobby' | 'notched' | 'tipped' | 'twotips' | 'crescent' | 'halfround' | 'slanted' | 'straight' | 'pathy' | 'flat' | 'rising' | 'zigzag' | 'coiled' | 'crossed' | 'upright' | 'trunk' | 'bent' | 'tiered' | 'armed' | 'petaled' | 'rayed' | 'fanned' | 'twoloops' | 'plus' | 'tailed' | 'balloon' | 'pennant' | 'serrated' | 'chevron' | 'almond'
+    'horizontal' | 'wavy' | 'peaky' | 'arched' | 'round' | 'puffy' | 'smooth' | 'even' | 'long' | 'square' | 'diagonal' | 'cornered' | 'blobby' | 'notched' | 'tipped' | 'twotips' | 'crescent' | 'halfround' | 'slanted' | 'straight' | 'pathy' | 'flat' | 'rising' | 'zigzag' | 'coiled' | 'crossed' | 'upright' | 'trunk' | 'bent' | 'tiered' | 'armed' | 'petaled' | 'rayed' | 'fanned' | 'twoloops' | 'plus' | 'tailed' | 'balloon' | 'pennant' | 'serrated' | 'chevron' | 'almond' | 'stepped' | 'crenel' | 'bushy'
   >;
 }
 
@@ -90,6 +90,14 @@ export interface GestureRead {
   loopMid: number;
   /** Trait ouvert qui fait deux tours : chaque tour, son centre, son rayon moyen et l'écart de ses rayons (0 = un rond). */
   loops: Array<{ cx: number; cy: number; r: number; cv: number }>;
+  /**
+   * Trait ouvert en marches (une ligne de toits, des créneaux) : part de la longueur tracée à l'horizontale ou à la verticale
+   * (`axis`), part à la verticale seule (`vert`), paliers couchés de gauche à droite (`flats`) et hauteur de chaque montée ou
+   * descente debout (`risers`).
+   */
+  steps: { axis: number; vert: number; flats: Array<{ x0: number; x1: number; y: number }>; risers: number[] };
+  /** Trait ouvert : crêtes comptées de près (peu lissé, petit seuil) ; les petites cimes d'une lisière que les bosses fondent ensemble. */
+  crests: number;
 }
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
@@ -449,6 +457,57 @@ function openPath(raw: Pt[], diag: number) {
   return { straight, winding: wind / (2 * Math.PI), bends, swing, loopMid, loops };
 }
 /**
+ * Les marches d'un trait ouvert (gauche à droite) : chaque petit pas est couché, debout ou en biais ; les pas couchés qui se
+ * suivent font un palier, les pas debout une montée. Une ligne de toits ou des créneaux sont presque tout en paliers et
+ * montées ; une vague ou des montagnes passent surtout en biais.
+ */
+function stepsOf(pts: Pt[], b: { x0: number; y0: number; x1: number; y1: number }): GestureRead['steps'] {
+  const none = { axis: 0, vert: 0, flats: [], risers: [] };
+  const diag = Math.hypot(b.x1 - b.x0, b.y1 - b.y0);
+  if (pts.length < 6 || !(diag > 0)) return none;
+  const P = resampleOpen(smooth(pts, diag * 0.004), 400);
+  const n = P.length;
+  type Kind = 0 | 1 | 2; // couché, debout, en biais
+  const kinds: Kind[] = [];
+  const lens: number[] = [];
+  let [L, Lh, Lv] = [0, 0, 0];
+  for (let i = 1; i < n; i++) {
+    const [dx, dy] = [P[i]!.x - P[i - 1]!.x, P[i]!.y - P[i - 1]!.y];
+    const l = Math.hypot(dx, dy);
+    const a = (Math.atan2(Math.abs(dy), Math.abs(dx)) * 180) / Math.PI;
+    const k: Kind = a < 22 ? 0 : a > 68 ? 1 : 2;
+    kinds.push(k);
+    lens.push(l);
+    L += l;
+    if (k === 0) Lh += l;
+    else if (k === 1) Lv += l;
+  }
+  if (!(L > 0)) return none;
+  // suites de pas de même sorte (un pas isolé dans une suite ne la coupe pas : un coin arrondi, un tremblement)
+  const flats: Array<{ x0: number; x1: number; y: number }> = [];
+  const risers: number[] = [];
+  const W = b.x1 - b.x0;
+  const H = b.y1 - b.y0;
+  let i = 0;
+  while (i < kinds.length) {
+    const k = kinds[i]!;
+    let j = i;
+    while (j + 1 < kinds.length && (kinds[j + 1] === k || (j + 2 < kinds.length && kinds[j + 2] === k && kinds[j + 1] === 2))) j++;
+    if (k === 0) {
+      const [a, z] = [P[i]!, P[j + 1]!];
+      let y = 0;
+      for (let t = i; t <= j + 1; t++) y += P[t]!.y / (j + 2 - i);
+      if (Math.abs(z.x - a.x) >= 0.012 * W) flats.push({ x0: Math.min(a.x, z.x), x1: Math.max(a.x, z.x), y });
+    } else if (k === 1) {
+      const d = Math.abs(P[j + 1]!.y - P[i]!.y);
+      if (d >= 0.03 * Math.max(H, 0.05 * W)) risers.push(d);
+    }
+    i = j + 1;
+  }
+  return { axis: (Lh + Lv) / L, vert: Lv / L, flats, risers };
+}
+
+/**
  * Un 8 : le contour se croise, et les deux boucles qu'il fait de part et d'autre du croisement tournent en sens contraires
  * avec des aires voisines (un bout qui dépasse en refermant un rond ne fait qu'une petite boucle).
  */
@@ -557,7 +616,9 @@ export function readGesture(raw: Pt[]): GestureRead {
     ? closedShape(raw, b0)
     : { ellipse: { cx: 0, cy: 0, a: 0, b: 0, angle: 0 }, ellipseErr: 1, corners: [], fill: 0, heart: { score: 0, cleft: a, tip: a } };
   const eight = closed && raw.length > 8 ? eightOf(raw) : 0;
-  return { pts, reversed, closed, bounds: b0, length, tilt, back, bumps, base, peaky, lobes, roundness, ...shape, ...path, eight };
+  const steps = closed ? { axis: 0, vert: 0, flats: [], risers: [] } : stepsOf(pts, b0);
+  const crests = closed || pts.length < 6 ? 0 : turns(smooth(pts, diag * 0.004).map((p) => p.y), Math.max(0.07 * (b0.y1 - b0.y0), 0.004 * diag)).filter((t) => t.up).length;
+  return { pts, reversed, closed, bounds: b0, length, tilt, back, bumps, base, peaky, lobes, roundness, ...shape, ...path, eight, steps, crests };
 }
 
 /** Bosses dont la crête est à l'intérieur (un trait qui monte jusqu'à son bout n'a pas de bosse au milieu). */
@@ -736,6 +797,38 @@ function uprightOf(g: GestureRead): number {
   return clamp01((v - 0.55) / 0.3) * clamp01(h / Math.max(1e-9, w) / 0.9);
 }
 
+/**
+ * Un trait en marches : presque tout couché ou debout, avec de vraies montées, et plusieurs paliers (une ligne de toits,
+ * des créneaux). 0 pour une vague ou des montagnes, qui passent en biais.
+ */
+export function rectOf(g: GestureRead): number {
+  const s = g.steps;
+  if (g.closed || s.flats.length < 2 || s.risers.length < 2) return 0;
+  return clamp01((s.axis - 0.6) / 0.2) * clamp01((s.vert - 0.1) / 0.12) * (s.flats.length >= 3 ? 1 : 0.5);
+}
+/** Les dents d'un trait en marches : les montées courtes (hors tours) et leur régularité (1 = toutes pareilles, des créneaux). */
+export function teethOf(g: GestureRead): { n: number; size: number; regular: number } {
+  const r = [...g.steps.risers].sort((a, b) => a - b);
+  if (r.length < 4) return { n: 0, size: 0, regular: 0 };
+  const med = r[Math.floor(r.length / 2)]!;
+  const small = r.filter((x) => x <= 1.6 * med);
+  const m = small.reduce((s, x) => s + x, 0) / small.length;
+  const cv = Math.sqrt(small.reduce((s, x) => s + (x - m) ** 2, 0) / small.length) / Math.max(1e-9, m);
+  // les paliers des dents sont sur deux niveaux (le haut des merlons, le bas des créneaux) ; une ligne de toits en a beaucoup
+  const ys = g.steps.flats.map((f) => f.y).sort((a, b) => a - b);
+  const [hi, lo] = [ys[Math.floor(ys.length * 0.25)]!, ys[Math.floor(ys.length * 0.75)]!];
+  // (les tours sont au-dessus des dents : on ne compte que les paliers d'en bas)
+  // (l'écart des deux niveaux est la hauteur d'une dent ; chaque palier tombe près de l'un d'eux)
+  const gap = lo - hi;
+  const tol = 0.25 * gap;
+  const band = ys.filter((y) => y >= hi - tol);
+  const two = band.filter((y) => Math.min(Math.abs(y - hi), Math.abs(y - lo)) < tol).length / Math.max(1, band.length);
+  const fit = gap > 0.6 * m && gap < 1.6 * m ? 1 : 0;
+  return { n: small.length, size: m, regular: fit * clamp01(1 - (cv - 0.22) / 0.3) * clamp01((two - 0.6) / 0.3) };
+}
+/** Beaucoup de petites bosses (une lisière d'arbres) : de 0 (quatre bosses et moins) à 1 (huit et plus). */
+export const crowdOf = (g: GestureRead) => clamp01((Math.max(g.bumps.length, g.crests) - 4) / 4);
+
 /** Note d'un tracé pour une signature, de 0 (incompatible) à 1. */
 export function scoreGesture(sig: GestureSig, g: GestureRead): number {
   if (sig.input !== 'any' && (sig.input === 'closed') !== g.closed) return 0;
@@ -744,12 +837,24 @@ export function scoreGesture(sig: GestureSig, g: GestureRead): number {
   if (g.closed && Math.abs(g.winding) >= 1.6 && !sig.rules.includes('twoloops')) s *= 0.5;
   const w = g.bounds.x1 - g.bounds.x0;
   const h = g.bounds.y1 - g.bounds.y0;
+  // un trait en marches (des toits, des créneaux) ou en lisière (beaucoup de petites bosses) passe d'abord à la ville, au rempart, à la forêt
+  const rect = sig.input === 'closed' ? 0 : rectOf(g);
+  const crowd = sig.input === 'closed' ? 0 : crowdOf(g);
   for (const r of sig.rules) {
     if (r === 'horizontal') s *= clamp01(1 - g.tilt / 0.7) * clamp01(1 - g.back * 3) * clamp01(w / Math.max(1e-9, h) / 1.5);
     // une vague a des crêtes arrondies : des pointes vives la font passer derrière la montagne
-    else if (r === 'wavy') s *= innerBumps(g).length ? clamp01(0.55 + 0.15 * g.bumps.length) * (1 - 0.6 * clamp01((g.peaky - 0.45) / 0.4)) : 0;
+    else if (r === 'wavy') s *= innerBumps(g).length ? clamp01(0.55 + 0.15 * g.bumps.length) * (1 - 0.6 * clamp01((g.peaky - 0.45) / 0.4)) * (1 - 0.5 * crowd) * (1 - 0.7 * rect) : 0;
     // des pointes : toujours proposée (des collines aussi), en tête quand les pointes sont vives
-    else if (r === 'peaky') s *= innerBumps(g).length ? 0.45 + 0.55 * clamp01((g.peaky - 0.3) / 0.5) : 0;
+    else if (r === 'peaky') s *= innerBumps(g).length ? (0.45 + 0.55 * clamp01((g.peaky - 0.3) / 0.5)) * (1 - 0.4 * crowd) * (1 - 0.7 * rect) : 0;
+    // des marches de hauteurs inégales : une ligne de toits (des dents toutes pareilles, ce sont des créneaux)
+    else if (r === 'stepped') s *= 0.97 * rect * (1 - 0.4 * teethOf(g).regular);
+    // des dents régulières, avec ou sans tours : un rempart
+    else if (r === 'crenel') {
+      const t = teethOf(g);
+      s *= 0.97 * rect * (t.n >= 4 ? 0.6 + 0.4 * t.regular : 0.45);
+    }
+    // beaucoup de petites bosses, sans marches : une lisière de forêt
+    else if (r === 'bushy') s *= Math.max(innerBumps(g).length, g.crests) >= 4 ? (0.5 + 0.47 * crowd) * (1 - 0.8 * rect) : 0;
     // une seule bosse, haute pour sa largeur (un ∩) : une colline basse reste à la vague et à la montagne
     else if (r === 'arched') {
       const b = g.bumps[0];

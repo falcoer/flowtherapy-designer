@@ -113,6 +113,7 @@ export const SHAPE_FAMILIES: Array<[string, Array<[string, string]>]> = [
       ['palm', 'Palmier'],
       ['cactus', 'Cactus'],
       ['mountain', 'Montagne'],
+      ['forest', 'Forêt lointaine'],
     ],
   ],
   [
@@ -120,6 +121,8 @@ export const SHAPE_FAMILIES: Array<[string, Array<[string, string]>]> = [
     [
       ['house', 'Maison'],
       ['building', 'Immeuble'],
+      ['city', 'Ville'],
+      ['rampart', 'Rempart'],
       ['car', 'Voiture'],
       ['van', 'Fourgon'],
       ['truck', 'Camion'],

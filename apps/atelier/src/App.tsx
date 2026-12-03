@@ -7866,7 +7866,7 @@ export function App() {
                                     : name
                             }
                           >
-                            {sh === 'polystar' ? <PolyStarGlyph /> : <ShapeGlyph shape={sh as ShapeKind} />}
+                            {sh === 'polystar' ? <PolyStarGlyph /> : SHAPE_GENERATORS[sh] && !isSilhouette(sh) ? <AnimGlyph gen={SHAPE_GENERATORS[sh]} /> : <ShapeGlyph shape={sh as ShapeKind} />}
                             {name}
                           </button>
                         ))}
