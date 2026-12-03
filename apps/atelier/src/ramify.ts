@@ -183,9 +183,8 @@ function darken(c: string, k: number) {
  * zigzague (plus fort avec le désordre), se divise, s'amincit. Rendu : halo flou de la couleur,
  * corps coloré, cœur presque blanc.
  */
-function bolt(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Target) {
+function boltGeo(s: Stroke, t: Target) {
   const r = rng(s.seed);
-  const g = guides[s.guide];
   const grow = Math.max(0.05, Math.min(1, s.grow ?? 1));
   const R = s.size * t.pxPerMin * 4;
   const w0 = Math.max(0.8, s.size * t.pxPerMin * 0.12);
@@ -193,6 +192,9 @@ function bolt(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Targ
   const chaos = clamp(s.converge ?? 0.3);
   const foc = clamp(s.focus ?? 0);
   const { pts, seeds, total } = gesture(s, t, R * 0.45);
+  // raccordé à une ramification déjà posée : le départ prend l'épaisseur et la teinte de la branche touchée
+  const jw = s.join ? Math.max(0.5, s.join.w * t.pxPerMin) : 0;
+  const jf = s.join ? clamp(s.join.f) : 0;
   const segs: Seg[] = [];
   const seg = () => R * (0.035 + 0.045 * r());
   const zig = 0.5 + 1.1 * chaos;
@@ -229,7 +231,11 @@ function bolt(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Targ
       const prev = off;
       off = i === path.length - 1 ? 0 : off * 0.8 + (r() - 0.5) * R * 0.09 * zig;
       const u = i / (path.length - 1);
-      segs.push({ x1: a.x + nx0 * prev, y1: a.y + ny0 * prev, x2: b.x + nx0 * off, y2: b.y + ny0 * off, w: w0 * (1.25 - 0.45 * u), f: u * 0.5 });
+      // raccordé : le tronc part de l'épaisseur et de la teinte de la branche touchée, puis retrouve les siennes
+      const own = w0 * (1.25 - 0.45 * u);
+      const k = Math.min(1, u * 4);
+      const w = jw ? Math.min(own, jw) * (1 - k) + own * k : own;
+      segs.push({ x1: a.x + nx0 * prev, y1: a.y + ny0 * prev, x2: b.x + nx0 * off, y2: b.y + ny0 * off, w, f: jw ? jf * (1 - k) + u * 0.5 * k : u * 0.5 });
     }
     // fourches le long du tronc, penchées vers l'avant
     for (const sd of seeds.slice(1)) {
@@ -246,9 +252,16 @@ function bolt(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Targ
     for (let k = 0; k < nb; k++) {
       // les traits d'avant le resserrage (sans `focus`) gardent leurs angles d'origine
       const a = s.focus === undefined ? a0 + (k / nb) * Math.PI * 2 + (r() - 0.5) * 0.9 : a0 + ((k + 0.5) / nb - 0.5) * spread + (r() - 0.5) * (0.9 * (1 - foc) + 0.35);
-      arc(sd.x, sd.y, a, R * (0.55 + 0.45 * r()) * (1 + 0.8 * foc) * grow * (1 + 0.5 * chaos), w0 * (0.8 + 0.5 * sd.p), 0, 0);
+      const w = w0 * (0.8 + 0.5 * sd.p);
+      arc(sd.x, sd.y, a, R * (0.55 + 0.45 * r()) * (1 + 0.8 * foc) * grow * (1 + 0.5 * chaos), jw ? Math.min(w, jw) : w, 0, jf);
     }
   }
+  return { segs, w0 };
+}
+
+function bolt(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Target) {
+  const g = guides[s.guide];
+  const { segs, w0 } = boltGeo(s, t);
   if (!segs.length) return;
   const { c: buf, ctx: bx } = buffer('a', t.pw, t.ph);
   const { c: glow, ctx: gx } = buffer('b', t.pw, t.ph);
@@ -276,9 +289,8 @@ function bolt(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Targ
  * la pointe, et portent à leur tour des aiguilles plus fines. Le désordre casse la symétrie
  * (angles, longueurs, aiguilles manquantes). Un seul bras suit le sens du geste (fougère).
  */
-function frost(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Target) {
+function frostGeo(s: Stroke, t: Target) {
   const r = rng(s.seed);
-  const g = guides[s.guide];
   const grow = Math.max(0.05, Math.min(1, s.grow ?? 1));
   const R = s.size * t.pxPerMin * 3;
   const w0 = Math.max(0.6, s.size * t.pxPerMin * 0.07);
@@ -286,6 +298,7 @@ function frost(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Tar
   const chaos = clamp(s.converge ?? 0.1);
   const { pts, seeds: all, total } = gesture(s, t, R * 1.1);
   const traced = pts.length > 2 && total > R * 0.3;
+  const jf = s.join ? clamp(s.join.f) : 0;
   const segs: Seg[] = [];
   const tips: Array<[number, number, number]> = [];
   const maxDepth = nb > 8 ? 1 : 2;
@@ -333,7 +346,8 @@ function frost(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Tar
     }
   };
   // tracé : le geste devient une tige de fronde ; avec plusieurs bras, des étoiles s'y accrochent
-  if (traced) needle(pts[0]!.x, pts[0]!.y, 0, total, w0 * 1.2, 0, 0, resample(pts, Math.max(2, R * 0.04)));
+  // raccordé à une ramification déjà posée : la tige part de la teinte de l'aiguille touchée
+  if (traced) needle(pts[0]!.x, pts[0]!.y, 0, total, w0 * 1.2, 0, jf, resample(pts, Math.max(2, R * 0.04)));
   const seeds = traced ? (nb > 1 ? all.slice(1) : []) : all.slice(0, 1);
   for (const sd of seeds) {
     if (segs.length >= cap) break;
@@ -342,9 +356,15 @@ function frost(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Tar
     const L = R * (0.6 + 0.3 * r()) * grow * (0.6 + 0.4 * sd.p) * (traced ? 0.65 : nb === 1 ? 1.5 : 1);
     for (let k = 0; k < nb; k++) {
       const a = a0 + (k / nb) * Math.PI * 2 + (r() - 0.5) * 0.6 * chaos;
-      needle(sd.x, sd.y, a, L * (1 + (r() - 0.5) * 0.7 * chaos), w0 * (0.8 + 0.4 * sd.p), 0, 0);
+      needle(sd.x, sd.y, a, L * (1 + (r() - 0.5) * 0.7 * chaos), w0 * (0.8 + 0.4 * sd.p), 0, sd === all[0] ? jf : 0);
     }
   }
+  return { segs, tips, r, w0 };
+}
+
+function frost(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Target) {
+  const g = guides[s.guide];
+  const { segs, tips, r, w0 } = frostGeo(s, t);
   if (!segs.length) return;
   const { c: buf, ctx: bx } = buffer('a', t.pw, t.ph);
   const { c: glow, ctx: gx } = buffer('b', t.pw, t.ph);
@@ -375,4 +395,42 @@ function frost(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Tar
   dst.globalAlpha = s.opacity;
   dst.drawImage(buf, 0, 0);
   dst.restore();
+}
+
+/**
+ * Point d'une ramification déjà posée le plus proche de (x, y) (pixels de la cible), à moins de
+ * `maxD` : un nouveau trait qui part de là s'y raccorde (prolonge l'éclair, le givre, la ramure)
+ * au lieu de poser une seconde structure par-dessus. Seuls les traits du même rendu comptent.
+ * Rend le point, l'épaisseur de la branche touchée (en unités du petit côté) et sa teinte.
+ */
+export function ramifyHit(strokes: readonly Stroke[], like: Stroke, t: Target, x: number, y: number, maxD: number): { x: number; y: number; w: number; f: number } | null {
+  if (like.brush !== 'branch' || like.ramify === 'foam') return null;
+  let best: { x: number; y: number; w: number; f: number } | null = null;
+  let bd = maxD * maxD;
+  const test = (sg: Seg) => {
+    const dx = sg.x2 - sg.x1;
+    const dy = sg.y2 - sg.y1;
+    const L2 = dx * dx + dy * dy;
+    const u = L2 > 1e-9 ? clamp(((x - sg.x1) * dx + (y - sg.y1) * dy) / L2) : 0;
+    const px = sg.x1 + dx * u;
+    const py = sg.y1 + dy * u;
+    const d = (px - x) ** 2 + (py - y) ** 2;
+    if (d < bd) {
+      bd = d;
+      best = { x: px, y: py, w: sg.w / t.pxPerMin, f: sg.f };
+    }
+  };
+  for (const s of strokes) {
+    if (s.brush !== 'branch' || (s.ramify ?? null) !== (like.ramify ?? null) || !s.pts.length) continue;
+    if (s.ramify === 'bolt') boltGeo(s, t).segs.forEach(test);
+    else if (s.ramify === 'frost') frostGeo(s, t).segs.forEach(test);
+    else {
+      // Ramures : leur tronc (le geste) et leurs points de départ
+      const w = Math.max(0.8, s.size * t.pxPerMin * 0.2) * 1.3;
+      const P = s.pts.map((p) => ({ x: p.x * t.pw, y: p.y * t.ph }));
+      if (P.length === 1) test({ x1: P[0]!.x, y1: P[0]!.y, x2: P[0]!.x, y2: P[0]!.y, w, f: 0 });
+      for (let i = 1; i < P.length; i++) test({ x1: P[i - 1]!.x, y1: P[i - 1]!.y, x2: P[i]!.x, y2: P[i]!.y, w, f: 0 });
+    }
+  }
+  return best;
 }

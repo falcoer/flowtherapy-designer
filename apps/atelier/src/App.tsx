@@ -137,6 +137,7 @@ import {
   setLitScene,
   tracePath,
 } from './scene';
+import { ramifyHit } from './ramify';
 
 /** Taille d'un choix dans le barillet du pad Objet. */
 const PAD_ITEM = 44;
@@ -3674,6 +3675,17 @@ export function App() {
               pts: [{ ...q, p: pr, ...(tipOn(brushKind) ? { r: tipAngle(e, geo) } : {}), ...(leanOn(brushKind) ? brushLean(e, geo) : {}) }],
             },
     };
+    // ramification : partie tout près d'un éclair, d'un givre ou d'une ramure déjà posés sur la couche, la
+    // nouvelle branche s'y raccorde (elle prolonge la structure) ; avec Maj, elle reste indépendante
+    const st0 = live.current.stroke!;
+    if (t !== 'stamp' && st0.brush === 'branch' && !shiftHeld(shiftLatch, shiftKey, e.shiftKey) && target.strokes.length) {
+      const ht = paintTarget(geo, f, scale * dpr);
+      const hit = ramifyHit(target.strokes, st0, ht, q.x * ht.pw, q.y * ht.ph, Math.max(st0.size * ht.pxPerMin * 0.6, 22 * dpr));
+      if (hit) {
+        st0.pts[0] = { ...st0.pts[0]!, x: hit.x / ht.pw, y: hit.y / ht.ph };
+        st0.join = { w: hit.w, f: hit.f };
+      }
+    }
     // ramures, particules : tant que la pointe reste posée, les ramifications poussent, les grains voyagent
     if (t !== 'stamp' && (brushKind === 'branch' || brushKind === 'burn' || (brushKind === 'glitter' && elDef.matter !== 'hair'))) {
       const L0 = live.current;
