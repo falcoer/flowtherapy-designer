@@ -21,7 +21,7 @@ export const SOURCES: Source[] = ['brand', 'campaign', 'doc', 'lib'];
 export const SOURCE_LETTER: Record<Source, string> = { ...LEVEL_LETTER, lib: 'B' };
 const SOURCE_NAME: Record<Source, string> = { brand: 'Marque', campaign: 'Campagne', doc: 'Document', lib: 'Bibliothèque' };
 export const FAMILY_NAMES: Record<Family, string> = { color: 'Couleurs', material: 'Matières', varnish: 'Vernis', edge: 'Bords', shape: 'Formes', text: 'Texte' };
-const FAMILIES: Family[] = ['color', 'material', 'varnish', 'edge', 'shape', 'text'];
+export const FAMILIES: Family[] = ['color', 'material', 'varnish', 'edge', 'shape', 'text'];
 
 export const tokenFamily = (k: TokenKind): Family => (k === 'color' ? 'color' : k === 'radius' ? 'shape' : k === 'font' || k === 'textStyle' ? 'text' : 'edge');
 export const blockFamily = (b: BlockKind | undefined): Family | null => (b === 'color' || b === 'palette' ? 'color' : b === 'material' ? 'material' : b === 'varnish' ? 'varnish' : b === 'edge' ? 'edge' : b === 'volume' ? 'shape' : null);
@@ -69,11 +69,16 @@ export interface PaletteBarProps {
   /** ouvrir le tiroir de la charte (réglages par niveau) */
   onCharte: () => void;
   onClose: () => void;
+  /** famille montrée (onglet du tiroir du bas, partagé avec les attributs) */
+  fam: 'all' | Family;
+  setFam: (f: 'all' | Family) => void;
+  /** passer à l'onglet des attributs (la palette se range) */
+  onAttrs: () => void;
 }
 
 const SRC_KEY = 'ftd-palbar-source';
-const FAM_KEY = 'ftd-palbar-famille';
-const readKey = <T extends string>(k: string, ok: readonly string[], def: T): T => {
+export const FAM_KEY = 'ftd-palbar-famille';
+export const readKey = <T extends string>(k: string, ok: readonly string[], def: T): T => {
   try {
     const v = localStorage.getItem(k);
     return v && ok.includes(v) ? (v as T) : def;
@@ -81,7 +86,7 @@ const readKey = <T extends string>(k: string, ok: readonly string[], def: T): T 
     return def;
   }
 };
-const writeKey = (k: string, v: string) => {
+export const writeKey = (k: string, v: string) => {
   try {
     localStorage.setItem(k, v);
   } catch {
@@ -92,9 +97,8 @@ const writeKey = (k: string, v: string) => {
 /** La palette de la barre d'outils : filtres par provenance (B, M, C, D) et par famille, une rangée d'éléments. */
 export function PaletteBar(p: PaletteBarProps) {
   const [src, setSrcRaw] = useState<'all' | Source>(() => readKey(SRC_KEY, ['all', ...SOURCES], 'all'));
-  const [fam, setFamRaw] = useState<'all' | Family>(() => readKey(FAM_KEY, ['all', ...FAMILIES], 'all'));
   const setSrc = (s: 'all' | Source) => (setSrcRaw(s), writeKey(SRC_KEY, s));
-  const setFam = (f: 'all' | Family) => (setFamRaw(f), writeKey(FAM_KEY, f));
+  const { fam, setFam } = p;
   const items = useMemo(() => barItems(p.res, p.used, p.guides, p.blocks, p.usedGuides), [p.res, p.used, p.guides, p.blocks, p.usedGuides]);
   const families = FAMILIES.filter((f) => items.some((x) => x.family === f && (src === 'all' || x.source === src)));
   const sources = SOURCES.filter((s) => s !== 'campaign' || p.hasCampaign || items.some((x) => x.source === 'campaign'));
@@ -111,6 +115,7 @@ export function PaletteBar(p: PaletteBarProps) {
   }, [p.res]);
   return (
     <aside className="pal-bar" aria-label="Palette : marque, campagne, document, bibliothèque">
+      <DockTabs families={families} fam={fam} palette onFam={setFam} onAttrs={p.onAttrs} />
       <div className="pb-head">
         <div className="seg pb-src" role="group" aria-label="Provenance">
           <button className={src === 'all' ? 'on' : ''} onClick={() => setSrc('all')} title="Tout : la charte, le document et la bibliothèque">
@@ -119,16 +124,6 @@ export function PaletteBar(p: PaletteBarProps) {
           {sources.map((s) => (
             <button key={s} className={src === s ? 'on' : ''} onClick={() => setSrc(src === s ? 'all' : s)} title={`${SOURCE_NAME[s]} seulement`} aria-label={SOURCE_NAME[s]}>
               <i className={`ch-lv ch-lv-${s}`}>{SOURCE_LETTER[s]}</i>
-            </button>
-          ))}
-        </div>
-        <div className="pb-fams" role="group" aria-label="Famille">
-          <button className={`pb-fam ${fam === 'all' ? 'on' : ''}`} onClick={() => setFam('all')}>
-            Tout
-          </button>
-          {families.map((f) => (
-            <button key={f} className={`pb-fam ${fam === f ? 'on' : ''}`} onClick={() => setFam(fam === f ? 'all' : f)}>
-              {FAMILY_NAMES[f]}
             </button>
           ))}
         </div>
@@ -199,5 +194,26 @@ function Item({ x, p }: { x: BarItem; p: PaletteBarProps }) {
       <i className="ch-lv ch-lv-lib">B</i>
       <span className="ch-name">{x.e.title}</span>
     </button>
+  );
+}
+
+/**
+ * Les onglets du tiroir du bas : ceux de la palette (par famille) et celui des attributs. Un seul contenu ouvert
+ * à la fois, pour ne jamais couvrir la page de deux panneaux empilés.
+ */
+export function DockTabs({ families, fam, palette, onFam, onAttrs }: { families: Family[]; fam: 'all' | Family; palette: boolean; onFam: (f: 'all' | Family) => void; onAttrs: () => void }) {
+  return (
+    <nav className="dock-tabs" role="tablist" aria-label="Tiroir du bas">
+      <div className="dt-pal" role="group" aria-label="Palette">
+        {(['all', ...families] as Array<'all' | Family>).map((f) => (
+          <button key={f} role="tab" aria-selected={palette && fam === f} className={`dt-tab ${palette && fam === f ? 'on' : ''}`} onClick={() => onFam(f)}>
+            {f === 'all' ? 'Palette' : FAMILY_NAMES[f]}
+          </button>
+        ))}
+      </div>
+      <button role="tab" aria-selected={!palette} className={`dt-tab dt-attrs ${palette ? '' : 'on'}`} onClick={onAttrs}>
+        Attributs
+      </button>
+    </nav>
   );
 }

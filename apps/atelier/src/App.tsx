@@ -57,7 +57,7 @@ import { CatalogPanel } from './catalog-ui';
 import { createTeam, switchTeam, fetchActivity, fetchCatalog, fetchElements, fetchMyPresets, saveMyPresets, type ActivityEvent, copyAtelier, createCampaign, retitleAtelier, fetchMe, fetchProfile, listAteliers, listCampaigns, palettesOf, updateCampaign, deleteCampaign, saveProfile, voteAtelier, type Campaign, type CampaignInput, type Operation, newAtelierId, proposeAtelier, readAtelier, removeAtelier, reviewAtelier, saveAtelier, serverOnline, addOrientedToLibrary, postizSync, type PlanItem, thumbUrl, type ActivityProfile, type AtelierMeta, type Me, type Palette } from './server';
 import { brandCharte, charteStack, docMode, freezeDoc, linkRoles, staleLinks, syncDoc, unfreezeDoc } from './charte';
 import { detachField, dropOnField, FIELD_NAMES, hasField, liftField, revertOnField, usedTokens, type UiField } from './charte-fields';
-import { PaletteBar } from './palette-bar';
+import { barItems, DockTabs, FAM_KEY, FAMILIES, PaletteBar, readKey, writeKey, type Family } from './palette-bar';
 import { CharteCtx, CharteDrawer, LEVEL_OF, type CharteApi, type FieldAct } from './charte-ui';
 import { KIND_NAMES, resolveCharte, type Charte, type CharteLevel, type TokenKind } from '@ftd/core';
 import { migrate } from './migrate';
@@ -5628,6 +5628,8 @@ export function App() {
   /** la palette de la barre d'outils : charte, couleurs du document et blocs de la bibliothèque dans une rangée */
   const [palBar, setPalBar] = useState(false);
   const [palBlocks, setPalBlocks] = useState<ObjetEntry[]>([]);
+  const [palFam, setPalFamRaw] = useState<'all' | Family>(() => readKey(FAM_KEY, ['all', ...FAMILIES], 'all'));
+  const setPalFam = (f: 'all' | Family) => (setPalFamRaw(f), writeKey(FAM_KEY, f));
   const [charteLevel, setCharteLevel] = useState<CharteLevel>('doc');
   const [charteFine, setCharteFine] = useState(!simple);
   useEffect(() => setCharteFine(!simple), [simple]);
@@ -5689,7 +5691,7 @@ export function App() {
   /** Hauteur du tiroir de la charte, pour poser l'onglet des attributs au-dessus. */
   const [charteH, setCharteH] = useState(0);
   useEffect(() => {
-    if (!charteOpen && !palBar) return setCharteH(0);
+    if (!charteOpen && !palBar && !isEdit(tool)) return setCharteH(0);
     let ro: ResizeObserver | null = null;
     const id = requestAnimationFrame(() => {
       const el = document.querySelector('aside.charte-drawer, aside.pal-bar');
@@ -5703,18 +5705,24 @@ export function App() {
       ro?.disconnect();
     };
   }, [charteOpen, palBar, tool, charteLevel]);
-  // la palette montre les attributs ouverts : elle remplace la rangée de la charte au-dessus d'eux
-  const palShown = palBar || (charteOpen && isEdit(tool));
+  // tiroir du bas à onglets : la palette (par famille) ou les attributs, jamais les deux empilés
+  const palShown = palBar && !isEdit(tool);
+  const editOn = isEdit(tool);
+  useEffect(() => {
+    if (!editOn) return;
+    setPalBar(false);
+    setCharteOpen(false);
+  }, [editOn]);
   // les blocs de la bibliothèque qui se donnent à un objet (pas les objets à poser)
   useEffect(() => {
-    if (!palShown) return;
+    if (!palShown && !editOn) return;
     let live = true;
     void listObjets().then(
       (all) => live && setPalBlocks(all.filter((e) => e.block && e.block !== 'objet')),
       () => undefined,
     );
     return () => void (live = false);
-  }, [palShown, libReload]);
+  }, [palShown || editOn, libReload]);
   const usedGuides = useMemo(() => {
     const out = new Set<number>();
     for (const l of doc.layers) {
@@ -5727,6 +5735,10 @@ export function App() {
     }
     return out;
   }, [doc.layers]);
+  const palFamilies = useMemo(() => {
+    const items = barItems(charteRes, charteUsed, doc.guides, palBlocks, usedGuides);
+    return FAMILIES.filter((f) => items.some((x) => x.family === f));
+  }, [charteRes, charteUsed, doc.guides, palBlocks, usedGuides]);
   /** Le champ d'un objet qu'un jeton touché ou posé sur la page vient lier, selon son type. */
   const TOKEN_FIELD: Record<TokenKind, UiField> = { color: 'tint', width: 'border.width', border: 'border', radius: 'radius', font: 'text.font', textStyle: 'text.style' };
   /** Un jeton de la palette : touché, il va à la sélection ; lâché sur un champ, à ce champ ; sur la page, à l'objet visé. */
@@ -6867,7 +6879,9 @@ export function App() {
                 className={`btn small tb-fam tb-pal ${palShown ? 'on' : ''}`}
                 onClick={() => {
                   setCharteOpen(false);
-                  setPalBar(!palShown);
+                  if (palShown) return setPalBar(false);
+                  if (isEdit(tool)) leaveTool();
+                  setPalBar(true);
                 }}
                 aria-pressed={palShown}
                 aria-label="Palette de la marque, de la campagne et de la bibliothèque"
@@ -6922,9 +6936,23 @@ export function App() {
             </button>
           )}
           {/* charte : tiroir du bas ; avec les attributs ouverts, une rangée de bulles posée au-dessus d'eux (on glisse de l'une aux autres) */}
-          {!space && (charteOpen || palBar) && (
+          {!space && (charteOpen || palBar || isEdit(tool)) && (
             <div className="charte-dock" style={{ bottom: isEdit(tool) ? bandH : 0 }}>
-              {palShown ? (
+              {isEdit(tool) ? (
+                <aside className="pal-bar pal-tabs-only" aria-label="Tiroir du bas">
+                  <DockTabs
+                    families={palFamilies}
+                    fam={palFam}
+                    palette={false}
+                    onFam={(f) => {
+                      setPalFam(f);
+                      leaveTool();
+                      setPalBar(true);
+                    }}
+                    onAttrs={() => undefined}
+                  />
+                </aside>
+              ) : palShown ? (
                 <PaletteBar
                   res={charteRes}
                   mode={charteMode}
@@ -6937,11 +6965,12 @@ export function App() {
                   onToken={paletteToken}
                   onGuide={paletteGuide}
                   onBlock={(e, at) => void insertBlock(e, at)}
+                  fam={palFam}
+                  setFam={setPalFam}
+                  onAttrs={() => setTool(lastEdit.current)}
                   onCharte={() => {
-                    // le tiroir de la charte ne s'ouvre pas avec les attributs : ils se rangent
                     setPalBar(false);
                     setCharteOpen(true);
-                    if (isEdit(tool)) setTool('move');
                   }}
                   onClose={() => {
                     setPalBar(false);
