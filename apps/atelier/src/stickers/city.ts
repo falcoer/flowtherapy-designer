@@ -62,12 +62,19 @@ interface Building {
 }
 
 /** Les immeubles : lus dans le tracé (tant que leur nombre est celui du réglage), sinon tirés de la graine ; et la largeur de la ville. */
-function buildingsOf(m: Morph): { bs: Building[]; W: number } {
+function buildingsOf(m: Morph, raw = false): { bs: Building[]; W: number } {
   const cr = listOf(m.crest, 3);
   if (cr.length && cr.length === m.count) {
     const k = H0(m.height) / H0(DEF.height);
     const W = m.span || Math.max(...cr.map((c) => c[1]!));
-    return { bs: cr.map(([x0, x1, h]) => ({ x0: x0!, x1: x1!, h: h! * k })), W };
+    // les rues se creusent entre les immeubles du tracé : chacun cède la moitié de la rue de chaque côté (sa place et sa hauteur restent)
+    const street = m.gap > 0.01 && !raw ? 0.1 + 0.6 * m.gap : 0;
+    const bs = cr.map(([x0, x1, h], i) => {
+      const w = x1! - x0!;
+      const cut = Math.min(street / 2, Math.max(0, (w - 0.2) / 2));
+      return { x0: x0! + (i > 0 ? cut : 0), x1: x1! - (i < cr.length - 1 ? cut : 0), h: h! * k };
+    });
+    return { bs, W };
   }
   const r = rng(m.seed);
   const H = H0(m.height);
@@ -81,6 +88,12 @@ function buildingsOf(m: Morph): { bs: Building[]; W: number } {
   }
   const sx = m.span ? m.span / c : 1;
   for (const b of bs) [b.x0, b.x1] = [b.x0 * sx, b.x1 * sx];
+  // (lu pour être réécrit en tracé : les immeubles se touchent, les rues se creuseront de nouveau à la lecture)
+  if (raw)
+    for (let i = 1; i < bs.length; i++) {
+      const mid = (bs[i - 1]!.x1 + bs[i]!.x0) / 2;
+      [bs[i - 1]!.x1, bs[i]!.x0] = [mid, mid];
+    }
   return { bs, W: m.span || c };
 }
 
@@ -314,21 +327,24 @@ const guide: Guide = {
   set: (a, pts) => {
     const m = morphOf(a);
     const f = frameOf(m);
-    const { bs, W } = buildingsOf(m);
+    // le tracé gardé est celui des immeubles collés (les rues se creusent à la lecture) ; une poignée tirée le décale d'autant
+    const shown = buildingsOf(m).bs;
+    const { bs, W } = buildingsOf(m, true);
     const k = H0(m.height) / H0(DEF.height);
-    // un immeuble décalé garde sa largeur ; ses voisins collés s'allongent ou se raccourcissent pour rester collés
-    const before = bs.map((b) => ({ x: (b.x0 + b.x1) / 2 / f.w, y: (-b.h - f.y0) / f.h }));
     const nb = bs.map((b) => ({ ...b, h: b.h / k }));
     nb.forEach((b, i) => {
       const p = pts[i];
-      const q0 = before[i]!;
-      if (!p || (Math.abs(p.x - q0.x) < 1e-6 && Math.abs(p.y - q0.y) < 1e-6)) return;
+      const s0 = shown[i]!;
+      if (!p) return;
+      const dx = p.x * f.w - (s0.x0 + s0.x1) / 2;
+      const y = (-s0.h - f.y0) / f.h;
+      if (Math.abs(dx) < 1e-6 && Math.abs(p.y - y) < 1e-6) return;
       const w = b.x1 - b.x0;
       b.h = Math.max(0.05, -(f.y0 + p.y * f.h)) / k;
       const lo = i > 0 ? nb[i - 1]!.x0 + 0.2 : 0;
       const hi = i < nb.length - 1 ? nb[i + 1]!.x1 - 0.2 : W;
-      const xc = Math.max(lo + w / 2, Math.min(hi - w / 2, p.x * f.w));
-      const [x0, x1] = [xc - w / 2, xc + w / 2];
+      const x0 = Math.max(lo, Math.min(hi - w, b.x0 + dx));
+      const x1 = x0 + w;
       if (i > 0 && Math.abs(nb[i - 1]!.x1 - b.x0) < 0.05) nb[i - 1]!.x1 = x0;
       if (i < nb.length - 1 && Math.abs(nb[i + 1]!.x0 - b.x1) < 0.05) nb[i + 1]!.x0 = x1;
       [b.x0, b.x1] = [x0, x1];

@@ -138,3 +138,16 @@ describe('lignes d’horizon : ville, rempart, forêt lointaine', () => {
     expect(f.cut(fa, 0, () => 0.25, on('wind'))).not.toBe(f.cut(fa, 0, () => 1, none));
   });
 });
+
+describe('ville : rues', () => {
+  it('les rues se creusent aussi entre les immeubles d’un tracé, sans s’ajouter à chaque reprise du squelette', () => {
+    const g = SHAPE_GENERATORS.city!;
+    const traced = { ...newAnim(g), crest: '0,1,1;1,2,2;2,3,1.5', count: 3, span: 3, deep: 0.2, roofs: 0, tiers: 0, spires: 0, windows: 0 };
+    const body = (a: object) => g.cut({ ...a, part: 'body' } as never, 0, () => 1, none);
+    const streets = { ...traced, gap: 0.6 };
+    expect(body(streets)).not.toBe(body(traced));
+    const once = { ...streets, ...g.guide!.set(streets, g.guide!.points(streets)) };
+    expect(once.crest).toBe(traced.crest);
+    expect(body(once)).toBe(body(streets));
+  });
+});
