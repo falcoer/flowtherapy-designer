@@ -3933,3 +3933,4 @@ body[data-charte-drag='textStyle'] [data-charte-kind='textStyle'] { box-shadow: 
 @media (max-height: 500px) {
   .pal-bar .ch-name { display: none; }
 }
+.attr-pull.ch-hover { color: var(--accent); box-shadow: 0 0 0 3px var(--accent), 0 -2px 14px color-mix(in srgb, var(--accent) 45%, transparent); }

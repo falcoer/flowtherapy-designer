@@ -5723,6 +5723,13 @@ export function App() {
     );
     return () => void (live = false);
   }, [palShown || editOn, libReload]);
+  // une bulle de la palette tenue sur l'onglet des attributs : ils s'ouvrent sous le doigt
+  useEffect(() => {
+    const open = () => setTool(lastEdit.current);
+    window.addEventListener('ftd-open-attrs', open);
+    return () => window.removeEventListener('ftd-open-attrs', open);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const usedGuides = useMemo(() => {
     const out = new Set<number>();
     for (const l of doc.layers) {

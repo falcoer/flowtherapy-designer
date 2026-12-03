@@ -208,15 +208,23 @@ function useBubbleDrag(t: Token, _mode: CharteMode, onTap: () => void, onDrop: (
  * Au lâcher : le champ visé (s'il y en a un) et le point. Sans mouvement, c'est un toucher.
  */
 export function useDragOut(kind: TokenKind | undefined, onTap: () => void, onDrop: (field: UiField | undefined, x: number, y: number) => void) {
-  const st = useRef<{ x: number; y: number; ghost?: HTMLElement; hover?: HTMLElement | null; id: number } | null>(null);
+  // suivi sur la fenêtre : le glisser survit à la rangée qui se range quand les attributs s'ouvrent sous le doigt
+  const st = useRef<{ x: number; y: number; ghost?: HTMLElement; hover?: HTMLElement | null; id: number; el: HTMLElement; off: () => void; pull?: number; pullEl?: HTMLElement | null } | null>(null);
+  const cb = useRef({ onTap, onDrop });
+  cb.current = { onTap, onDrop };
   const end = () => {
     const s = st.current;
     st.current = null;
-    s?.ghost?.remove();
-    s?.hover?.classList.remove('ch-hover');
+    if (!s) return;
+    s.off();
+    window.clearTimeout(s.pull);
+    s.pullEl?.classList.remove('ch-hover');
+    s.ghost?.remove();
+    s.hover?.classList.remove('ch-hover');
     delete document.body.dataset.charteDrag;
   };
-  useEffect(() => end, []);
+  // démonté en plein glisser (la palette a laissé la place aux attributs) : le glisser continue
+  useEffect(() => () => void (st.current && !st.current.ghost && end()), []);
   // les champs s'emboîtent (le bord entier contient son épaisseur) : le plus proche qui accepte ce type
   const fieldAt = (x: number, y: number) => {
     if (!kind) return null;
@@ -224,43 +232,62 @@ export function useDragOut(kind: TokenKind | undefined, onTap: () => void, onDro
     while (el && el.dataset.charteKind !== kind) el = el.parentElement?.closest<HTMLElement>('[data-charte-field]') ?? null;
     return el;
   };
+  const move = (e: PointerEvent) => {
+    const s = st.current;
+    if (!s || s.id !== e.pointerId) return;
+    if (!s.ghost) {
+      if (Math.hypot(e.clientX - s.x, e.clientY - s.y) < 7) return;
+      const face = s.el.querySelector('.ch-face');
+      const g = document.createElement('div');
+      g.className = 'ch-ghost';
+      if (face) g.appendChild(face.cloneNode(true));
+      document.body.appendChild(g);
+      s.ghost = g;
+      if (kind) document.body.dataset.charteDrag = kind;
+    }
+    s.ghost.style.transform = `translate(${e.clientX - 22}px, ${e.clientY - 22}px)`;
+    const h = fieldAt(e.clientX, e.clientY);
+    if (h !== s.hover) {
+      s.hover?.classList.remove('ch-hover');
+      h?.classList.add('ch-hover');
+      s.hover = h;
+    }
+    // tenue sur l'onglet des attributs : ils s'ouvrent, on lâche ensuite sur le champ voulu
+    const pull = kind ? (document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.attr-pull:not(.open)') ?? null) : null;
+    if (pull !== s.pullEl) {
+      s.pullEl?.classList.remove('ch-hover');
+      window.clearTimeout(s.pull);
+      s.pullEl = pull;
+      if (pull) {
+        pull.classList.add('ch-hover');
+        s.pull = window.setTimeout(() => window.dispatchEvent(new CustomEvent('ftd-open-attrs')), 450);
+      }
+    }
+  };
+  const up = (e: PointerEvent) => {
+    const s = st.current;
+    if (!s || s.id !== e.pointerId) return;
+    const dragged = !!s.ghost;
+    const h = dragged ? fieldAt(e.clientX, e.clientY) : null;
+    end();
+    if (!dragged) cb.current.onTap();
+    else cb.current.onDrop((h?.dataset.charteField as UiField | undefined) ?? undefined, e.clientX, e.clientY);
+  };
+  const cancel = (e: PointerEvent) => st.current?.id === e.pointerId && end();
   return {
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       if (e.button !== 0) return;
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-      st.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
-    },
-    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
-      const s = st.current;
-      if (!s || s.id !== e.pointerId) return;
-      if (!s.ghost) {
-        if (Math.hypot(e.clientX - s.x, e.clientY - s.y) < 7) return;
-        const face = (e.currentTarget as HTMLElement).querySelector('.ch-face');
-        const g = document.createElement('div');
-        g.className = 'ch-ghost';
-        if (face) g.appendChild(face.cloneNode(true));
-        document.body.appendChild(g);
-        s.ghost = g;
-        if (kind) document.body.dataset.charteDrag = kind;
-      }
-      s.ghost.style.transform = `translate(${e.clientX - 22}px, ${e.clientY - 22}px)`;
-      const h = fieldAt(e.clientX, e.clientY);
-      if (h !== s.hover) {
-        s.hover?.classList.remove('ch-hover');
-        h?.classList.add('ch-hover');
-        s.hover = h;
-      }
-    },
-    onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
-      const s = st.current;
-      if (!s) return;
-      const dragged = !!s.ghost;
-      const h = dragged ? fieldAt(e.clientX, e.clientY) : null;
       end();
-      if (!dragged) onTap();
-      else onDrop((h?.dataset.charteField as UiField | undefined) ?? undefined, e.clientX, e.clientY);
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', cancel);
+      const off = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', cancel);
+      };
+      st.current = { x: e.clientX, y: e.clientY, id: e.pointerId, el: e.currentTarget as HTMLElement, off };
     },
-    onPointerCancel: end,
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   };
 }
