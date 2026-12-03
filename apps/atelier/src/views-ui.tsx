@@ -297,8 +297,10 @@ export function ViewRing({ l, map, onChange }: { l: Layer; map: BoxMap; onChange
   const cur = l.view && RING[l.view] !== undefined ? l.view : 'face';
   const go = async (k: string | null) => {
     if (!k) return;
-    want.current = k;
-    if (k === l.view || busy.current) return;
+    // pendant un chargement, on retient seulement la dernière vue demandée
+    if (busy.current) return void (want.current = k);
+    want.current = null;
+    if (k === l.view) return;
     busy.current = true;
     try {
       const p = await turnTo(l, k);
@@ -308,9 +310,13 @@ export function ViewRing({ l, map, onChange }: { l: Layer; map: BoxMap; onChange
       busy.current = false;
     }
   };
-  // une vue demandée pendant un chargement : on y va dès que l'objet a pris la précédente
+  // une vue demandée pendant un chargement : on y va dès que l'objet a pris la précédente (une seule fois, puis oubliée,
+  // pour ne pas contrarier une annulation ou un choix fait ailleurs)
   useEffect(() => {
-    if (!busy.current && want.current && want.current !== l.view && keys.includes(want.current)) void go(want.current);
+    const k = want.current;
+    if (busy.current || !k) return;
+    want.current = null;
+    if (k !== l.view && keys.includes(k)) void go(k);
   });
   const { bind, shown } = useRingDrag(RING[cur]!, polar, (d) => void go(nearestView(keys, d)), () => {
     step.current = 0;
