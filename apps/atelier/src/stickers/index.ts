@@ -21,6 +21,7 @@ import { propeller } from './propeller';
 import { puddle } from './puddle';
 import { rampart, lineOf as rampartLine } from './rampart';
 import { rig } from './rig';
+import { withSections } from './sections';
 import { views } from './turn';
 import { wave as waveStraight, lineOf as waveLine } from './wave';
 
@@ -48,6 +49,8 @@ export const FORM_GENERATORS: Generator[] = [vagueEstampe, plume];
 for (const g of FORM_GENERATORS) SHAPE_GENERATORS[g.kind] = g;
 
 const byKind = new Map([...GENERATORS, ...ANIMATORS, ...Object.values(SHAPE_GENERATORS), rig].map((g) => [g.kind, g]));
+// les formes riches en réglages : une section par partie réglable dans l'onglet Forme
+for (const g of byKind.values()) withSections(g);
 /** Générateur qui anime une sorte d'objet (« text », ou une forme : « shape:drop »), s'il y en a un. */
 export const animatorFor = (kind: string): Generator | undefined => ANIMATORS.find((g) => g.on === kind);
 /** Générateur d'un sticker ; absent si la composition vient d'une version qui en connaît d'autres. */

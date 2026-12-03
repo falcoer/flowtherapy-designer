@@ -1313,6 +1313,13 @@ function DepthGlyph({ k }: { k: 'bevel' | 'extrude' }) {
  * Réglages d'un sticker. Avec un geste posé (`act`) : les réglages propres à ce geste, gardés dans le geste posé,
  * et son rythme s'il tourne en boucle. Sans : les réglages de la forme, communs à toute la vidéo.
  */
+/** Nom d'un réglage dans sa section, sans redire la section (« Largeur des tours » dans Tours → « Largeur »). */
+function shortName(name: string, section: string): string {
+  const head = section.split(' ')[0]!.toLowerCase();
+  const out = name.replace(new RegExp(`\\s+(?:des |du |de la |de l’|de l'|d’)?${head.replace(/s$/, '')}s?$`, 'i'), '');
+  return out && out !== name ? out : name;
+}
+
 function AnimRows({ l, doc, anim: base, act, live, patch, sections }: { l: Layer; doc: Doc; anim: Anim; act: Act | null; live: (p: Partial<Layer>) => void; patch: (p: Partial<Layer>, history?: boolean) => void; sections?: boolean }) {
   const gen = generatorOf(base);
   const gesture = act ? gen?.gestures(base).find((g) => g.id === act.g) : undefined;
@@ -1436,7 +1443,7 @@ function AnimRows({ l, doc, anim: base, act, live, patch, sections }: { l: Layer
               {titled && <span className="ap-psec-t">{name}</span>}
               <div className="cp-attrs ap-attrs">
                 {name === GENERAL && presetDial}
-                {ps.map(row)}
+                {ps.map((p) => row(titled ? { ...p, name: shortName(p.name, name) } : p))}
               </div>
             </div>
           ),

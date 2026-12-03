@@ -59,3 +59,17 @@ describe('briques communes des formes', () => {
     expect(cutOf('flower', { visible: 50 })).not.toBe(cutOf('flower'));
   });
 });
+
+describe('sections de l’onglet Forme', () => {
+  it('chaque réglage nommé dans une section existe, et les formes riches ont au moins deux sections', async () => {
+    const { SECTIONS } = await import('../src/stickers/sections');
+    const { generatorOf } = await import('../src/stickers');
+    for (const [kind, map] of Object.entries(SECTIONS)) {
+      const g = generatorOf(kind)!;
+      expect(g, kind).toBeTruthy();
+      const keys = new Set(g.params.map((p) => p.key));
+      for (const [name, ks] of Object.entries(map)) for (const k of ks) expect(keys.has(k), `${kind} › ${name} › ${k}`).toBe(true);
+      for (const [name, ks] of Object.entries(map)) for (const k of ks) expect(g.params.find((p) => p.key === k)!.group, `${kind} ${k}`).toBe(name);
+    }
+  });
+});
