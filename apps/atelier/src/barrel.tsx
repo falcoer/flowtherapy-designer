@@ -7,10 +7,19 @@ import { createPortal } from 'react-dom';
  * à droite s'ouvre vers la gauche et le bas). Le choix en cours est dans la loupe, au milieu de l'arc.
  * Tourner le doigt autour du cercle fait tourner le barillet comme un potard : sens des aiguilles d'une
  * montre = suivant. Toucher sans glisser passe au suivant.
+ *
+ * Le défilement suit le chemin du doigt le long du tour (en pixels), pas l'angle : un même geste fait le même nombre
+ * de crans que le doigt soit sur la bande, plus loin ou plus près du cercle. Sur la bande, les choix suivent le
+ * doigt. Seul le barillet se redessine pendant le geste (pas l'écran qui le porte), une fois par image au plus.
  */
 
 /** Où le barillet s'ouvre : centre et taille du cercle tenu, direction du milieu de l'arc, rayon et ouverture. */
 export type BarrelAt = { cx: number; cy: number; d: number; mid: number; span: number; r: number };
+
+/** Place continue sous la loupe pendant le geste, que le barillet ouvert écoute sans redessiner l'écran qui le porte. */
+export type BarrelLive = { pos: number; subs: Set<(pos: number) => void> };
+/** Le barillet ouvert : où il s'ouvre, et la place sous la loupe (`pos` = au moment où on lit). */
+export type BarrelOpen = { at: BarrelAt; live: BarrelLive; pos: number };
 
 const DEG = Math.PI / 180;
 /** Marge gardée au bord de l'écran. */
@@ -78,8 +87,15 @@ export function useBarrel(n: number, value: number, onPick: (i: number) => void,
   pick.current = onPick;
   const cur = useRef(value);
   cur.current = value;
-  const drag = useRef<{ id: number; at: BarrelAt; pos: number; p0: number; prev: number | null; moved: boolean } | null>(null);
-  const [open, setOpen] = useState<{ at: BarrelAt; pos: number } | null>(null);
+  const drag = useRef<{ id: number; at: BarrelAt; pos: number; p0: number; prev: { x: number; y: number } | null; moved: boolean; raf: number } | null>(null);
+  const live = useRef<BarrelLive>({ pos: 0, subs: new Set() });
+  const [open, setOpen] = useState<{ at: BarrelAt; live: BarrelLive } | null>(null);
+  // la place sous la loupe va au barillet ouvert une fois par image
+  const show = () => {
+    const d = drag.current;
+    if (d) d.raf = 0;
+    live.current.subs.forEach((f) => f(live.current.pos));
+  };
   const go = (k: number) => {
     if (!n) return;
     const c = Math.max(0, Math.min(n - 1, k));
@@ -106,6 +122,7 @@ export function useBarrel(n: number, value: number, onPick: (i: number) => void,
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     drag.current = null;
+    if (d.raf) cancelAnimationFrame(d.raf);
     if (wait.current) clearTimeout(wait.current.t);
     wait.current = null;
     setOpen(null);
@@ -120,36 +137,44 @@ export function useBarrel(n: number, value: number, onPick: (i: number) => void,
       const r = e.currentTarget.getBoundingClientRect();
       const at = aimBarrel(r.left + r.width / 2, r.top + r.height / 2, r.width, item);
       const pos = Math.max(0, cur.current);
-      drag.current = { id: e.pointerId, at, pos, p0: pos, prev: null, moved: false };
-      setOpen({ at, pos });
+      drag.current = { id: e.pointerId, at, pos, p0: pos, prev: null, moved: false, raf: 0 };
+      live.current = { pos, subs: new Set() };
+      setOpen({ at, live: live.current });
     },
     onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
       const d = drag.current;
       if (!d || d.id !== e.pointerId) return;
-      const dx = e.clientX - d.at.cx;
-      const dy = e.clientY - d.at.cy;
-      // près du centre l'angle n'a pas de sens : on attend que le doigt s'en écarte
-      if (Math.hypot(dx, dy) < Math.max(12, d.at.d * 0.3)) {
-        d.prev = null;
-        return;
+      // tous les points du doigt depuis le dernier événement (un écran chargé en regroupe plusieurs)
+      const pts = (e.nativeEvent.getCoalescedEvents?.() ?? []).map((c) => ({ x: c.clientX, y: c.clientY }));
+      if (!pts.length) pts.push({ x: e.clientX, y: e.clientY });
+      const dead = Math.max(12, d.at.d * 0.3);
+      for (const q of pts) {
+        const dx = q.x - d.at.cx;
+        const dy = q.y - d.at.cy;
+        // près du centre le sens du tour n'a pas de sens : on attend que le doigt s'en écarte
+        if (Math.hypot(dx, dy) < dead) {
+          d.prev = null;
+          continue;
+        }
+        // un doigt qui s'éloigne nettement n'est plus un toucher, même sans avoir tourné
+        if (Math.hypot(dx, dy) > d.at.d) d.moved = true;
+        if (d.prev) {
+          // le chemin parcouru dans le sens du tour (sens des aiguilles d'une montre > 0), quelle que soit la distance au centre
+          const ux = (q.x + d.prev.x) / 2 - d.at.cx;
+          const uy = (q.y + d.prev.y) / 2 - d.at.cy;
+          const ul = Math.hypot(ux, uy) || 1;
+          const ds = ((q.y - d.prev.y) * ux - (q.x - d.prev.x) * uy) / ul;
+          // un écart de deux choix le long du tour fait un cran ; aux bouts le barillet bute (revenir repart aussitôt)
+          d.pos = Math.max(-0.45, Math.min(n - 0.55, d.pos + ds / (item + GAP)));
+          // un doigt qui bouge à peine reste un toucher (passe au suivant au lâcher)
+          if (Math.abs(d.pos - d.p0) > 0.3) d.moved = true;
+        }
+        d.prev = q;
       }
-      const a = Math.atan2(dy, dx);
-      // un doigt qui s'éloigne nettement n'est plus un toucher, même sans avoir tourné
-      if (Math.hypot(dx, dy) > d.at.d) d.moved = true;
-      if (d.prev != null) {
-        let da = a - d.prev;
-        if (da > Math.PI) da -= 2 * Math.PI;
-        else if (da < -Math.PI) da += 2 * Math.PI;
-        // le barillet suit le doigt : un tour d'arc égal à l'écart de deux choix fait un cran
-        const p = d.pos + (da * d.at.r) / (item + GAP);
-        d.pos = Math.max(-0.45, Math.min(n - 0.55, p));
-        // un doigt qui bouge à peine reste un toucher (passe au suivant au lâcher)
-        if (Math.abs(d.pos - d.p0) > 0.3) d.moved = true;
-        if (!d.moved) return void (d.prev = a);
-        hold(Math.round(d.pos));
-        setOpen({ at: d.at, pos: d.pos });
-      }
-      d.prev = a;
+      if (!d.moved) return;
+      hold(Math.round(d.pos));
+      live.current.pos = d.pos;
+      if (!d.raf) d.raf = requestAnimationFrame(show);
     },
     onPointerUp: end,
     onPointerCancel: end,
@@ -165,7 +190,9 @@ export function useBarrel(n: number, value: number, onPick: (i: number) => void,
     },
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   };
-  return { bind, open, held: !!open };
+  // `pos` se lit au rendu ; le barillet ouvert, lui, suit la place à chaque image
+  const opened: BarrelOpen | null = open ? { ...open, pos: live.current.pos } : null;
+  return { bind, open: opened, held: !!open };
 }
 
 /**
@@ -173,15 +200,23 @@ export function useBarrel(n: number, value: number, onPick: (i: number) => void,
  * `render(i)` dessine le choix i ; `className` règle la taille et l'allure des choix selon le réglage.
  */
 export function Barrel({ open, n, value, item, render, name, className }: {
-  open: { at: BarrelAt; pos: number };
+  open: BarrelOpen;
   n: number;
   value: number;
   item: number;
   render: (i: number) => ReactNode;
-  name: ReactNode;
+  /** Le nom à montrer : fixe, ou celui du choix `i` sous la loupe. */
+  name: ReactNode | ((i: number) => ReactNode);
   className?: string;
 }) {
-  const { at, pos } = open;
+  const { at } = open;
+  const [pos, setPos] = useState(open.live.pos);
+  useEffect(() => {
+    const f = (p: number) => setPos(p);
+    open.live.subs.add(f);
+    setPos(open.live.pos);
+    return () => void open.live.subs.delete(f);
+  }, [open.live]);
   const lens = lensOf(at.d);
   const half = at.span / 2;
   const pt = (a: number, r = at.r) => [at.cx + r * Math.cos(a), at.cy + r * Math.sin(a)] as const;
@@ -221,7 +256,7 @@ export function Barrel({ open, n, value, item, render, name, className }: {
       </svg>
       <span className="br-lens" style={{ left: lx, top: ly, width: lens, height: lens }} />
       {items}
-      <b className="br-name" style={{ left: nx, top: ny }}>{name}</b>
+      <b className="br-name" style={{ left: nx, top: ny }}>{typeof name === 'function' ? name(Math.max(0, Math.min(n - 1, Math.round(pos)))) : name}</b>
     </div>,
     document.body,
   );

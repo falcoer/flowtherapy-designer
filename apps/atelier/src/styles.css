@@ -3484,6 +3484,8 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .lib-thumb.oriented img { inset: 4% 6% auto; height: 81%; object-position: center bottom; z-index: 1; }
 .lib-thumb img.mirror { transform: scaleX(-1); }
 .view-ring svg { overflow: visible; }
+/* la bande se prend au doigt n'importe où, pas seulement par la poignée */
+.vr-grip { fill: none; stroke: transparent; stroke-width: 26px; stroke-linejoin: round; pointer-events: stroke; touch-action: none; cursor: grab; }
 .vr-mark { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; padding: 0; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 60%, #000); background: #fff; pointer-events: auto; cursor: pointer; }
 .vr-mark::after { content: ''; position: absolute; inset: -10px; border-radius: 50%; }
 .vr-mark.far { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-width: 1.5px; }

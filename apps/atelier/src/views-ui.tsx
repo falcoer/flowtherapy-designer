@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { BoxMap } from './gradient-ui';
 import { RingBand, ringMid, RING_BOX } from './ring-icon';
 import type { Layer } from './model';
@@ -182,15 +182,6 @@ function ringOnGround(map: BoxMap) {
     const t = (deg * Math.PI) / 180;
     return { x: c.x + ax.x * Math.sin(t) + b.x * Math.cos(t), y: c.y + ax.y * Math.sin(t) + b.y * Math.cos(t) };
   };
-  // angle d'un point de l'écran : on résout p − c = ax·sin + b·cos
-  const angleOf = (x: number, y: number) => {
-    const dx = x - c.x;
-    const dy = y - c.y;
-    const det = ax.x * b.y - ax.y * b.x || 1e-6;
-    const s = (dx * b.y - dy * b.x) / det;
-    const co = (ax.x * dy - ax.y * dx) / det;
-    return ((Math.atan2(s, co) * 180) / Math.PI + 360) % 360;
-  };
   // l'anneau-icône (repère 100 × 30) posé sur l'ellipse du sol : x → grand axe, y → petit axe
   const sx = { x: ax.x / RING_BOX.rx, y: ax.y / RING_BOX.rx };
   const sy = { x: b.x / RING_BOX.ry, y: b.y / RING_BOX.ry };
@@ -200,8 +191,96 @@ function ringOnGround(map: BoxMap) {
     const q = ringMid(deg);
     return { x: c.x + sx.x * (q.x - RING_BOX.cx) + sy.x * (q.y - RING_BOX.cy), y: c.y + sx.y * (q.x - RING_BOX.cx) + sy.y * (q.y - RING_BOX.cy) };
   };
-  return { c, at, angleOf, m, mark };
+  // l'ellipse du milieu de la bande (là où passent la poignée et les marques), dans le repère de l'icône
+  const mx = ringMid(90).x - RING_BOX.cx;
+  const my0 = (ringMid(0).y + ringMid(180).y) / 2;
+  const myr = ringMid(0).y - my0;
+  const det = sx.x * sy.y - sx.y * sy.x || 1e-6;
+  /**
+   * Un point de l'écran ramené sur l'ellipse de la bande : son angle (degrés, 0 devant, 90 à droite) et sa distance
+   * au centre (1 = sur la bande). Même ellipse que la poignée : un doigt posé sur la bande la retrouve sous lui.
+   */
+  const polar = (x: number, y: number) => {
+    const dx = x - c.x;
+    const dy = y - c.y;
+    const qx = (dx * sy.y - dy * sy.x) / det;
+    const qy = (sx.x * dy - sx.y * dx) / det + RING_BOX.cy - my0;
+    const s = qx / mx;
+    const co = qy / myr;
+    return { deg: ((Math.atan2(s, co) * 180) / Math.PI + 360) % 360, r: Math.hypot(s, co) };
+  };
+  const angleOf = (x: number, y: number) => polar(x, y).deg;
+  // le tracé de la bande à l'écran, pour la prendre au doigt n'importe où
+  const path = Array.from({ length: 49 }, (_, i) => {
+    const p = mark(i * 7.5);
+    return `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+  }).join('') + 'Z';
+  return { c, at, angleOf, polar, path, m, mark };
 }
+
+/**
+ * Geste commun des anneaux au sol : on prend la poignée ou la bande n'importe où, et l'angle suit le tour du doigt
+ * (en relatif : rien ne saute quand on pose le doigt à côté de la poignée). Près du centre l'angle n'a pas de sens :
+ * le doigt qui y passe ne fait rien tourner, et reprend où il en était en ressortant. Les tours s'appliquent une fois
+ * par image au plus, pour que l'objet suive sans retard qui s'accumule ; le dernier s'applique toujours au lâcher.
+ */
+function useRingDrag(cur: number, polar: (x: number, y: number) => { deg: number; r: number }, onTurn: (deg: number) => void, onStart: () => void) {
+  const st = useRef<{ id: number; deg: number; prev: number | null; raf: number; sent: number } | null>(null);
+  const [shown, setShown] = useState<number | null>(null);
+  const turn = useRef(onTurn);
+  turn.current = onTurn;
+  const flush = () => {
+    const s = st.current;
+    if (!s) return;
+    s.raf = 0;
+    if (s.sent !== s.deg) turn.current((s.sent = s.deg));
+  };
+  const end = (e: React.PointerEvent) => {
+    const s = st.current;
+    if (!s || s.id !== e.pointerId) return;
+    if (s.raf) cancelAnimationFrame(s.raf);
+    flush();
+    st.current = null;
+    setShown(null);
+  };
+  const bind = {
+    onPointerDown: (e: React.PointerEvent<Element>) => {
+      if (e.button) return;
+      e.stopPropagation();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      onStart();
+      const p = polar(e.clientX, e.clientY);
+      st.current = { id: e.pointerId, deg: cur, prev: p.r > 0.35 ? p.deg : null, raf: 0, sent: cur };
+      setShown(cur);
+    },
+    onPointerMove: (e: React.PointerEvent<Element>) => {
+      const s = st.current;
+      if (!s || s.id !== e.pointerId) return;
+      const p = polar(e.clientX, e.clientY);
+      if (p.r < 0.35) return void (s.prev = null);
+      if (s.prev != null) {
+        let da = p.deg - s.prev;
+        if (da > 180) da -= 360;
+        else if (da < -180) da += 360;
+        s.deg = (((s.deg + da) % 360) + 360) % 360;
+        setShown(s.deg);
+        if (!s.raf) s.raf = requestAnimationFrame(flush);
+      }
+      s.prev = p.deg;
+    },
+    onPointerUp: end,
+    onPointerCancel: end,
+    onLostPointerCapture: end,
+  };
+  return { bind, shown };
+}
+
+/** La bande prise au doigt : un tracé invisible et épais le long de l'anneau. */
+const RingGrip = ({ path, bind }: { path: string; bind: ReturnType<typeof useRingDrag>['bind'] }) => (
+  <svg className="vr-grip-svg">
+    <path className="vr-grip" d={path} {...bind} />
+  </svg>
+);
 
 /**
  * L'anneau en perspective posé sous une illustration orientée : un cercle au sol vu de biais, avec une marque par vue
@@ -209,15 +288,17 @@ function ringOnGround(map: BoxMap) {
  * se tourne vers la vue la plus proche. Les vues de gauche qui manquent se tirent en miroir de celles de droite.
  */
 export function ViewRing({ l, map, onChange }: { l: Layer; map: BoxMap; onChange: (p: Partial<Layer>, history: boolean) => void }) {
-  const [drag, setDrag] = useState<number | null>(null);
   const busy = useRef(false);
   const step = useRef(0);
+  // la vue voulue : si une autre est en cours de chargement, elle s'applique juste après (le geste ne se perd pas)
+  const want = useRef<string | null>(null);
   const keys = ringViews(l);
-  if (keys.length < 2) return null;
-  const { c, angleOf, m, mark } = ringOnGround(map);
+  const { c, polar, path, m, mark } = ringOnGround(map);
   const cur = l.view && RING[l.view] !== undefined ? l.view : 'face';
   const go = async (k: string | null) => {
-    if (!k || k === l.view || busy.current) return;
+    if (!k) return;
+    want.current = k;
+    if (k === l.view || busy.current) return;
     busy.current = true;
     try {
       const p = await turnTo(l, k);
@@ -227,7 +308,16 @@ export function ViewRing({ l, map, onChange }: { l: Layer; map: BoxMap; onChange
       busy.current = false;
     }
   };
-  const h = mark(drag ?? RING[cur]!);
+  // une vue demandée pendant un chargement : on y va dès que l'objet a pris la précédente
+  useEffect(() => {
+    if (!busy.current && want.current && want.current !== l.view && keys.includes(want.current)) void go(want.current);
+  });
+  const { bind, shown } = useRingDrag(RING[cur]!, polar, (d) => void go(nearestView(keys, d)), () => {
+    step.current = 0;
+    want.current = null;
+  });
+  if (keys.length < 2) return null;
+  const h = mark(shown ?? RING[cur]!);
   return (
     <div className="grad-overlay view-ring">
       <svg>
@@ -236,6 +326,7 @@ export function ViewRing({ l, map, onChange }: { l: Layer; map: BoxMap; onChange
           <RingBand half="front" />
         </g>
       </svg>
+      <RingGrip path={path} bind={bind} />
       {Object.keys(RING).map((k) => {
         const p = mark(RING[k]!);
         const ok = keys.includes(k);
@@ -254,25 +345,7 @@ export function ViewRing({ l, map, onChange }: { l: Layer; map: BoxMap; onChange
           />
         );
       })}
-            <div
-        className="vr-handle"
-        style={{ left: h.x, top: h.y }}
-        title="Glisser autour de l’anneau pour tourner l’objet"
-        onPointerDown={(e) => {
-          e.stopPropagation();
-          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-          step.current = 0;
-          setDrag(RING[cur]!);
-        }}
-        onPointerMove={(e) => {
-          if (drag === null) return;
-          const d = angleOf(e.clientX, e.clientY);
-          setDrag(d);
-          void go(nearestView(keys, d));
-        }}
-        onPointerUp={() => setDrag(null)}
-        onPointerCancel={() => setDrag(null)}
-      >
+      <div className="vr-handle" style={{ left: h.x, top: h.y }} title="Glisser autour de l’anneau pour tourner l’objet" {...bind}>
         <span style={{ transform: `rotate(${Math.atan2(h.y - c.y, h.x - c.x)}rad)` }} />
       </div>
     </div>
@@ -285,14 +358,14 @@ export function ViewRing({ l, map, onChange }: { l: Layer; map: BoxMap; onChange
  * les marques des quatre côtés y ramènent d'un toucher. Un tour de poignée fait un seul pas d'annulation.
  */
 export function SpinRing({ deg, map, onChange }: { deg: number; map: BoxMap; onChange: (deg: number, history: boolean) => void }) {
-  const [drag, setDrag] = useState<number | null>(null);
   const step = useRef(0);
-  const { c, angleOf, m, mark } = ringOnGround(map);
+  const { c, polar, path, m, mark } = ringOnGround(map);
   const go = (d: number) => {
     const v = ((Math.round(d) % 360) + 360) % 360;
     if (v !== deg) onChange(v, step.current++ === 0);
   };
-  const h = mark(drag ?? deg);
+  const { bind, shown } = useRingDrag(deg, polar, go, () => (step.current = 0));
+  const h = mark(shown ?? deg);
   const SIDES: Array<[number, string]> = [[0, 'De face'], [90, 'De profil'], [180, 'De dos'], [270, 'De profil, de l’autre côté']];
   return (
     <div className="grad-overlay view-ring">
@@ -302,6 +375,7 @@ export function SpinRing({ deg, map, onChange }: { deg: number; map: BoxMap; onC
           <RingBand half="front" />
         </g>
       </svg>
+      <RingGrip path={path} bind={bind} />
       {SIDES.map(([a, name]) => {
         const p = mark(a);
         return (
@@ -318,25 +392,7 @@ export function SpinRing({ deg, map, onChange }: { deg: number; map: BoxMap; onC
           />
         );
       })}
-      <div
-        className="vr-handle"
-        style={{ left: h.x, top: h.y }}
-        title="Glisser autour de l’anneau pour tourner l’objet"
-        onPointerDown={(e) => {
-          e.stopPropagation();
-          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-          step.current = 0;
-          setDrag(deg);
-        }}
-        onPointerMove={(e) => {
-          if (drag === null) return;
-          const d = angleOf(e.clientX, e.clientY);
-          setDrag(d);
-          go(d);
-        }}
-        onPointerUp={() => setDrag(null)}
-        onPointerCancel={() => setDrag(null)}
-      >
+      <div className="vr-handle" style={{ left: h.x, top: h.y }} title="Glisser autour de l’anneau pour tourner l’objet" {...bind}>
         <span style={{ transform: `rotate(${Math.atan2(h.y - c.y, h.x - c.x)}rad)` }} />
       </div>
     </div>

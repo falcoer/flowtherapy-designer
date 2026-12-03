@@ -39,8 +39,6 @@ export function ChoiceDial({ label, items, value, current, none = 'Sur mesure', 
 }) {
   const n = items.length;
   const { bind, open, held } = useBarrel(n, value, onPick, ITEM, false, LAZY);
-  // pendant le geste, le nom suit le choix sous la loupe (il ne s'applique qu'à l'arrêt du doigt)
-  const under = open ? items[Math.max(0, Math.min(n - 1, Math.round(open.pos)))] : undefined;
   const it = value >= 0 ? items[value] : undefined;
   return (
     <div className="cp-dial cp-tint cp-shape" title={title ?? `${label} : tenir et tourner autour pour choisir, toucher pour le suivant`}>
@@ -49,7 +47,8 @@ export function ChoiceDial({ label, items, value, current, none = 'Sur mesure', 
       </button>
       <span className="cp-dial-l">{label}</span>
       <output>{it?.name ?? none}</output>
-      {open && <Barrel open={open} n={n} value={value} item={ITEM} className="br-shape" render={(i) => items[i]!.face} name={under?.name ?? it?.name ?? none} />}
+      {/* pendant le geste, le nom suit le choix sous la loupe (il ne s'applique qu'à l'arrêt du doigt) */}
+      {open && <Barrel open={open} n={n} value={value} item={ITEM} className="br-shape" render={(i) => items[i]!.face} name={(i) => items[i]?.name ?? it?.name ?? none} />}
     </div>
   );
 }
