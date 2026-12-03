@@ -693,7 +693,8 @@ export function CoupePanel({
           <label className="cp-row ap-name" title="Nom de l’objet : c’est lui que montre le pad Objet">
             <span>Nom</span>
             <input
-              key={l.id}
+              // le nom changé ailleurs (annuler, rétablir) refait le champ ; pendant la saisie, il ne bouge pas
+              key={`${l.id}-${l.name}`}
               type="text"
               defaultValue={l.name}
               aria-label="Nom de l’objet"
