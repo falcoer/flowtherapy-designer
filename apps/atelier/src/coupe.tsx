@@ -800,7 +800,6 @@ export function CoupePanel({
     body = (
       <>
         <TextTab key={l.id} text={l.text} locked={!!l.molded} onChange={patchText} typeNow={typeNow === l.id} onTyped={() => setTypeNow(null)} />
-        {side}
         {fxCard}
         {focused && attrsOf(focused)}
         {moldBar}
@@ -813,7 +812,6 @@ export function CoupePanel({
         <div className="ap-shape-row">
           {it && (genOf(l) || l.shape === 'rounded') && <div className={`ap-shape ${l.molded ? 'ap-locked' : ''}`}>{<Attrs bare layer={l} doc={doc} item={{ ...it, locked: false }} patch={patch} />}</div>}
           {animForm}
-          {side}
         </div>
         {fxCard}
         {focused && attrsOf(focused)}
@@ -825,7 +823,6 @@ export function CoupePanel({
       <>
         <div className="ap-shape-row">
           {card('image', 'Filtre')}
-          {side}
         </div>
         {(l.kind === 'photo' || (l.kind === 'shape' && !(l.anim && !['views', 'rig'].includes(l.anim.kind)))) && <ViewRow l={l} patch={patch} onToast={(t) => onToast(t, true)} />}
         {fxCard}
@@ -1087,6 +1084,15 @@ export function CoupePanel({
       </div>
     );
   }
+  // onglet principal : la plaque de l'objet (nom, Proportions libres, Sans surface…) reste en haut à droite du panneau,
+  // les réglages occupent la colonne de gauche quelle que soit leur hauteur
+  if (tab === 'main' && side && body)
+    body = (
+      <div className="ap-with-side">
+        <div className="ap-main-l">{body}</div>
+        {side}
+      </div>
+    );
 
   return (
     <aside className="coupe with-list ap" aria-label={`Attributs de « ${l.name} »`}>
