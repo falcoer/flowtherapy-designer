@@ -3772,3 +3772,10 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .sl-order { position: absolute; left: 2px; top: calc(100% + 8px); width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; background: #fff; color: #7a5cff; box-shadow: 0 0 0 1.5px #7a5cff, 0 1px 4px rgba(0, 0, 0, 0.18); cursor: pointer; touch-action: manipulation; animation: sl-order-in 0.25s ease-out; }
 .sl-order svg { width: 15px; height: 15px; }
 @keyframes sl-order-in { from { transform: scale(0.6); opacity: 0; } }
+
+/* Onglet Forme d'une forme réglable : une plaque par section (Général, puis une par brique : Couronne, Cœur, Part visible…),
+   côte à côte tant que la largeur le permet */
+.ap-shape-row > .ap-psec { flex-direction: column; align-items: stretch; gap: 4px; }
+.ap-psec-t { font: var(--tool-label); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding-left: 2px; }
+.ap-psec > .cp-attrs { max-width: calc(5 * 84px); }
+@media (max-width: 540px) { .ap-shape-row > .ap-psec { flex: 1 1 100%; } .ap-psec > .cp-attrs { max-width: none; } }

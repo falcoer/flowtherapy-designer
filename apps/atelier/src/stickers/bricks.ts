@@ -396,6 +396,8 @@ export const crownParam = (key = 'crown', name = 'Couronne', def = 'spike', read
 /** Valeur d'un réglage de style (un choix), lue comme le panneau la lit. */
 export const choiceOf = (p: Param, a: Anim): string => (p.read ? String(p.read(a)) : typeof a[p.key] === 'string' ? (a[p.key] as string) : String(p.def));
 export const gapParam = (key = 'gap', name = 'Écart', title = 'Distance entre le cœur et la couronne'): Param => ({ key, name, title, type: 'range', min: 0, max: 1, def: 0, reshape: true });
+/** Range un réglage dans la section d'une brique (Param.group). */
+export const inGroup = (group: string, ...ps: Param[]): Param[] => ps.map((p) => ({ ...p, group }));
 /** Taille d'une brique (le cœur, la couronne) : 0,5 = sa taille d'origine. */
 export const sizeParam = (key: string, name: string, title: string, def = 0.5): Param => ({ key, name, title, type: 'range', min: 0, max: 1, def, reshape: true });
 export const lineParam = (key = 'line', name = 'Trait', title = 'Épaisseur des traits (anneau, hachures, traits fins)'): Param => ({ key, name, title, type: 'range', min: 0, max: 1, def: 0.4, reshape: true });
@@ -434,8 +436,8 @@ export function reveal(g: MultiPolygon, whole: MultiPolygon, pct: number, from: 
   return inside(g, keep);
 }
 export const revealParams = (): Param[] => [
-  { key: 'visible', name: 'Visible', title: 'Part visible de la forme, en % (50 : un demi-soleil levant)', type: 'steps', min: 10, max: 100, step: 5, def: 100, reshape: true },
-  { key: 'hide', name: 'Masquer', title: 'Le côté qui disparaît quand la forme n’est pas entière', type: 'choice', def: 'bottom', reshape: true, options: REVEALS },
+  { key: 'visible', name: 'Visible', title: 'Part visible de la forme, en % (50 : un demi-soleil levant)', type: 'steps', min: 10, max: 100, step: 5, def: 100, reshape: true, group: 'Part visible' },
+  { key: 'hide', name: 'Masquer', title: 'Le côté qui disparaît quand la forme n’est pas entière', type: 'choice', def: 'bottom', reshape: true, options: REVEALS, group: 'Part visible' },
 ];
 /**
  * Une forme décrite (`Spec`) qui sait ne montrer qu'une part d'elle-même : ajoute les réglages Visible et Masquer et coupe

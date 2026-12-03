@@ -754,13 +754,7 @@ export function CoupePanel({
   /** Forme d'un sticker (espèce, types de pièces, morphologie) : dans l'onglet Forme ; l'onglet Animation ne garde que les gestes. */
   // un sticker modelé garde sa découpe figée : sa forme ne se règle plus (comme les autres réglages de forme d'un objet modelé)
   const formAnim = l.anim && !l.cut && generatorOf(l.anim) && !generatorOf(l.anim)?.on ? l.anim : undefined;
-  const animForm = formAnim && (
-    <div className="ap-shape ap-anim-form">
-      <div className="cp-attrs ap-attrs">
-        <AnimRows l={l} doc={doc} anim={formAnim} act={null} live={liveAnim} patch={patch} />
-      </div>
-    </div>
-  );
+  const animForm = formAnim && <AnimRows l={l} doc={doc} anim={formAnim} act={null} live={liveAnim} patch={patch} sections />;
 
   // sur écran étroit, les options de l'objet passent dans l'onglet Objet
   const side = narrow ? null : sidePlate;
@@ -1319,7 +1313,7 @@ function DepthGlyph({ k }: { k: 'bevel' | 'extrude' }) {
  * Réglages d'un sticker. Avec un geste posé (`act`) : les réglages propres à ce geste, gardés dans le geste posé,
  * et son rythme s'il tourne en boucle. Sans : les réglages de la forme, communs à toute la vidéo.
  */
-function AnimRows({ l, doc, anim: base, act, live, patch }: { l: Layer; doc: Doc; anim: Anim; act: Act | null; live: (p: Partial<Layer>) => void; patch: (p: Partial<Layer>, history?: boolean) => void }) {
+function AnimRows({ l, doc, anim: base, act, live, patch, sections }: { l: Layer; doc: Doc; anim: Anim; act: Act | null; live: (p: Partial<Layer>) => void; patch: (p: Partial<Layer>, history?: boolean) => void; sections?: boolean }) {
   const gen = generatorOf(base);
   const gesture = act ? gen?.gestures(base).find((g) => g.id === act.g) : undefined;
   // les valeurs lues : celles du geste posé par-dessus celles du sticker
@@ -1416,6 +1410,40 @@ function AnimRows({ l, doc, anim: base, act, live, patch }: { l: Layer; doc: Doc
   const params = gen.params.filter((p) => (act ? gesture?.params?.includes(p.key) : !inGesture.has(p.key)));
   const cur = act?.cycle ?? gen.cycle;
   const note = act && !gesture?.loop ? gen.note?.(a, act.len * tm.period) : undefined;
+  const presetDial =
+    !act && gen.presets?.length ? (
+      <ChoiceDial
+        label={gen.presetName ?? 'Modèle'}
+        items={gen.presets.map((ps) => ({ name: ps.name, face: face(ps.set) }))}
+        value={gen.presets.indexOf(presetOf(gen, a)!)}
+        current={face({})}
+        onPick={(i) => reshape(gen.presets![i]!.set, false)}
+        title={`${gen.presetName ?? 'Modèle'} : glisser pour passer d’un jeu de réglages à l’autre ; chaque réglage s’affine ensuite`}
+      />
+    ) : null;
+  if (sections && !act) {
+    // une plaque par section : « Général » (styles tout prêts et réglages d'ensemble), puis une par brique réglable
+    // (Couronne, Cœur, Part visible…) ; les plaques se rangent côte à côte tant que la largeur le permet
+    const GENERAL = 'Général';
+    const groups = new Map<string, Param[]>([[GENERAL, []]]);
+    for (const p of params) groups.set(p.group ?? GENERAL, [...(groups.get(p.group ?? GENERAL) ?? []), p]);
+    const titled = groups.size > 1;
+    return (
+      <>
+        {[...groups].map(([name, ps]) =>
+          name === GENERAL && !ps.length && !presetDial ? null : (
+            <div key={name} className={`ap-shape ap-anim-form ${titled ? 'ap-psec' : ''}`}>
+              {titled && <span className="ap-psec-t">{name}</span>}
+              <div className="cp-attrs ap-attrs">
+                {name === GENERAL && presetDial}
+                {ps.map(row)}
+              </div>
+            </div>
+          ),
+        )}
+      </>
+    );
+  }
   return (
     <>
       {/* rythme d'un geste en boucle : ce que dure un tour, un battement, en périodes de référence */}
@@ -1434,16 +1462,7 @@ function AnimRows({ l, doc, anim: base, act, live, patch }: { l: Layer; doc: Doc
         </label>
       )}
       {/* jeux de réglages tout prêts (espèces) : en premier, ils posent d'un coup la forme qu'on affine ensuite */}
-      {!act && gen.presets?.length ? (
-        <ChoiceDial
-          label={gen.presetName ?? 'Modèle'}
-          items={gen.presets.map((ps) => ({ name: ps.name, face: face(ps.set) }))}
-          value={gen.presets.indexOf(presetOf(gen, a)!)}
-          current={face({})}
-          onPick={(i) => reshape(gen.presets![i]!.set, false)}
-          title={`${gen.presetName ?? 'Modèle'} : glisser pour passer d’un jeu de réglages à l’autre ; chaque réglage s’affine ensuite`}
-        />
-      ) : null}
+      {presetDial}
       {params.map(row)}
       {note && <p className="cp-note cp-legend">{note}</p>}
       {act && !gesture?.loop && !params.length && !note && <p className="cp-note cp-legend">Ce geste n’a pas de réglage : sa place et sa durée se règlent sur sa ligne.</p>}
