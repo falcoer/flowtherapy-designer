@@ -3699,6 +3699,8 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .fan-stacked { flex-direction: column; flex-wrap: nowrap; gap: 0; padding: 4px; transform: translateY(-34px); max-height: calc(100dvh - 140px); width: max-content; max-width: calc(100vw - 96px); }
 .fan-stacked .fan-col { display: flex; align-items: flex-start; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; min-height: 0; flex: 1 1 auto; padding-right: 56px; touch-action: pan-x pan-y; }
 .fan-stacked .fan-col::-webkit-scrollbar { display: none; }
+/* la même boîte pour Couper, Modeler et Décorer, même avec peu de choix */
+.fan-stacked .fan-col { min-width: min(407px, calc(100vw - 80px)); min-height: 250px; }
 .fan-fam { flex: none; display: flex; flex-direction: column; align-items: flex-start; }
 .fan-cells { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, auto); }
 .fan-fam + .fan-fam .fan-cells { border-left: 1px solid var(--line); }
@@ -3709,7 +3711,11 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .fan-head > span { position: absolute; left: 24px; bottom: 6px; transform-origin: left bottom; transform: rotate(-45deg); white-space: nowrap; font-size: 10px; line-height: 1; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .fan-head.flat { height: auto; padding: 6px 12px 2px; font-size: 10px; line-height: 1.2; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .fan-stacked .fan-tools { flex: none; margin-top: 4px; padding: 2px 0 0; border-top: 2px solid var(--line); background: color-mix(in srgb, var(--accent-soft) 35%, transparent); border-radius: 0 0 18px 18px; }
-.fan-stacked .fan-tools { display: flex; align-items: stretch; }
+.fan-stacked .fan-tools { display: flex; align-items: stretch; min-height: 60px; }
+/* un élément à outils vient d'être choisi : le cadre invite à choisir l'outil */
+.fan-stacked .fan-tools.ask { box-shadow: inset 0 0 0 2px var(--accent); animation: fan-ask 1.1s ease-in-out infinite; }
+@keyframes fan-ask { 50% { box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 14px 2px color-mix(in srgb, var(--accent) 45%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .fan-stacked .fan-tools.ask { animation: none; } }
 .fan-stacked .fan-tools .fan-head { width: 64px; height: auto; min-height: 56px; flex: none; }
 .fan-stacked .fan-trow { display: flex; gap: 2px; justify-content: flex-end; flex: 1; }
 @media (max-width: 600px) {

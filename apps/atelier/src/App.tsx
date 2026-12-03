@@ -6702,9 +6702,10 @@ export function App() {
               onActivate={() => setTool('cut')}
               face={<Icon name={blade} />}
               title={`Couper (C) : ${blade === 'scalpel' ? 'Scalpel' : 'Ciseaux'}`}
+              toolsLabel="Outil"
               items={[
-                { key: 'scissors', icon: <Icon name="scissors" />, label: 'Ciseaux', hint: 'Trace un contour : le morceau se détache', on: blade === 'scissors' },
-                { key: 'scalpel', icon: <Icon name="scalpel" />, label: 'Scalpel', hint: 'Trace un contour : le morceau reste en place, lié à son objet', on: blade === 'scalpel' },
+                { key: 'scissors', icon: <Icon name="scissors" />, label: 'Ciseaux', hint: 'Trace un contour : le morceau se détache', group: 'Couper', on: blade === 'scissors' },
+                { key: 'scalpel', icon: <Icon name="scalpel" />, label: 'Scalpel', hint: 'Trace un contour : le morceau reste en place, lié à son objet', group: 'Couper', on: blade === 'scalpel' },
               ]}
               onPick={(k) => {
                 setTool('cut');
@@ -6718,7 +6719,8 @@ export function App() {
               onActivate={() => setTool('mold')}
               face={MOLD_MODES.find((m) => m.key === (swash.mode ?? 'mold'))!.icon}
               title={`Modeler (G) : ${MOLD_MODES.find((m) => m.key === (swash.mode ?? 'mold'))!.label}`}
-              items={MOLD_MODES.map((m) => ({ ...m, label: m.key === 'mold' ? 'Contour' : m.label, on: (swash.mode ?? 'mold') === m.key }))}
+              toolsLabel="Outil"
+              items={MOLD_MODES.map((m) => ({ ...m, group: 'Modeler', label: m.key === 'mold' ? 'Contour' : m.label, on: (swash.mode ?? 'mold') === m.key }))}
               onPick={(k) => {
                 setTool('mold');
                 setSwash({ ...swash, mode: k as 'mold' | 'orn' | 'relief' });
@@ -6729,10 +6731,11 @@ export function App() {
               className={`tb-fam ${tool === 'paint' || tool === 'stamp' ? 'on' : ''}`}
               active={tool === 'paint' || tool === 'stamp'}
               onActivate={() => setTool(lastDeposit.current)}
+              toolsLabel="Outil"
               face={<Icon name={decorFace} />}
               title={`Décorer (B, S) : ${elDef.name}, ${tool === 'stamp' ? 'Tampon' : (elToolDef?.label ?? 'Pinceau')}`}
               items={[
-                ...elements.filter((d) => d.id === elDef.id || !elStore?.hidden.includes(d.id)).map((d) => ({ key: `el:${d.id}`, icon: <Icon name={d.icon} />, label: d.name, hint: d.hint, group: d.family, stay: depositTools.length > 1, on: elDef.id === d.id })),
+                ...elements.filter((d) => d.id === elDef.id || !elStore?.hidden.includes(d.id)).map((d) => ({ key: `el:${d.id}`, icon: <Icon name={d.icon} />, label: d.name, hint: d.hint, group: d.family, ask: (d.tools?.length ?? 1) + (STAMPABLE.includes(d.base) ? 1 : 0) > 1, on: elDef.id === d.id })),
                 ...(depositTools.length > 1 ? depositTools.map((t) => ({ key: `tool:${t.key}`, icon: <Icon name={decorDrop ? `${t.key === 'stamp' ? 'stamp' : t.key === 'roller' ? 'brush-roller' : 'brush'}+${decorDrop}` : t.icon} />, label: t.label, hint: t.hint, group: 'Outil', row: true, on: t.key === 'stamp' ? tool === 'stamp' : tool === 'paint' && (elToolDef?.key ?? 'brush') === t.key })) : []),
               ]}
               onPick={(k) => {
@@ -8040,9 +8043,9 @@ export function App() {
           {tool === 'material' && !sel && <div className="status">Sélectionne une photo ou une forme pour choisir sa matière</div>}
           {(tool === 'transform' || tool === 'coat' || tool === 'filter') && !sel && <div className="status">Sélectionne une photo ou une forme pour la modifier</div>}
           {!sel && tool === 'cut' && magnet && <div className="status">Sélectionne une image : ses contours guideront les ciseaux</div>}
-          {sel && (
+          {sel && !((tool === 'paint' || tool === 'stamp') && sel.front && needsSupport) && (
             <div className="status">
-              {tool === 'paint' && `Peinture dans « ${sel.name} »`}
+              {tool === 'paint' && !(sel.front && needsSupport) && `Peinture dans « ${sel.name} »`}
               {tool === 'stamp' && `Tampon « ${stampOf(stampId).name} » dans « ${sel.name} » : touche pour imprimer, ${stampSow ? 'glisse pour semer' : 'glisse pour essuyer'}`}
               {tool === 'cut' && subjectOn && subject.current && subjectStatus(sel)}
               {tool === 'cut' &&
