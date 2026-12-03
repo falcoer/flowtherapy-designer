@@ -442,8 +442,10 @@ const heartSpec = (): Spec => ({
   },
   sig: { input: 'closed', extent: 'inside', rules: ['notched'] },
   read: (a, g) => {
-    const tip = g.corners.filter((c) => c.convex).sort((x, y) => y.turn - x.turn)[0];
-    const notch = g.corners.filter((c) => !c.convex).sort((x, y) => y.turn - x.turn)[0];
+    // l'axe du creux à la pointe, lu sur la silhouette ; à défaut, les coins
+    const sure = g.heart.score >= 0.5;
+    const tip = sure ? g.heart.tip : g.corners.filter((c) => c.convex).sort((x, y) => y.turn - x.turn)[0];
+    const notch = sure ? g.heart.cleft : g.corners.filter((c) => !c.convex).sort((x, y) => y.turn - x.turn)[0];
     const c = centroid(g.pts);
     const from = notch ?? c;
     const set: Partial<Anim> = {};
