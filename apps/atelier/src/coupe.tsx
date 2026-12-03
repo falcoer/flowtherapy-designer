@@ -300,6 +300,7 @@ const tabOfSec = (sec?: Section): AttrTab => (sec === 'support' || sec === 'coat
 export function CoupePanel({
   list,
   level,
+  tip,
   patchText,
   unmold,
   group,
@@ -334,6 +335,8 @@ export function CoupePanel({
   onLibDrop?: (p: SlotPayload, from: Layer, x: number, y: number, name: string) => boolean;
   /** Onglet Animation : la frise générale (animations propres des stickers, consignes de mouvement), reçoit les réglages du sticker choisi. */
   anim?: React.ReactElement<{ settings?: (act: Act | null) => React.ReactNode }>;
+  /** Rappel posé en tête de l'onglet Forme (forme que le geste vient de reconnaître). */
+  tip?: React.ReactNode;
   /** Liste des objets de la page, à gauche du panneau. */
   list?: React.ReactNode;
   /** Barre de hauteur verticale, posée au bord gauche du panneau, contre la liste des objets. */
@@ -771,6 +774,7 @@ export function CoupePanel({
     const it = items.find((x) => x.key === 'shape');
     body = (
       <>
+        {tip}
         <div className="ap-shape-row">
           {it && genOf(l) && <div className={`ap-shape ${l.molded ? 'ap-locked' : ''}`}>{<Attrs bare layer={l} doc={doc} item={{ ...it, locked: false }} patch={patch} />}</div>}
           {animForm}

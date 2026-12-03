@@ -2284,6 +2284,10 @@ button.cm-star:hover, .cm-trash:hover { background: var(--accent-soft); }
 .mw-body.mw-hollow > :not(.mw-kept) { opacity: 0.42; filter: grayscale(0.7); pointer-events: none; }
 .mw-body > .mw-kept { margin-top: 0; flex: none; }
 /* sans surface : l'option à côté des paramètres de la forme ; Support et Volume grisés, comme un texte modelé */
+.ap-recognized { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; padding: 6px 6px 6px 10px; border-radius: 10px; background: var(--accent-soft); border: 1px solid var(--accent-soft); }
+.ap-recognized p { margin: 0; flex: 1 1 200px; font-size: 12px; line-height: 1.35; color: var(--muted); }
+.ap-recognized .chip { flex: none; white-space: nowrap; }
+.ap-recognized-x { flex: none; border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; padding: 2px 6px; cursor: pointer; }
 .ap-shape-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
 .ap-shape-row > .ap-shape { display: flex; align-items: center; }
 .ap-pane.ap-hollow > :not(.ap-molded) { opacity: 0.42; filter: grayscale(0.7); pointer-events: none; }
