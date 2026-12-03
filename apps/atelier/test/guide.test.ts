@@ -44,13 +44,15 @@ describe('tracé éditable des formes (Generator.guide)', () => {
     const g = SHAPE_GENERATORS.mountain!;
     const a = { ...newAnim(g), count: 2, crest: '0,1,0.5,0.6;1,2,1.4,0.9', span: 2 };
     const pts = g.guide!.points(a);
-    expect(pts.length).toBe(2);
+    const tail = g.guide!.tail!(a);
+    expect(pts.length - tail).toBe(2);
     const b = { ...a, ...g.guide!.set(a, pts.map((p, i) => (i === 0 ? { x: p.x, y: p.y - 0.2 } : p))) };
     const h0 = Number(String(a.crest).split(';')[0]!.split(',')[3]);
     const h1 = Number(String(b.crest).split(';')[0]!.split(',')[3]);
     expect(h1).toBeGreaterThan(h0);
-    // sans tracé (posée depuis le menu), pas de sommets à glisser
-    expect(g.guide!.points(newAnim(g)).length).toBe(0);
+    // sans tracé (posée depuis le menu), pas de sommets à glisser : seulement les pieds du chemin
+    const fresh = newAnim(g);
+    expect(g.guide!.points(fresh).length).toBe(g.guide!.tail!(fresh));
   });
 
   it('poignées : les bouts et les coudes, les voisins suivent en douceur', () => {

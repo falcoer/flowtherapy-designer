@@ -258,3 +258,45 @@ describe('reconnaissance du tracé', () => {
     expect(c.box.w).toBeCloseTo(400, -1);
   });
 });
+
+describe('étendue : le bout de départ choisit ses repères', () => {
+  const zoned: EdgeSet = { ...edges, zone: { left: 200, right: 800, top: 150, bottom: 600 } };
+  /** Trait ondulé de x0 à x1 ; à rebours, il est tracé de droite à gauche. */
+  const stroke = (x0: number, x1: number, back = false) => {
+    const p = wavy(2, x0, x1, 400, 60);
+    return readGesture(back ? [...p].reverse() : p);
+  };
+
+  it('départ au bord de la page : seul le bord d’en face attire l’autre bout, le bas est celui de la page', () => {
+    // l'autre bout est près de la marge droite (940) mais pas du bord (1000) : il reste libre
+    const e = extentOf(wave.gesture!, stroke(5, 930), edges, 30);
+    expect([e.x0, e.pins.left]).toEqual([0, true]);
+    expect([e.x1, e.pins.right]).toEqual([930, undefined]);
+    expect([e.y1, e.pins.bottom]).toEqual([800, true]);
+    const e2 = extentOf(wave.gesture!, stroke(5, 985), edges, 30);
+    expect([e2.x1, e2.pins.right]).toEqual([1000, true]);
+  });
+
+  it('départ sur la marge : marge d’en face et marge basse', () => {
+    const e = extentOf(wave.gesture!, stroke(65, 990), edges, 30);
+    expect([e.x0, e.pins.left]).toEqual([60, 'margin']);
+    // près du bord de la page (1000) mais loin de la marge (940) : il ne s'accroche qu'à la marge, il reste donc libre
+    expect([e.x1, e.pins.right]).toEqual([990, undefined]);
+    expect([e.y1, e.pins.bottom]).toEqual([740, 'margin']);
+    const e2 = extentOf(wave.gesture!, stroke(65, 925), edges, 30);
+    expect([e2.x1, e2.pins.right]).toEqual([940, 'margin']);
+  });
+
+  it('départ sur la zone d’intérêt : l’autre extrémité de la zone et le bas de la zone, même tracé de droite à gauche', () => {
+    const e = extentOf(wave.gesture!, stroke(210, 790, true), zoned, 30);
+    expect([e.x0, e.pins.left, e.x1, e.pins.right]).toEqual([200, 'zone', 800, 'zone']);
+    expect([e.y1, e.pins.bottom]).toEqual([600, 'zone']);
+  });
+
+  it('jamais au-delà de la page', () => {
+    const e = extentOf(wave.gesture!, stroke(-40, 1060), edges, 30);
+    expect(e.x0).toBeGreaterThanOrEqual(0);
+    expect(e.x1).toBeLessThanOrEqual(1000);
+    expect(e.y1).toBeLessThanOrEqual(800);
+  });
+});

@@ -274,6 +274,11 @@ export interface Guide {
   /** Points séparés (les sommets d'une montagne) : pas de chemin qui les relie, pas de bouts à prolonger. */
   spots?: boolean;
   /**
+   * Les `tail` derniers points forment un second tracé, toujours relié : le chemin du pied d'une forme posée sur un chemin
+   * (stickers/along.ts). Les points d'avant gardent leur règle (`spots` ou chemin).
+   */
+  tail?: (a: Anim) => number;
+  /**
    * Tracé à main levée, en beaucoup de points : seules quelques poignées se montrent (les coudes, les bouts), et tirer
    * une poignée emmène en douceur le chemin jusqu'aux poignées voisines (le détail du trait reste). Sinon chaque point est une poignée.
    */
