@@ -3734,5 +3734,10 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .atelier .pad-objet canvas.thumb { width: 38px; height: 38px; }
 .br-pad .br-it canvas { width: 100%; height: 100%; }
 .br-pad .br-it svg { width: 60%; height: 60%; }
+.atelier .pad-objet .thumb-set { width: 38px; height: 38px; }
+.thumb-set { position: relative; display: block; width: 100%; height: 100%; }
+.thumb-set canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* avec Maj, le pad détaille les éléments : son nom le rappelle */
+.br-pad.detail .br-name::before { content: 'Maj · '; opacity: .7; }
 /* œil et cadenas : l'état se lit sur le dessin (ouvert, fermé), pas sur un fond plein */
 .atelier .eye-btn.on { background: transparent; color: var(--accent); }
