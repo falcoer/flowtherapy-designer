@@ -43,7 +43,7 @@ import { ensureFont, fontFamily, fontUses, loadFonts, onFontReady, swashPoint, s
 import { type SwashTool } from './textbar';
 import { ColorDialog, swatch } from './color-dialog';
 import { GradientOverlay } from './gradient-ui';
-import { fillImage, onImageFill } from './gradient';
+import { fillEpoch, fillImage, onImageFill } from './gradient';
 import { isClosed, recognize } from './shapes';
 import { blankDoc } from './blank';
 import { NewPublicationDialog } from './pub-new';
@@ -2442,10 +2442,12 @@ export function App() {
       // l'aperçu (s'il est allumé) se calcule une fois le geste fini
       const focus = !rendu && (tool === 'paint' || tool === 'stamp' || tool === 'mold') ? (selected ?? undefined) : undefined;
       const keep = L.kind === 'sketch' && !wet && !burning && !(animated && animMode && animPlay);
-      const key = [doc, f, c.width, c.height, m0.a, m0.b, m0.c, m0.d, m0.e, m0.f, view.rot, focus, bonesView, textEpoch(), pageEpoch.current];
+      const key = [doc, f, c.width, c.height, m0.a, m0.b, m0.c, m0.d, m0.e, m0.f, view.rot, focus, bonesView, textEpoch(), fillEpoch(), pageEpoch.current];
       const P = pageCache.current;
       if (keep && P && P.key.length === key.length && P.key.every((x, i) => x === key[i])) {
+        // l'image gardée contient déjà l'ombre de la page et le damier : elle remplace le canevas (sinon l'ombre se double)
         ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, c.width, c.height);
         ctx.drawImage(P.c, 0, 0);
         ctx.setTransform(m0);
       } else {
