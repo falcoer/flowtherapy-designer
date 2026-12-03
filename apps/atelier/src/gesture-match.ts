@@ -864,17 +864,24 @@ export function scoreGesture(sig: GestureSig, g: GestureRead): number {
     // huit pointes et quatre creux au centre, une croix : chacun passe devant)
     else if (r === 'cornered') s *= convexOf(g) >= 3 ? (1 - 0.85 * smoothOf(g)) * (convexOf(g) === 4 && g.corners.length === 4 ? 0.5 : 1) * (convexOf(g) >= 9 || fannedOf(g) || pennantOf(g) > 0.5 || plusOf(g) ? 0.6 : 1) : 0.05;
   }
-  // un contour qui a nettement la silhouette d'un cœur : les autres surfaces passent derrière (elles restent dans le menu)
-  if (g.closed && !sig.rules.includes('notched')) s *= 1 - 0.7 * g.heart.score;
-  return s;
+  return s * heartShade(sig, g);
 }
+
+/** Un contour qui a nettement la silhouette d'un cœur : les autres surfaces passent derrière (classement seulement). */
+const heartShade = (sig: GestureSig, g: GestureRead) => (g.closed && !sig.rules.includes('notched') ? 1 - 0.7 * g.heart.score : 1);
 
 /** Les générateurs compatibles avec le tracé, du plus au moins pertinent (note au-dessus de `min`). */
 export function rankGenerators<G extends { gesture?: GestureSig }>(gens: readonly G[], g: GestureRead, min = 0.25): Array<{ gen: G; score: number }> {
   return gens
     .filter((x) => x.gesture)
-    .map((gen) => ({ gen, score: scoreGesture(gen.gesture!, g) * (gen.gesture!.weight ?? 1) }))
-    .filter((c) => c.score >= min)
+    .map((gen) => {
+      const score = scoreGesture(gen.gesture!, g) * (gen.gesture!.weight ?? 1);
+      // une forme reculée derrière le cœur reste dans le menu si elle y était sans lui
+      const shade = heartShade(gen.gesture!, g);
+      return { gen, score, kept: score / Math.max(1e-9, shade) >= min };
+    })
+    .filter((c) => c.kept)
+    .map(({ gen, score }) => ({ gen, score }))
     .sort((a, b) => b.score - a.score);
 }
 

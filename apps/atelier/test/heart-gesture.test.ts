@@ -182,6 +182,17 @@ describe('reconnaissance du cœur', () => {
     expect(fp).toBeLessThanOrEqual(3);
   }, 30000);
 
+  it('les formes reculées derrière le cœur restent dans le menu', () => {
+    const P = draw(classic(), { hand: 4 });
+    const g = readGesture(P);
+    expect(g.heart.score).toBeGreaterThan(0.8);
+    const kinds = rank(P);
+    expect(kinds[0]).toBe('heart');
+    // sans la lecture du cœur, les mêmes formes passaient le seuil : elles sont toujours proposées
+    const plain = rankGenerators(ALL, { ...g, heart: { ...g.heart, score: 0 } }).map((c) => c.gen.kind).filter((k) => k !== 'heart');
+    for (const k of plain) expect(kinds, k).toContain(k);
+  });
+
   it('le cœur posé suit l’axe du tracé, du creux à la pointe', () => {
     for (const rot of [0, 0.5, -0.6, Math.PI]) {
       const g = readGesture(draw(heartPath({ cleft: 0.5, len: 1.4, round: 0.4 }), { rot, hand: 4 }));
