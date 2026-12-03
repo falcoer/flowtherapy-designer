@@ -22,7 +22,7 @@ export const SECTIONS: Record<string, Record<string, string[]>> = {
   bird: { Pièces: ['wing', 'beak', 'tailT'], Ailes: ['span', 'chord', 'sweep', 'sharp'], Corps: ['head', 'body', 'tail'] },
   eye: { Paupière: ['lid', 'lashes', 'lashW', 'lashL'] },
   humanoid: { Pièces: ['sex', 'headT', 'torsoT', 'limbT'], Morphologie: ['heads', 'build', 'shoulders', 'legs', 'arms'], Mouvement: ['stride', 'swing', 'waves', 'leap'] },
-  car: { Caisse: ['L', 'W', 'H', 'round'], Profil: ['hood', 'trunk', 'shield', 'back', 'belt'], Roues: ['wheel', 'base', 'clear', 'spokes'] },
+  car: { Caisse: ['L', 'W', 'H', 'round'], Profil: ['hood', 'trunk', 'shield', 'back', 'belt'], Roues: ['wheel', 'base', 'clear', 'spokes'], Équipements: ['doors', 'bed', 'spare', 'spoiler'] },
   alpaca: { Pièces: ['view', 'ear', 'muzzle', 'fur', 'base'], Tête: ['head', 'top', 'cheeks'], Oreilles: ['earL', 'earS'], Museau: ['muzL', 'muzW'], 'Cou et toison': ['furL', 'neckL', 'neckW', 'chest'] },
 };
 
