@@ -27,6 +27,17 @@ import { applyPixelFx, fxOn, hasPixelFx, hexRGB, opacityOf, type Fx, type FxId }
  */
 
 const images = new Map<string, HTMLImageElement>();
+/** Préfixe des copies rendues hors de la page (vignettes du pad Objet) : leurs caches sont à part, leur allure non. */
+export const THUMB_ID = 'pt-';
+/** Identité qui tire les graines (rognage, bord déchiré, peau du volume) : la même pour l'objet et sa vignette. */
+export const seedId = (id: string) => (id.startsWith(THUMB_ID) ? id.slice(THUMB_ID.length) : id);
+
+/** Prévient quand une image demandée par imageFor finit de charger (en plus de celui qui l'a demandée le premier). */
+export function whenImage(src: string, fn: () => void) {
+  const im = images.get(src);
+  if (im && !(im.complete && im.naturalWidth)) im.addEventListener('load', fn, { once: true });
+}
+
 export function imageFor(src: string, onLoad: () => void): HTMLImageElement | null {
   let im = images.get(src);
   if (!im) {
@@ -206,7 +217,7 @@ function trimPath(l: Layer, f: Format, tr: NonNullable<Layer['trim']>): Path2D {
 
 function buildTrim(l: Layer, w: number, h: number, minSide: number, tr: NonNullable<Layer['trim']>): Path2D {
   let seed = 7;
-  for (const ch of l.id) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+  for (const ch of seedId(l.id)) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
   const rnd = rng(seed);
   const ph = Array.from({ length: 4 }, () => rnd() * Math.PI * 2);
   const chaos = tr.chaos ?? 0.5;
@@ -1428,7 +1439,7 @@ function drawBorder(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Format
   if (bd.style === 'stamp' || bd.style === 'burst') {
     const z = new Path2D();
     let seed = 3;
-    for (const ch of l.id) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+    for (const ch of seedId(l.id)) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
     const rnd = rng(seed);
     for (const r of rings) {
       if (bd.style === 'stamp') continue;
@@ -1527,7 +1538,7 @@ function drawBorder(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Format
     ctx.lineJoin = 'round';
     ctx.lineWidth = 1.2 * wd;
     let seed = 0;
-    for (const ch of l.id) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+    for (const ch of seedId(l.id)) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
     const rnd = rng(seed);
     for (const r of rings) {
       const step = Math.max(wd * 0.45, minSide * 0.002);
@@ -2118,7 +2129,7 @@ function paintGlow(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Format,
   const col = guideColor(doc.guides[gl.guide], 0.5);
   const S = o.scale;
   let seed = 7;
-  for (const ch of l.id) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+  for (const ch of seedId(l.id)) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
   const rnd = rng(seed);
   const rings = maskRings(l, f);
   const step = Math.max(minSide * 0.004, w * 0.5);
@@ -2644,7 +2655,7 @@ function bevelFor(l: Layer, doc: Doc, f: Format, path: Path2D, b: { cx: number; 
       const cD = out > 0 ? distField(gw, gh, cm) : D;
       const V = volumeField(gw, gh, cm, cD, l.volume!);
       for (let n = 0; n < Hf.length; n++) Hf[n] += V[n]!;
-      if (skin) Hk = skinField(gw, gh, cD, skin, seedOf(l.id));
+      if (skin) Hk = skinField(gw, gh, cD, skin, seedOf(seedId(l.id)));
     }
     // le bombé est lissé (marches de la distance), la peau à peine : ses arêtes restent nettes
     const Hs = soften(Hf, gw, gh, 3);

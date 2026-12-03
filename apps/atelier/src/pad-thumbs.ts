@@ -1,6 +1,6 @@
 import type { Format } from '@ftd/core';
 import type { Doc, Layer } from './model';
-import { drawLayers, forgetPaint, pageBounds } from './scene';
+import { drawLayers, forgetPaint, pageBounds, whenImage, THUMB_ID } from './scene';
 
 /**
  * Vignettes du pad Objet rendues comme sur la page (matière, bord, relief, peinture), en temps masqué :
@@ -18,7 +18,7 @@ const S = 96;
 const QUIET = 700;
 
 type Job = { key: string; layers: Layer[]; doc: Doc; f: Format };
-type Done = { layers: Layer[]; guides: Doc['guides']; scene: Doc['scene']; f: Format; canvas: HTMLCanvasElement };
+type Done = { layers: Layer[]; guides: Doc['guides']; scene: Doc['scene']; lamp: Doc['lamp']; light: number; f: Format; canvas: HTMLCanvasElement };
 
 const done = new Map<string, Done>();
 let queue: Job[] = [];
@@ -27,7 +27,7 @@ let slot = 0;
 const listeners = new Map<string, Set<() => void>>();
 
 const same = (a: Layer[], b: Layer[]) => a.length === b.length && a.every((l, i) => l === b[i]);
-const fresh = (d: Done, j: { layers: Layer[]; doc: Doc; f: Format }) => same(d.layers, j.layers) && d.guides === j.doc.guides && d.scene === j.doc.scene && d.f === j.f;
+const fresh = (d: Done, j: { layers: Layer[]; doc: Doc; f: Format }) => same(d.layers, j.layers) && d.guides === j.doc.guides && d.scene === j.doc.scene && d.lamp === j.doc.lamp && d.light === j.doc.light && d.f === j.f;
 
 /** La vignette rendue pour cette entrée (éventuellement d'avant la dernière retouche), ou null. */
 export function padThumb(key: string): HTMLCanvasElement | null {
@@ -89,7 +89,9 @@ function step() {
     if (!queue.some((q) => q.key === j.key)) queue.push(j);
     slot ||= idle(step);
   };
-  done.set(j.key, { layers: j.layers, guides: j.doc.guides, scene: j.doc.scene, f: j.f, canvas: render(j, again) });
+  done.set(j.key, { layers: j.layers, guides: j.doc.guides, scene: j.doc.scene, lamp: j.doc.lamp, light: j.doc.light, f: j.f, canvas: render(j, again) });
+  // une photo encore en route (demandée d'abord par la page) : la vignette se refait à son arrivée
+  for (const l of j.layers) if (l.src) whenImage(l.src, again);
   listeners.get(j.key)?.forEach((fn) => fn());
   if (queue.length) slot = idle(step);
 }
@@ -110,7 +112,7 @@ function render(j: Job, onImage: () => void): HTMLCanvasElement {
   // un peu d'air autour pour le bord, la lueur et l'ombre
   const s = (S * 0.84) / Math.max(x1 - x0, y1 - y0);
   ctx.setTransform(s, 0, 0, s, S / 2 - ((x0 + x1) / 2) * s, S / 2 - ((y0 + y1) / 2) * s);
-  const layers = j.layers.map((l) => ({ ...l, id: `pt-${l.id}`, visible: true }));
+  const layers = j.layers.map((l) => ({ ...l, id: `${THUMB_ID}${l.id}`, visible: true }));
   // ni flou de mise au point ni pose animée : l'objet tel qu'il est posé
   const doc: Doc = { ...j.doc, layers, scene: j.doc.scene ? { ...j.doc.scene, camera: undefined } : undefined };
   try {

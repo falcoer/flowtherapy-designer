@@ -5563,7 +5563,7 @@ export function App() {
     for (const [k, ls] of groups) if (ls.length > 1) want.push({ key: `g-${k}`, layers: ls });
     wantPadThumbs(want, doc, f);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc.layers, doc.guides, doc.scene, f]);
+  }, [doc.layers, doc.guides, doc.scene, doc.lamp, doc.light, f]);
   /** Un revêtement et le feu (qui brûle la couche) ont besoin d'un vrai support : le premier plan, transparent, ne les reçoit pas. */
   const needsSupport = elDef.family === 'Revêtements' || elDef.brush === 'burn';
   const ensureFront = () => {
