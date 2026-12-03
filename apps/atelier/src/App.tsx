@@ -8106,7 +8106,7 @@ export function App() {
           >
             {padAt >= 0 ? <PadThumb e={stack[padAt]!} doc={doc} /> : sel ? <LayerThumb layer={sel} doc={doc} /> : <Icon name="layers" />}
           </button>
-          {pad.open && <Barrel open={pad.open} n={stack.length} value={padAt} item={PAD_ITEM} className={`br-pad ${shift ? 'detail' : ''}`} render={(i) => <PadThumb e={stack[i]!} doc={doc} />} name={stack[Math.max(0, Math.min(stack.length - 1, Math.round(pad.open.pos)))]?.name ?? 'Premier plan'} />}
+          {pad.open && <Barrel open={pad.open} n={stack.length} value={padAt} item={PAD_ITEM} className={`br-pad ${shift ? 'detail' : ''}`} render={(i) => <PadThumb e={stack[i]!} doc={doc} />} name={(i) => stack[i]?.name ?? 'Premier plan'} />}
         </>
       )}
       {/* l'onglet Animation des attributs a sa propre lecture : le bouton du coin s'efface */}
