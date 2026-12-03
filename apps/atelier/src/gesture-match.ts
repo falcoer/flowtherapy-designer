@@ -71,6 +71,11 @@ export interface GestureRead {
   corners: Array<{ x: number; y: number; turn: number; convex: boolean }>;
   /** Part de la boîte du contour qu'il remplit (carré 1, rond π/4, losange 1/2). */
   fill: number;
+  /**
+   * Contour fermé : lecture d'un cœur, de 0 à 1 (un seul creux marqué, une pointe en face, un lobe de chaque côté du creux),
+   * avec le fond du creux et la pointe. Ne dépend pas des coins : un creux adouci ou une pointe arrondie comptent.
+   */
+  heart: { score: number; cleft: Pt; tip: Pt };
   /** Corde / longueur (1 = tout droit) ; les quatre lectures suivantes valent pour tout trait, ouvert ou fermé. */
   straight: number;
   /** Trait ouvert : tours faits en tournant (signé, + dans le sens des aiguilles d'une montre, y vers le bas). */
@@ -249,7 +254,116 @@ function closedShape(raw: Pt[], b: { x0: number; y0: number; x1: number; y1: num
     if (top) corners.push({ x: P[i]!.x, y: P[i]!.y, turn: t, convex: T2[i]! * orient < 0 });
   }
   const fill = Math.abs(area / 2) / Math.max(1e-9, (b.x1 - b.x0) * (b.y1 - b.y0));
-  return { ellipse: shown, ellipseErr: err, corners, fill };
+  return { ellipse: shown, ellipseErr: err, corners, fill, heart: heartOf(P) };
+}
+
+/** Enveloppe convexe d'un contour : indices de ses sommets, dans l'ordre du contour. */
+function hullIdx(P: Pt[]): number[] {
+  const idx = P.map((_, i) => i).sort((i, j) => P[i]!.x - P[j]!.x || P[i]!.y - P[j]!.y);
+  const cross = (o: Pt, a: Pt, c: Pt) => (a.x - o.x) * (c.y - o.y) - (a.y - o.y) * (c.x - o.x);
+  const half = (order: number[]) => {
+    const h: number[] = [];
+    for (const i of order) {
+      while (h.length >= 2 && cross(P[h[h.length - 2]!]!, P[h[h.length - 1]!]!, P[i]!) <= 0) h.pop();
+      h.push(i);
+    }
+    h.pop();
+    return h;
+  };
+  return [...half(idx), ...half([...idx].reverse())].sort((i, j) => i - j);
+}
+
+/**
+ * Un cœur : le contour s'écarte de son enveloppe convexe en un seul creux marqué (le haut, entre les deux lobes) ; le point le
+ * plus loin du creux est la pointe, et le contour s'y resserre ; les deux bords du creux (le haut des lobes) sont de part et
+ * d'autre de l'axe creux-pointe, du côté du creux. Un nuage ou une étoile ont plusieurs creux ; un croissant, un creux immense
+ * dont les cornes sont les points les plus loin ; une bulle, une pointe en face d'un bout rond.
+ */
+function heartOf(P: Pt[]): GestureRead['heart'] {
+  const none = { score: 0, cleft: P[0] ?? { x: 0, y: 0 }, tip: P[0] ?? { x: 0, y: 0 } };
+  const n = P.length;
+  if (n < 16) return none;
+  const H = hullIdx(P);
+  if (H.length < 3) return none;
+  let D = 0;
+  for (const i of H) for (const j of H) D = Math.max(D, Math.hypot(P[i]!.x - P[j]!.x, P[i]!.y - P[j]!.y));
+  if (!(D > 0)) return none;
+  // creux : entre deux sommets voisins de l'enveloppe, le point du contour le plus loin de leur corde
+  const dents: Array<{ k: number; depth: number; a: number; b: number }> = [];
+  for (let h = 0; h < H.length; h++) {
+    const [a, b] = [H[h]!, H[(h + 1) % H.length]!];
+    const span = (b - a + n) % n;
+    if (span < 2) continue;
+    const [A, B] = [P[a]!, P[b]!];
+    const l = Math.hypot(B.x - A.x, B.y - A.y) || 1e-9;
+    let best = { k: a, depth: 0 };
+    for (let s = 1; s < span; s++) {
+      const k = (a + s) % n;
+      const d = Math.abs((P[k]!.x - A.x) * (B.y - A.y) - (P[k]!.y - A.y) * (B.x - A.x)) / l;
+      if (d > best.depth) best = { k, depth: d };
+    }
+    dents.push({ ...best, a, b });
+  }
+  dents.sort((x, y) => y.depth - x.depth);
+  const d1 = dents[0];
+  if (!d1) return none;
+  const r1 = d1.depth / D;
+  const r2 = (dents[1]?.depth ?? 0) / D;
+  const r3 = (dents[2]?.depth ?? 0) / D;
+  const C = P[d1.k]!;
+  // la pointe : le point du contour le plus avancé dans la direction qui part du creux vers l'intérieur (perpendiculaire au
+  // pont de l'enveloppe entre les deux lobes) ; le plus loin du creux serait le flanc d'un lobe sur un cœur large et court
+  const [A0, B0] = [P[d1.a]!, P[d1.b]!];
+  let [nx, ny] = [-(B0.y - A0.y), B0.x - A0.x];
+  const nl = Math.hypot(nx, ny) || 1e-9;
+  [nx, ny] = [nx / nl, ny / nl];
+  let [mx, my] = [0, 0];
+  for (const p of P) [mx, my] = [mx + p.x / n, my + p.y / n];
+  if ((mx - C.x) * nx + (my - C.y) * ny < 0) [nx, ny] = [-nx, -ny];
+  let T = C;
+  for (const p of P) if ((p.x - C.x) * nx + (p.y - C.y) * ny > (T.x - C.x) * nx + (T.y - C.y) * ny) T = p;
+  const L = Math.hypot(T.x - C.x, T.y - C.y);
+  if (!(L > 0)) return none;
+  const [ux, uy] = [(T.x - C.x) / L, (T.y - C.y) / L];
+  const along = (p: Pt) => ((p.x - C.x) * ux + (p.y - C.y) * uy) / L;
+  const across = (p: Pt) => ((p.x - C.x) * -uy + (p.y - C.y) * ux) / L;
+  // les deux lobes : les bords du creux, de part et d'autre de l'axe, près du creux
+  const [A, B] = [P[d1.a]!, P[d1.b]!];
+  const [sa, sb] = [across(A), across(B)];
+  const sides = sa * sb < 0 ? Math.min(Math.abs(sa), Math.abs(sb)) / Math.max(Math.abs(sa), Math.abs(sb)) : 0;
+  const near = Math.max(along(A), along(B));
+  // le contour se resserre vers la pointe : largeur à 85 % de l'axe rapportée à la plus grande, qui est dans la moitié du creux
+  const bins = 20;
+  const lo = new Array<number>(bins).fill(Infinity);
+  const hi = new Array<number>(bins).fill(-Infinity);
+  for (const p of P) {
+    const t = along(p);
+    if (t < 0 || t > 1) continue;
+    const k = Math.min(bins - 1, Math.floor(t * bins));
+    const s = across(p);
+    [lo[k], hi[k]] = [Math.min(lo[k]!, s), Math.max(hi[k]!, s)];
+  }
+  const width = (k: number) => (hi[k]! > lo[k]! ? hi[k]! - lo[k]! : 0);
+  let [wMax, kMax] = [0, 0];
+  for (let k = 0; k < bins; k++) if (width(k) > wMax) [wMax, kMax] = [width(k), k];
+  const wTip = width(18) / Math.max(1e-9, wMax);
+  // un lobe de chaque côté : autant de surface de part et d'autre de l'axe
+  let [left, right] = [0, 0];
+  for (let k = 0; k < bins; k++) if (hi[k]! > lo[k]!) [left, right] = [left + Math.max(0, -lo[k]!), right + Math.max(0, hi[k]!)];
+  const balance = Math.min(left, right) / Math.max(1e-9, left, right);
+  // un seul creux : les autres sont des tremblements (un nuage, une étoile en ont plusieurs presque aussi profonds)
+  // (un cœur tremblé peut avoir un second creux, moindre ; un troisième presque aussi profond, ce sont des bouffées)
+  const alone = (r2 < 0.018 ? 1 : clamp01(1 - (r2 / r1 - 0.45) / 0.3)) * (r3 < 0.018 ? 1 : clamp01(1 - (r3 / r1 - 0.3) / 0.25));
+  const score =
+    clamp01((r1 - 0.008) / 0.015) *
+    clamp01(1 - (r1 - 0.45) / 0.15) *
+    alone *
+    clamp01((balance - 0.3) / 0.2) *
+    clamp01((sides - 0.2) / 0.25) *
+    clamp01(1 - (near - 0.12) / 0.12) *
+    clamp01((0.4 - wTip) / 0.12) *
+    (kMax <= 0.6 * bins ? 1 : 0.3);
+  return { score, cleft: C, tip: T };
 }
 
 /** Trait ouvert repris à pas égal (n points). */
@@ -365,11 +479,31 @@ function eightOf(raw: Pt[]): number {
   return count === 1 ? best : count === 2 ? 0.4 * best : 0;
 }
 
+/**
+ * Fin d'un contour fermé : le trait qui repasse sur son départ (ou piétine en attendant la reconnaissance) est coupé là où il
+ * en passe le plus près, dans le dernier quart du tracé. Sans quoi le bout qui dépasse fait un coin ou un croisement de trop.
+ */
+function trimClosure(raw: Pt[]): Pt[] {
+  const acc = [0];
+  for (let i = 1; i < raw.length; i++) acc.push(acc[i - 1]! + Math.hypot(raw[i]!.x - raw[i - 1]!.x, raw[i]!.y - raw[i - 1]!.y));
+  const L = acc[acc.length - 1]!;
+  const s = raw[0]!;
+  let [best, at] = [Infinity, raw.length - 1];
+  for (let i = raw.length - 1; i > 0 && acc[i]! >= 0.75 * L; i--) {
+    const d = Math.hypot(raw[i]!.x - s.x, raw[i]!.y - s.y);
+    if (d < best - 1e-9) [best, at] = [d, i];
+  }
+  return at < raw.length - 1 ? raw.slice(0, at + 1) : raw;
+}
+
 /** Lit un tracé (coordonnées de la page, y vers le bas). */
 export function readGesture(raw: Pt[]): GestureRead {
   const closed = closedPath(raw);
   const b0 = boundsOf(raw);
   const diag = Math.hypot(b0.x1 - b0.x0, b0.y1 - b0.y0) || 1;
+  const path = raw.length > 3 ? openPath(raw, diag) : { straight: 0, winding: 0, bends: [], swing: 0, loopMid: 0.5, loops: [] };
+  // un contour fermé qui dépasse son départ (ou s'y attarde) : on coupe ce qui revient sur le début (deux tours, c'est un anneau)
+  if (closed && Math.abs(path.winding) < 1.6) raw = trimClosure(raw);
   const reversed = !closed && raw.length > 1 && raw[raw.length - 1]!.x < raw[0]!.x;
   const pts = reversed ? [...raw].reverse() : raw.slice();
   let length = 0;
@@ -419,8 +553,9 @@ export function readGesture(raw: Pt[]): GestureRead {
     lobes = turns(rs, 0.04 * diag).filter((t) => t.up).length;
   }
   const peaky = bumps.length ? bumps.reduce((s, b) => s + b.sharp, 0) / bumps.length : 0;
-  const shape = closed ? closedShape(raw, b0) : { ellipse: { cx: 0, cy: 0, a: 0, b: 0, angle: 0 }, ellipseErr: 1, corners: [], fill: 0 };
-  const path = raw.length > 3 ? openPath(raw, diag) : { straight: 0, winding: 0, bends: [], swing: 0, loopMid: 0.5, loops: [] };
+  const shape = closed
+    ? closedShape(raw, b0)
+    : { ellipse: { cx: 0, cy: 0, a: 0, b: 0, angle: 0 }, ellipseErr: 1, corners: [], fill: 0, heart: { score: 0, cleft: a, tip: a } };
   const eight = closed && raw.length > 8 ? eightOf(raw) : 0;
   return { pts, reversed, closed, bounds: b0, length, tilt, back, bumps, base, peaky, lobes, roundness, ...shape, ...path, eight };
 }
@@ -647,7 +782,10 @@ export function scoreGesture(sig: GestureSig, g: GestureRead): number {
     else if (r === 'notched') {
       const cc = g.corners.length - convexOf(g);
       // (un creux tout près de la pointe, c'est la naissance de la queue d'une bulle)
-      s *= cc >= 1 && convexOf(g) >= 1 && convexOf(g) <= 2 ? (cc === 1 ? 1 : 0.5) * (convexOf(g) === 1 ? 1 : 0.6) * (tailOf(g) > 0.5 ? 0.6 : 1) : 0;
+      const byCorners = cc >= 1 && convexOf(g) >= 1 && convexOf(g) <= 2 ? (cc === 1 ? 1 : 0.5) * (convexOf(g) === 1 ? 1 : 0.6) * (tailOf(g) > 0.5 ? 0.6 : 1) : 0;
+      // ou, sans coins nets, la silhouette d'un cœur (creux adouci, pointe arrondie, tracé tremblé)
+      // (des coins sans la silhouette, un tremblement peut-être : un peu moins sûr)
+      s *= Math.max(byCorners * (0.6 + 0.4 * clamp01(g.heart.score / 0.5)), 0.99 * g.heart.score);
     }
     // une seule pointe, le reste arrondi : une goutte
     else if (r === 'tipped') s *= (convexOf(g) === 1 && g.corners.length === 1 ? 0.95 : convexOf(g) === 1 ? 0.4 : 0) * (tailOf(g) > 0.5 ? 0.6 : 1);
@@ -726,6 +864,8 @@ export function scoreGesture(sig: GestureSig, g: GestureRead): number {
     // huit pointes et quatre creux au centre, une croix : chacun passe devant)
     else if (r === 'cornered') s *= convexOf(g) >= 3 ? (1 - 0.85 * smoothOf(g)) * (convexOf(g) === 4 && g.corners.length === 4 ? 0.5 : 1) * (convexOf(g) >= 9 || fannedOf(g) || pennantOf(g) > 0.5 || plusOf(g) ? 0.6 : 1) : 0.05;
   }
+  // un contour qui a nettement la silhouette d'un cœur : les autres surfaces passent derrière (elles restent dans le menu)
+  if (g.closed && !sig.rules.includes('notched')) s *= 1 - 0.7 * g.heart.score;
   return s;
 }
 
