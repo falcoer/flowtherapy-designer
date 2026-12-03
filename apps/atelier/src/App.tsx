@@ -43,7 +43,7 @@ import { ensureFont, fontFamily, fontUses, loadFonts, onFontReady, swashPoint, s
 import { type SwashTool } from './textbar';
 import { ColorDialog, swatch } from './color-dialog';
 import { GradientOverlay } from './gradient-ui';
-import { fillImage, onImageFill } from './gradient';
+import { fillEpoch, fillImage, onImageFill } from './gradient';
 import { isClosed, recognize } from './shapes';
 import { blankDoc } from './blank';
 import { NewPublicationDialog } from './pub-new';
@@ -2036,6 +2036,17 @@ export function App() {
   // --- état des gestes en cours ---
   /** Rendu de la scène déjà calculé pour ce document (la vue peut bouger sans le refaire). */
   const lookCache = useRef<{ doc: Doc; c: HTMLCanvasElement; s: number; t: number } | null>(null);
+  /**
+   * Page déjà peinte, en pixels d'écran, gardée pendant un tracé de geste (forme au doigt, lasso) : rien ne change sur la
+   * page tant que le doigt trace, seul le fil du tracé avance ; on recolle l'image au lieu de repeindre tous les objets
+   * (une voiture, des ombres floues…) à chaque point. Une image qui finit de charger la périme.
+   */
+  const pageCache = useRef<{ key: unknown[]; c: HTMLCanvasElement } | null>(null);
+  const pageEpoch = useRef(0);
+  const onPageImage = useCallback(() => {
+    pageEpoch.current++;
+    redraw();
+  }, [redraw]);
   /** L'aperçu est-il demandé en ce moment (bouton, boîte Scène, plein écran) : un calcul en attente s'annule sinon. */
   const lookWanted = useRef(false);
   const lookTimer = useRef<number | undefined>(undefined);
@@ -2429,8 +2440,28 @@ export function App() {
     } else {
       // édition : la page nette, sans objectif, transformation ni flou de mise au point ;
       // l'aperçu (s'il est allumé) se calcule une fois le geste fini
-      drawLayers(ctx, sceneless(doc), f, { scale: scale * dpr, rot: view.rot, onImage: redraw, progressive: true, wet, burning, posed: true, bones: bonesView, focus: !rendu && (tool === 'paint' || tool === 'stamp' || tool === 'mold') ? (selected ?? undefined) : undefined });
-      drawLampTint(ctx, doc, f);
+      const focus = !rendu && (tool === 'paint' || tool === 'stamp' || tool === 'mold') ? (selected ?? undefined) : undefined;
+      const keep = L.kind === 'sketch' && !wet && !burning && !(animated && animMode && animPlay);
+      const key = [doc, f, c.width, c.height, m0.a, m0.b, m0.c, m0.d, m0.e, m0.f, view.rot, focus, bonesView, textEpoch(), fillEpoch(), pageEpoch.current];
+      const P = pageCache.current;
+      if (keep && P && P.key.length === key.length && P.key.every((x, i) => x === key[i])) {
+        // l'image gardée contient déjà l'ombre de la page et le damier : elle remplace le canevas (sinon l'ombre se double)
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, c.width, c.height);
+        ctx.drawImage(P.c, 0, 0);
+        ctx.setTransform(m0);
+      } else {
+        drawLayers(ctx, sceneless(doc), f, { scale: scale * dpr, rot: view.rot, onImage: onPageImage, progressive: true, wet, burning, posed: true, bones: bonesView, focus });
+        drawLampTint(ctx, doc, f);
+        if (keep) {
+          const k = P?.c.width === c.width && P.c.height === c.height ? P.c : document.createElement('canvas');
+          k.width = c.width;
+          k.height = c.height;
+          const kx = k.getContext('2d')!;
+          kx.drawImage(c, 0, 0);
+          pageCache.current = { key, c: k };
+        } else pageCache.current = null;
+      }
       if (look && !busy) scheduleLook(doc, f, lookS);
       else if (!look) {
         lookCache.current = null;

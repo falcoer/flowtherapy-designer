@@ -3,7 +3,17 @@ import { Icon } from './icons';
 import { thumbUrl, type AtelierMeta, type Campaign, type CampaignInput, type Operation } from './server';
 import { OCCASION_ICONS, occasionIcon } from './targets';
 
-export const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long' });
+// un seul format de date (toLocaleDateString en recrée un à chaque appel : coûteux quand la barre se redessine à chaque point d'un tracé)
+const DAY = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'long' });
+const days = new Map<string, string>();
+export const day = (d: string) => {
+  let s = days.get(d);
+  if (s === undefined) {
+    if (days.size > 500) days.clear();
+    days.set(d, (s = DAY.format(new Date(`${d}T12:00:00`))));
+  }
+  return s;
+};
 const dayShort = (d: string) => {
   const x = new Date(`${d}T12:00:00`);
   return { d: x.toLocaleDateString('fr-FR', { day: 'numeric' }), m: x.toLocaleDateString('fr-FR', { month: 'short' }), y: x.getFullYear() };
