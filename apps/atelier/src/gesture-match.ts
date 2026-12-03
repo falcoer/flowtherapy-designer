@@ -1007,21 +1007,65 @@ export interface Extent {
   pins: { left?: PinKind; right?: PinKind; top?: PinKind; bottom?: PinKind };
 }
 
-/** La ligne la plus proche d'un côté, à moins de `tol` (même règle que l'aimant des bords dans l'atelier). */
-function nearLine(e: EdgeSet, side: 'left' | 'right' | 'top' | 'bottom', v: number, tol: number): { at: number; pin: PinKind } | null {
-  let best: { d: number; at: number; pin: PinKind } | null = null;
-  const lines: Array<[PinKind, number]> = [[e.margin ? true : 'margin', e.page[side]]];
-  if (e.margin) lines.push(['margin', e.margin[side]]);
-  if (e.zone) lines.push(['zone', e.zone[side]]);
-  for (const [pin, at] of lines) {
-    const d = Math.abs(v - at);
-    if (d < tol && (!best || d < best.d)) best = { d, at, pin };
+type Family = 'page' | 'margin' | 'zone';
+/** Les lignes d'un côté : bord de la page, marge, zone d'intérêt (celles qui existent), avec le type de tenue de chacune. */
+function linesOf(e: EdgeSet, side: 'left' | 'right' | 'top' | 'bottom'): Array<{ fam: Family; at: number; pin: PinKind }> {
+  const out: Array<{ fam: Family; at: number; pin: PinKind }> = [{ fam: 'page', at: e.page[side], pin: e.margin ? true : 'margin' }];
+  if (e.margin) out.push({ fam: 'margin', at: e.margin[side], pin: 'margin' });
+  if (e.zone) out.push({ fam: 'zone', at: e.zone[side], pin: 'zone' });
+  return out;
+}
+/** La ligne la plus proche d'un côté, à moins de `tol` (même règle que l'aimant des bords dans l'atelier), d'une seule famille si demandée. */
+function nearLine(e: EdgeSet, side: 'left' | 'right' | 'top' | 'bottom', v: number, tol: number, only?: Family): { at: number; pin: PinKind; fam: Family } | null {
+  let best: { d: number; at: number; pin: PinKind; fam: Family } | null = null;
+  for (const l of linesOf(e, side)) {
+    if (only && l.fam !== only) continue;
+    const d = Math.abs(v - l.at);
+    if (d < tol && (!best || d < best.d)) best = { d, ...l };
   }
   return best;
 }
+/** La ligne d'une famille d'un côté (la page quand la famille manque). */
+const lineOf = (e: EdgeSet, side: 'left' | 'right' | 'top' | 'bottom', fam: Family) => linesOf(e, side).find((l) => l.fam === fam) ?? linesOf(e, side)[0]!;
 
-/** Applique la règle d'étendue d'une signature au tracé lu. */
+/**
+ * Bouts d'un trait couché : le bout de départ (dans l'ordre du tracé ; à défaut l'autre bout) choisit la famille de repères
+ * en s'accrochant à la ligne la plus proche de son côté (bord de la page, marge, zone d'intérêt). L'autre bout ne s'accroche
+ * alors, s'il en est assez près, qu'à la ligne de la même famille en face ; sans bout accroché, chaque bout prend la ligne la plus proche.
+ */
+function endsOf(g: GestureRead, e: EdgeSet, tol: number, x0: number, x1: number) {
+  const pins: Extent['pins'] = {};
+  const sides = g.reversed ? (['right', 'left'] as const) : (['left', 'right'] as const);
+  const at = { left: x0, right: x1 };
+  let fam: Family | null = null;
+  for (const side of sides) {
+    const l = nearLine(e, side, at[side], tol);
+    if (l) {
+      fam = l.fam;
+      break;
+    }
+  }
+  for (const side of ['left', 'right'] as const) {
+    const l = nearLine(e, side, at[side], tol, fam ?? undefined);
+    if (l) [at[side], pins[side]] = [l.at, l.pin];
+  }
+  return { x0: at.left, x1: at.right, pins, fam };
+}
+/** Une étendue ne sort jamais de la page. */
+function inPage(x: Extent, e: EdgeSet): Extent {
+  const P = e.page;
+  const x0 = Math.max(P.left, Math.min(P.right, x.x0));
+  const x1 = Math.max(x0, Math.min(P.right, x.x1));
+  const y0 = Math.max(P.top, Math.min(P.bottom, x.y0));
+  const y1 = Math.max(y0, Math.min(P.bottom, x.y1));
+  return { ...x, x0, x1, y0, y1 };
+}
+
+/** Applique la règle d'étendue d'une signature au tracé lu ; l'étendue reste dans la page. */
 export function extentOf(sig: GestureSig, g: GestureRead, e: EdgeSet, tol: number): Extent {
+  return inPage(extentRaw(sig, g, e, tol), e);
+}
+function extentRaw(sig: GestureSig, g: GestureRead, e: EdgeSet, tol: number): Extent {
   const b = g.bounds;
   if (sig.extent === 'inside') return { x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, pins: {} };
   if (sig.extent === 'plant') {
@@ -1030,34 +1074,25 @@ export function extentOf(sig: GestureSig, g: GestureRead, e: EdgeSet, tol: numbe
     return { x0: b.x0, x1: b.x1, y0: b.y0, y1: f ? f.at : b.y1, pins: f ? { bottom: f.pin } : {} };
   }
   if (sig.extent === 'ends') {
-    // bout à bout ; presque couché, chaque bout s'accroche à la ligne de côté la plus proche
-    const pins: Extent['pins'] = {};
-    let [x0, x1] = [b.x0, b.x1];
-    if (g.tilt < 0.15) {
-      const l = nearLine(e, 'left', x0, tol);
-      if (l) [x0, pins.left] = [l.at, l.pin];
-      const r = nearLine(e, 'right', x1, tol);
-      if (r) [x1, pins.right] = [r.at, r.pin];
-    }
-    return { x0, x1, y0: b.y0, y1: b.y1, pins };
+    // bout à bout ; presque couché, les bouts s'accrochent aux lignes de côté (la famille du bout de départ)
+    if (g.tilt >= 0.15) return { x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, pins: {} };
+    const E = endsOf(g, e, tol, b.x0, b.x1);
+    return { x0: E.x0, x1: E.x1, y0: b.y0, y1: b.y1, pins: E.pins };
   }
-  // du trait jusqu'à la marge basse (la page, sans marge) ; chaque bout s'accroche à la ligne la plus proche s'il en est assez près
+  // du trait jusqu'en bas : le bas de la famille du bout de départ (page, marge ou zone d'intérêt), sinon la marge basse
   const first = g.pts[0]!;
   const last = g.pts[g.pts.length - 1]!;
-  const pins: Extent['pins'] = sig.extent === 'down' ? { bottom: 'margin' } : {};
-  let x0 = first.x;
-  let x1 = last.x;
-  const l = nearLine(e, 'left', x0, tol);
-  if (l) [x0, pins.left] = [l.at, l.pin];
-  const r = nearLine(e, 'right', x1, tol);
-  if (r) [x1, pins.right] = [r.at, r.pin];
-  let y1 = e.margin ? e.margin.bottom : e.page.bottom;
-  if (sig.extent === 'ground') {
-    // les pieds du trait ; tout près de la marge basse (ou du bas de la page), ils s'y posent et la suivent
+  const E = endsOf(g, e, tol, first.x, last.x);
+  const pins: Extent['pins'] = { ...E.pins };
+  const low = E.fam ? lineOf(e, 'bottom', E.fam) : { at: e.margin ? e.margin.bottom : e.page.bottom, pin: 'margin' as PinKind, fam: 'margin' as Family };
+  let y1 = low.at;
+  if (sig.extent === 'down') pins.bottom = low.pin;
+  else {
+    // les pieds du trait ; tout près du bas (de la famille choisie, sinon de la ligne la plus proche), ils s'y posent et le suivent
     const feet = Math.max(first.y, last.y);
-    const f = nearLine(e, 'bottom', feet, tol);
+    const f = nearLine(e, 'bottom', feet, tol, E.fam ?? undefined);
     if (f) [y1, pins.bottom] = [f.at, f.pin];
     else y1 = feet;
   }
-  return { x0, x1, y0: Math.min(b.y0, y1), y1, pins };
+  return { x0: E.x0, x1: E.x1, y0: Math.min(b.y0, y1), y1, pins };
 }

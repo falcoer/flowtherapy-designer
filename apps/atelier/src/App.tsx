@@ -2286,7 +2286,11 @@ export function App() {
     let parts: Layer[] = [];
     if (gen?.fromGesture && gen.gesture) {
       const ext = extentOf(gen.gesture, M.read, edgeLines(f), MAGNET / scale);
-      const { set, box } = gen.fromGesture(newAnim(gen), M.read, ext);
+      const { set, box: raw } = gen.fromGesture(newAnim(gen), M.read, ext);
+      // la forme ne dépasse jamais le bord de la page
+      const bx0 = Math.max(0, raw.x);
+      const by0 = Math.max(0, raw.y);
+      const box = { x: bx0, y: by0, w: Math.max(1e-3, Math.min(f.width, raw.x + raw.w) - bx0), h: Math.max(1e-3, Math.min(f.height, raw.y + raw.h) - by0) };
       const anim = withActs(newAnim(gen, set), timing);
       const m = Math.min(f.width, f.height);
       const a = anchorFor(reperes.frame, f, box.x + box.w / 2, box.y + box.h / 2);
