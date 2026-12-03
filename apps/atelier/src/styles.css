@@ -3514,6 +3514,15 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .attr-pull.open { padding-bottom: 6px; color: var(--accent); box-shadow: none; }
 .attr-pull .attr-grip { width: 30px; height: 3px; border-radius: 2px; background: currentColor; opacity: 0.6; }
 .attr-pull:hover { color: var(--accent); }
+/* rappel d'une forme reconnue : flotte au-dessus du panneau des attributs, sans le décaler */
+.recog-tip { position: absolute; left: 50%; transform: translateX(-50%); z-index: 13; width: max-content; max-width: min(560px, calc(100vw - 32px)); display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 12px; background: var(--chrome-solid); box-shadow: 0 2px 12px rgba(0,0,0,0.14), inset 0 0 0 1px var(--accent-soft); animation: pop 0.14s ease-out; }
+.recog-tip p { margin: 0; flex: 1 1 auto; min-width: 0; font-size: 12px; line-height: 1.35; color: var(--muted); }
+.recog-tip .chip { flex: none; white-space: nowrap; }
+.recog-tip-x { flex: none; border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; padding: 2px 6px; cursor: pointer; }
+/* onglet Objet (écran étroit) : œil, verrou, squelette, puis les options de l'objet */
+.ap-obj { display: flex; flex-direction: column; gap: 10px; }
+.ap-obj-tools { display: flex; gap: 6px; }
+.ap-obj > .ap-side { margin-left: 0; align-self: stretch; }
 
 /* dialogue du ＋ : barre des onglets et des imports en haut, contenu de l'onglet en bas */
 .bubble.add-dialog { width: min(660px, calc(100vw - var(--corner, 64px) - 24px)); height: min(720px, calc(100dvh - 84px)); max-height: none; overflow: hidden; padding: 10px; gap: 8px; container-type: inline-size; }

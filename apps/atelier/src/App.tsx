@@ -1167,6 +1167,8 @@ export function App() {
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [animated, animMode, animPlay]);
+  /** Forme que le geste vient de poser : un rappel discret invite à l'affiner par ses réglages (ou son squelette). */
+  const [justRead, setJustRead] = useState<string | null>(null);
   const [coupeOpen, setCoupeOpen] = useState<{ key: string; n: number; sec?: 'edge' | 'coat' | 'image' | 'transform' | 'support' } | undefined>();
   /** Hauteur du bandeau des attributs, quand il est ouvert : la roue du pinceau se pose au-dessus. */
   const [bandH, setBandH] = useState(0);
@@ -4345,8 +4347,15 @@ export function App() {
       live.current = { kind: null };
       stopPaintStill();
       // relâcher garde le choix ; sans arrêt reconnu, le tracé s'efface, ou choisit ce qu'il entoure
-      const shaped = !!gestMenuRef.current?.placed.length;
+      const placed = gestMenuRef.current?.placed[0];
+      const shaped = !!placed;
       closeGestMenu();
+      if (placed) {
+        // forme reconnue et gardée : ses réglages s'ouvrent, pour l'ajuster avant son aspect ou un modelage
+        setTool(lastEdit.current);
+        setCoupeOpen((o) => ({ key: 'shape', n: (o?.n ?? 0) + 1 }));
+        setJustRead(placed);
+      }
       // ni forme ni lasso : le fond a été touché, il devient le choix (avec Maj, le choix reste)
       if (!shaped && !(L.page && lassoPick(L.page, !!L.lassoAdd)) && !L.lassoAdd) setSelected(L.bg ?? null);
       return;
@@ -6105,6 +6114,10 @@ export function App() {
   const selGuide = selGen?.guide && !sel?.molded && selGen.guide.points(sel!.anim!).length ? selGen.guide : undefined;
   // allumé, le bouton reste là pour l'éteindre, même sur un objet sans squelette (la vue des os touche toute la page)
   const skel = bonesOn || (!!sel?.anim && (sel.anim.kind === 'rig' || !!selGuide || (!!selGen?.skeleton && animated && animMode)));
+  // le rappel ne vaut que pour la forme qui vient d'être reconnue, tant qu'elle reste choisie et ses réglages ouverts
+  useEffect(() => {
+    if (justRead && (sel?.id !== justRead || !isEdit(tool))) setJustRead(null);
+  }, [justRead, sel?.id, tool]);
   const boneBtn = (
     <button
       className={`btn bone-btn ${bonesOn ? 'on' : ''}`}
@@ -6118,6 +6131,8 @@ export function App() {
       </svg>
     </button>
   );
+  /** Écran étroit, attributs ouverts : œil, verrou et squelette passent dans l'onglet Objet du panneau. */
+  const objInPanel = isEdit(tool) && !!sel && sel.kind !== 'surface' && vp.w <= 540;
   /** Montrer ou cacher l'objet choisi : dans la barre d'édition du haut, à côté du squelette. */
   const eyeBtn = sel && (
     <button
@@ -6295,9 +6310,9 @@ export function App() {
             }}
           >
             <div className="bar-center" hidden={!!space}>
-              {!lefty && eyeBtn}
-              {!lefty && lockBtn}
-              {skel && !lefty && boneBtn}
+              {!lefty && !objInPanel && eyeBtn}
+              {!lefty && !objInPanel && lockBtn}
+              {skel && !lefty && !objInPanel && boneBtn}
               {(touchScreen || fingerMode !== 'auto') && (
                 <button
                   className={`btn finger-btn ${fingerDraws ? 'on' : ''}`}
@@ -6338,9 +6353,9 @@ export function App() {
               >
                 <Icon name={docKeys ? 'doc-reset' : 'trash'} />
               </button>
-              {skel && lefty && boneBtn}
-              {lefty && lockBtn}
-              {lefty && eyeBtn}
+              {skel && lefty && !objInPanel && boneBtn}
+              {lefty && !objInPanel && lockBtn}
+              {lefty && !objInPanel && eyeBtn}
             </div>
             <div className="bar-left">
               {/* fil d'Ariane : l'activité › la campagne (ses récentes, toutes) › la composition ouverte */}
@@ -6791,6 +6806,20 @@ export function App() {
               <span className="attr-grip" aria-hidden="true" />
             </button>
           )}
+          {/* forme que le geste vient de reconnaître : rappel posé au-dessus du panneau, sans rien décaler dedans */}
+          {!space && isEdit(tool) && sel && justRead === sel.id && (
+            <div className="recog-tip" role="status" style={{ bottom: bandH + 40 }}>
+              <p>Forme reconnue : si elle n'est pas tout à fait juste, affine-la par ses réglages avant de t'occuper de son aspect ou de la modeler.</p>
+              {selGuide && (
+                <button className={`chip ${bonesOn ? 'on' : ''}`} onClick={() => setBonesOn((b) => !b)} aria-pressed={bonesOn} title="Glisse les points du squelette pour reprendre le tracé (prolonger, déplacer un sommet)">
+                  {bonesOn ? 'Ranger le squelette' : 'Squelette'}
+                </button>
+              )}
+              <button className="recog-tip-x" onClick={() => setJustRead(null)} aria-label="Masquer le rappel" title="Masquer le rappel">
+                ×
+              </button>
+            </div>
+          )}
           {isEdit(tool) && !sel && (
             <aside className="coupe with-list ap ap-none" aria-label="Objets">
               <div className="ap-grid">
@@ -6831,6 +6860,13 @@ export function App() {
                     <VSlider label="Hauteur" center value={0.5 + (sel.height - (sel.inner ?? 0)) / 2} onChange={(v) => setPickedLevel(sel, Math.abs(v - 0.5) < 0.03 ? 0 : Math.round((v * 2 - 1) * 100) / 100)} />
                   </div>
                 )
+              }
+              objTools={
+                <>
+                  {eyeBtn}
+                  {lockBtn}
+                  {skel && boneBtn}
+                </>
               }
               patchText={(next, h) => patchText(sel, next, h)}
               unmold={() => unmold(sel)}
