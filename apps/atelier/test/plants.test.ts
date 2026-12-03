@@ -49,7 +49,8 @@ describe('végétaux (lot 5)', () => {
       for (const p of g.presets!) expect(cutOf(k, p.set).length, `${k} ${p.name}`).toBeGreaterThan(30);
       const base = cutOf(k);
       for (const p of g.params.filter((x) => x.type === 'range' || x.type === 'steps' || x.type === 'check')) {
-        if (p.key === 'seed') continue;
+        // Trait n'agit que sur les styles à traits ; Visible est vérifié avec les briques
+        if (p.key === 'seed' || p.key === 'line') continue;
         const v = p.key === 'tilt' ? 15 : p.type === 'check' ? (Number(p.def) === Number(p.on) ? p.off : p.on) : Number(p.def) === Number(p.max) ? Number(p.min) : Number(p.max);
         expect(cutOf(k, { [p.key]: v }), `${k} ${p.key}`).not.toBe(base);
       }

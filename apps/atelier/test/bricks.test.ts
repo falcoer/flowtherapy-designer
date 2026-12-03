@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { newAnim, SHAPE_GENERATORS } from '../src/anim';
+import { CROWNS, drawCrown, drawRound, reveal, ROUNDS } from '../src/stickers/bricks';
+import { boxOf } from '../src/stickers/organic';
+
+const none = { each: () => [] as never[] };
+const cutOf = (k: string, a: Record<string, unknown> = {}) => {
+  const g = SHAPE_GENERATORS[k]!;
+  return g.cut({ ...newAnim(g), ...a } as never, 0, () => 0, none);
+};
+const ratioOf = (k: string, a: Record<string, unknown> = {}) => {
+  const g = SHAPE_GENERATORS[k]!;
+  return g.ratio!({ ...newAnim(g), ...a } as never);
+};
+
+describe('briques communes des formes', () => {
+  it('chaque style de rond et de couronne dessine quelque chose de différent', () => {
+    const rounds = ROUNDS.map((s) => JSON.stringify(drawRound(s.id, { r: 1, line: 0.4, detail: 2, seed: 3 })));
+    for (const [i, s] of ROUNDS.entries()) expect(rounds[i]!.length, s.id).toBeGreaterThan(50);
+    expect(new Set(rounds).size).toBe(ROUNDS.length);
+    const crowns = CROWNS.map((s) => JSON.stringify(drawCrown(s.id, { r0: 1, len: 0.6, n: 12, width: 0.45, line: 0.4, detail: 2, seed: 1 })));
+    for (const [i, s] of CROWNS.entries()) expect(crowns[i]!.length, s.id).toBeGreaterThan(50);
+    expect(new Set(crowns).size).toBe(CROWNS.length);
+  });
+
+  it('un rond ajouré laisse un jour au centre, un rond plein non', () => {
+    const area = (g: ReturnType<typeof drawRound>) => g.reduce((s, pg) => s + pg.reduce((t, R, j) => t + (j ? -1 : 1) * Math.abs(R.reduce((u, [x, y], i) => u + x * R[(i + 1) % R.length]![1] - R[(i + 1) % R.length]![0] * y, 0) / 2), 0), 0);
+    const full = area(drawRound('plain', { r: 1, line: 0.4, detail: 2, seed: 1 }));
+    expect(full).toBeCloseTo(Math.PI, 1);
+    for (const id of ['ring', 'rings', 'spiral', 'hatch', 'stripes', 'scribble']) expect(area(drawRound(id, { r: 1, line: 0.4, detail: 2, seed: 1 })), id).toBeLessThan(full * 0.85);
+  });
+
+  it('part visible : la coupe garde le bas, le haut, un côté ou un secteur', () => {
+    const disc = drawRound('plain', { r: 1, line: 0, detail: 1, seed: 1 });
+    const b = boxOf(reveal(disc, disc, 50, 'bottom'));
+    expect(b.y1).toBeCloseTo(0, 2);
+    expect(b.y0).toBeCloseTo(-1, 2);
+    expect(boxOf(reveal(disc, disc, 50, 'top')).y0).toBeCloseTo(0, 2);
+    expect(boxOf(reveal(disc, disc, 25, 'left')).x0).toBeCloseTo(0.5, 2);
+    const q = boxOf(reveal(disc, disc, 25, 'sector'));
+    expect([q.x0, q.y1]).toEqual([expect.closeTo(0, 2), expect.closeTo(0, 2)]);
+    expect(reveal(disc, disc, 100, 'bottom')).toBe(disc);
+  });
+
+  it('soleil : couronne, cœur, écart et part visible se règlent ; un demi-soleil est deux fois plus large que haut', () => {
+    const base = cutOf('sun');
+    for (const set of [{ crown: 'drop' }, { round: 'spiral' }, { gap: 0.4 }, { visible: 50 }, { round: 'ring', line: 0.9 }]) expect(cutOf('sun', set), JSON.stringify(set)).not.toBe(base);
+    expect(ratioOf('sun', { visible: 50 })).toBeCloseTo(2 * ratioOf('sun'), 1);
+    // ancien document : « Style » 2 = flammes
+    expect(cutOf('sun', { style: 2, crown: undefined })).toBe(cutOf('sun', { crown: 'flame' }));
+    // chaque pièce reste dessinée sous la coupe
+    for (const part of ['rays', 'disc']) expect(cutOf('sun', { visible: 50, part }).length, part).toBeGreaterThan(30);
+  });
+
+  it('la fleur pose la même brique de rond pour son cœur', () => {
+    expect(cutOf('flower', { heart: 'spiral', part: 'heart' })).not.toBe(cutOf('flower', { part: 'heart' }));
+    expect(cutOf('flower', { visible: 50 })).not.toBe(cutOf('flower'));
+  });
+});
