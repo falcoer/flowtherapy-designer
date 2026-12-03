@@ -25,8 +25,13 @@ export interface SolidSpec {
   /** Gestes propres à l'objet, et ce qu'ils valent à un instant (une avancée par geste, arrondie pour le cache). */
   gestures?: Gesture[];
   motion?: (g: Progress, ctx: Context) => Record<string, number>;
-  /** Les volumes de l'objet pour ces réglages et ces gestes. */
-  scene: (a: Anim, motion: Record<string, number>) => Scene;
+  /**
+   * Les volumes de l'objet pour ces réglages et ces gestes. `draft` : volumes allégés pour l'aperçu rapide
+   * (pendant un geste) ; ils servent aussi au cadre, qui doit rester le même dans les deux rendus.
+   */
+  scene: (a: Anim, motion: Record<string, number>, draft?: boolean) => Scene;
+  /** Pièces de détail, laissées de côté dans l'aperçu rapide (phares, ombre au sol…). */
+  details?: string[];
   /** Ce qui, dans les réglages, change les volumes (la clé du cache). */
   key: (a: Anim) => string;
 }
@@ -55,48 +60,56 @@ export function solidGenerator(spec: SolidSpec): Generator {
   };
   // les volumes ne dépendent que des réglages de l'objet et de ses gestes (pas du point de vue)
   const scenes = new Map<string, Scene>();
-  const sceneOf = (a: Anim, mo: Record<string, number>): Scene => {
-    const k = `${spec.key(a)}|${JSON.stringify(mo)}`;
+  const sceneOf = (a: Anim, mo: Record<string, number>, draft = false): Scene => {
+    const k = `${spec.key(a)}|${JSON.stringify(mo)}|${draft ? 'd' : ''}`;
     let s = scenes.get(k);
     if (!s) {
-      s = spec.scene(a, mo);
+      s = spec.scene(a, mo, draft);
       if (scenes.size > 40) scenes.clear();
       scenes.set(k, s);
     }
     return s;
   };
+  const details = new Set((spec.details ?? []).map((id) => spec.parts.findIndex((p) => p.id === id)));
   const ground = (spec.ground ?? []).map((id) => spec.parts.findIndex((p) => p.id === id)).filter((i) => i >= 0);
-  // le cadre ne dépend que des volumes au repos, de la hauteur de vue et de la perspective
+  // le cadre ne dépend que des volumes au repos, de la hauteur de vue et de la perspective ; il se lit sur les volumes
+  // allégés (24 angles à projeter), les mêmes pour l'aperçu rapide et le rendu complet : la boîte ne saute pas au lâcher
   const frames = new Map<string, Frame>();
   const frame = (a: Anim, v: View): Frame => {
     const k = `${spec.key(a)}|${v.pitch}|${v.persp}`;
     let f = frames.get(k);
     if (!f) {
-      f = frameOf(sceneOf(a, {}), v);
+      f = frameOf(sceneOf(a, {}, true), v);
       if (frames.size > 200) frames.clear();
       frames.set(k, f);
     }
     return f;
   };
   const renders = new Map<string, Render>();
-  const shot = (a: Anim, v: View, mo: Record<string, number>): Render => {
-    const k = `${spec.key(a)}|${v.yaw}|${v.pitch}|${v.persp}|${Object.entries(mo).map(([x, y]) => `${x}${y}`).join(',')}`;
+  // aperçu rapide : volumes allégés, deux fois moins d'échantillons de côté
+  const shot = (a: Anim, v: View, mo: Record<string, number>, draft: boolean): Render => {
+    const k = `${spec.key(a)}|${v.yaw}|${v.pitch}|${v.persp}|${Object.entries(mo).map(([x, y]) => `${x}${y}`).join(',')}|${draft ? 'd' : ''}`;
     let r = renders.get(k);
     if (!r) {
-      r = render(sceneOf(a, mo), v, frame(a, v), 800, ground);
+      r = render(sceneOf(a, mo, draft), v, frame(a, v), draft ? 400 : 800, ground);
       if (renders.size > 160) renders.clear();
       renders.set(k, r);
     }
     return r;
   };
   const cut = (a: Anim, _phase: number, g: Progress, ctx: Context): string => {
-    const v = viewOf(a, g, ctx);
-    const mo = spec.motion?.(g, ctx) ?? {};
     const part = typeof a.part === 'string' ? a.part : '';
     const i = part ? spec.parts.findIndex((p) => p.id === part) : -1;
     if (part && i < 0) return '';
-    return cached(`solid|${spec.kind}|${part}|${spec.key(a)}|${v.yaw}|${v.pitch}|${v.persp}|${JSON.stringify(mo)}`, () => {
-      const r = shot(a, v, mo);
+    // l'objet entier (vignettes des réglages, du rayon) : toujours sous l'angle de départ et en rendu rapide ;
+    // les vignettes ne se refont pas à chaque degré quand on tourne l'objet (une dizaine de carrosseries à redessiner)
+    const whole = !part;
+    const v = whole ? { ...viewOf(a), yaw: def.yaw } : viewOf(a, g, ctx);
+    const mo = whole ? {} : (spec.motion?.(g, ctx) ?? {});
+    const draft = whole || !!ctx.draft;
+    if (draft && details.has(i)) return '';
+    return cached(`solid|${spec.kind}|${part}|${spec.key(a)}|${v.yaw}|${v.pitch}|${v.persp}|${JSON.stringify(mo)}|${draft ? 'd' : ''}`, () => {
+      const r = shot(a, v, mo, draft);
       return i >= 0 ? r.parts[i]! : r.all;
     });
   };
