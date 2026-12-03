@@ -34,10 +34,11 @@ export interface SolidSpec {
 /** Angle autour de l'objet, en degrés (0 de face, 90 de profil, 180 de dos) : la clé que règle l'anneau. */
 export const YAW = 'yaw';
 
+/** Réglages de vue, communs à tout objet en volumes : leur propre section « Vue » dans l'onglet Forme. */
 const viewParams = (v: View): Param[] => [
-  { key: YAW, name: 'Angle', title: 'Tourne l’objet sur lui-même (en degrés) : 0 de face, 90 de profil, 180 de dos ; aussi à l’anneau sous l’objet', type: 'steps', min: 0, max: 359, def: v.yaw },
-  { key: 'pitch', name: 'Hauteur de vue', title: 'Vu à hauteur d’yeux, de haut, ou d’en dessous (en degrés)', type: 'steps', min: -20, max: 80, def: v.pitch, reshape: true },
-  { key: 'persp', name: 'Perspective', title: 'Vue parallèle, ou de près comme avec un grand-angle', type: 'range', min: 0, max: 1, def: v.persp, reshape: true },
+  { key: YAW, name: 'Angle', title: 'Tourne l’objet sur lui-même (en degrés) : 0 de face, 90 de profil, 180 de dos ; aussi à l’anneau sous l’objet', type: 'steps', min: 0, max: 359, def: v.yaw, group: 'Vue' },
+  { key: 'pitch', name: 'Hauteur de vue', title: 'Vu à hauteur d’yeux, de haut, ou d’en dessous (en degrés)', type: 'steps', min: -20, max: 80, def: v.pitch, reshape: true, group: 'Vue' },
+  { key: 'persp', name: 'Perspective', title: 'Vue parallèle, ou de près comme avec un grand-angle', type: 'range', min: 0, max: 1, def: v.persp, reshape: true, group: 'Vue' },
 ];
 
 const SPIN: Gesture = { id: 'spin', name: 'Tourner', note: 'un tour complet sur lui-même', loop: true, cycle: 2, start: false };

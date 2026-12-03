@@ -1316,7 +1316,7 @@ function DepthGlyph({ k }: { k: 'bevel' | 'extrude' }) {
 /** Nom d'un réglage dans sa section, sans redire la section (« Largeur des tours » dans Tours → « Largeur »). */
 function shortName(name: string, section: string): string {
   const head = section.split(' ')[0]!.toLowerCase();
-  const out = name.replace(new RegExp(`\\s+(?:des |du |de la |de l’|de l'|d’)?${head.replace(/s$/, '')}s?$`, 'i'), '');
+  const out = name.replace(new RegExp(`\\s+(?:des |du |de la |de l’|de l'|d’|de )?${head.replace(/s$/, '')}s?$`, 'i'), '');
   return out && out !== name ? out : name;
 }
 
