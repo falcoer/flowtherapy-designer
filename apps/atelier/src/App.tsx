@@ -5432,7 +5432,7 @@ export function App() {
     const names = others.length === 1 ? `« ${others[0]!.name} »` : `${others.length} objets`;
     return { ids, others: new Set(others.map((x) => x.id)), front, names };
   };
-  /** Fait passer le choix devant les objets de même hauteur qu'il recouvre, ou derrière s'il y est déjà. */
+  /** Met le choix au premier plan : devant les objets de même hauteur qu'il recouvre. */
   const orderSwap = (l: Layer) => {
     const t = orderTie(l);
     if (!t) return;
@@ -5440,10 +5440,10 @@ export function App() {
       const moving = d.layers.filter((x) => t.ids.has(x.id));
       const rest = d.layers.filter((x) => !t.ids.has(x.id));
       const tied = rest.map((x, i) => (t.others.has(x.id) ? i : -1)).filter((i) => i >= 0);
-      const at = t.front ? Math.min(...tied) : Math.max(...tied) + 1;
+      const at = Math.max(...tied) + 1;
       return { ...d, layers: [...rest.slice(0, at), ...moving, ...rest.slice(at)] };
     });
-    setToast(t.front ? `Passé derrière ${t.names}` : `Passé devant ${t.names}`);
+    setToast(`Au premier plan, devant ${t.names}`);
   };
 
   /**
@@ -6321,15 +6321,9 @@ export function App() {
                   onStart={() => update((d) => d)}
                   onChange={(v) => setPickedLevel(sel, Math.abs(v - 0.5) < 0.03 ? 0 : Math.round((v * 2 - 1) * 100) / 100)}
                 />
-                {tie && (
-                  <button
-                    className={`sl-order ${tie.front ? 'front' : ''}`}
-                    onClick={() => orderSwap(sel)}
-                    aria-label={tie.front ? 'Passer derrière' : 'Passer devant'}
-                    title={`À la même hauteur que ${tie.names} : ${tie.front ? 'il est devant, toucher le fait passer derrière' : 'il est derrière, toucher le fait passer devant'}`}
-                  >
+                {tie && !tie.front && (
+                  <button className="sl-order" onClick={() => orderSwap(sel)} aria-label="Mettre au premier plan" title={`Mettre au premier plan : passe devant ${tie.names}, à la même hauteur`}>
                     <Icon name="order" />
-                    <span className="sl-order-mark">{tie.front ? '↓' : '↑'}</span>
                   </button>
                 )}
               </div>

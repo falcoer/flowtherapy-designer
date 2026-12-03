@@ -3755,6 +3755,4 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .lr-val { position: absolute; left: 22px; top: 50%; transform: translateY(-50%); padding: 1px 5px; border-radius: 6px; background: #7a5cff; color: #fff; font-size: 10px; font-weight: 600; white-space: nowrap; }
 .sl-order { position: absolute; left: 2px; top: calc(100% + 8px); width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; background: #fff; color: #7a5cff; box-shadow: 0 0 0 1.5px #7a5cff, 0 1px 4px rgba(0, 0, 0, 0.18); cursor: pointer; touch-action: manipulation; animation: sl-order-in 0.25s ease-out; }
 .sl-order svg { width: 15px; height: 15px; }
-.sl-order.front { background: #7a5cff; color: #fff; }
-.sl-order-mark { position: absolute; right: -5px; bottom: -5px; width: 13px; height: 13px; border-radius: 50%; background: #ffcf3f; color: #3a2a00; font-size: 9px; font-weight: 700; line-height: 13px; text-align: center; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
 @keyframes sl-order-in { from { transform: scale(0.6); opacity: 0; } }
