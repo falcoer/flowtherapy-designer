@@ -5408,6 +5408,41 @@ export function App() {
   };
 
   /**
+   * Levée de doute sur l'ordre : à hauteur égale, l'ordre des couches départage (renderOrder). Les objets choisis
+   * (l'ensemble) et ceux qui, à la même hauteur qu'une de leurs pièces, les recouvrent : `front` quand le choix est
+   * déjà devant eux tous.
+   */
+  const orderTie = (l: Layer) => {
+    const mine = picked.length && picked.some((x) => x.id === l.id) ? picked.filter((x) => x.kind !== 'surface') : [l];
+    const ids = new Set(mine.map((x) => x.id));
+    const boxes = mine.filter((x) => x.visible).map((x) => ({ lv: levelOf(x), b: pageBounds(x, f) }));
+    const others = doc.layers.filter((x) => {
+      if (ids.has(x.id) || !x.visible || x.kind === 'surface') return false;
+      const lv = levelOf(x);
+      const b = pageBounds(x, f);
+      return boxes.some((m) => Math.abs(m.lv - lv) < 1e-3 && m.b.x0 < b.x1 && b.x0 < m.b.x1 && m.b.y0 < b.y1 && b.y0 < m.b.y1);
+    });
+    if (!others.length) return null;
+    const idx = (x: Layer) => doc.layers.indexOf(x);
+    const front = Math.min(...mine.map(idx)) > Math.max(...others.map(idx));
+    const names = others.length === 1 ? `« ${others[0]!.name} »` : `${others.length} objets`;
+    return { ids, others: new Set(others.map((x) => x.id)), front, names };
+  };
+  /** Fait passer le choix devant les objets de même hauteur qu'il recouvre, ou derrière s'il y est déjà. */
+  const orderSwap = (l: Layer) => {
+    const t = orderTie(l);
+    if (!t) return;
+    update((d) => {
+      const moving = d.layers.filter((x) => t.ids.has(x.id));
+      const rest = d.layers.filter((x) => !t.ids.has(x.id));
+      const tied = rest.map((x, i) => (t.others.has(x.id) ? i : -1)).filter((i) => i >= 0);
+      const at = t.front ? Math.min(...tied) : Math.max(...tied) + 1;
+      return { ...d, layers: [...rest.slice(0, at), ...moving, ...rest.slice(at)] };
+    });
+    setToast(t.front ? `Passé derrière ${t.names}` : `Passé devant ${t.names}`);
+  };
+
+  /**
    * Molette, trackpad : quand repeindre la page prend du temps (ordinateur sans carte graphique, page
    * chargée), la vue suit d'abord par la transformation CSS de l'image déjà peinte, comme au pincement,
    * et la page n'est repeinte qu'une fois le geste arrêté ; sinon elle est repeinte à chaque pas.
@@ -6250,6 +6285,55 @@ export function App() {
             },
           };
           return <ViewRing l={sel} map={map} onChange={(p, commit) => patchLayer(sel.id, p, commit)} />;
+        })()}
+      {!rendu &&
+        sel &&
+        sel.kind !== 'surface' &&
+        !sel.locked &&
+        (tool === 'move' || isEdit(tool)) &&
+        (() => {
+          // à côté du cadre de l'objet : sa hauteur, et l'ordre quand des objets à la même hauteur se recouvrent
+          const h = handlesOf(sel);
+          const pts = [...h.corners.map((c) => c.q), h.rot].map((p) => matrix.transformPoint(new DOMPoint(p.x, p.y)));
+          const x0 = Math.min(...pts.map((p) => p.x));
+          const x1 = Math.max(...pts.map((p) => p.x));
+          const y0 = Math.min(...pts.map((p) => p.y));
+          const y1 = Math.max(...pts.map((p) => p.y));
+          const tie = orderTie(sel);
+          const len = Math.max(110, Math.min(220, (y1 - y0) * 0.7));
+          const W = 34;
+          const room = window.innerWidth - 76; // la barre des outils à droite
+          // à droite du cadre, sinon à gauche ; toujours dans l'écran
+          const right = x1 + 16 + W + 8 < room;
+          const left = right ? x1 + 16 : Math.max(8, x0 - 16 - W);
+          const block = len + (tie ? 44 : 0);
+          const top = Math.max(8, Math.min(window.innerHeight - block - 8, (y0 + y1) / 2 - block / 2));
+          return (
+            <div className="grad-overlay sel-level">
+              <div className="sl-col" style={{ left, top, width: W }}>
+                <div className="sl-bar" style={{ height: len }}>
+                  <VSlider
+                    label="Hauteur"
+                    center
+                    value={0.5 + levelOf(sel) / 2}
+                    onActive={(on) => on && update((d) => d)}
+                    onChange={(v) => setPickedLevel(sel, Math.abs(v - 0.5) < 0.03 ? 0 : Math.round((v * 2 - 1) * 100) / 100)}
+                  />
+                </div>
+                {tie && (
+                  <button
+                    className={`sl-order ${tie.front ? 'front' : ''}`}
+                    onClick={() => orderSwap(sel)}
+                    aria-label={tie.front ? 'Passer derrière' : 'Passer devant'}
+                    title={`À la même hauteur que ${tie.names} : ${tie.front ? 'il est devant, toucher le fait passer derrière' : 'il est derrière, toucher le fait passer devant'}`}
+                  >
+                    <Icon name="order" />
+                    <span className="sl-order-mark">{tie.front ? '↓' : '↑'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          );
         })()}
       {!rendu &&
         tool === 'move' &&
