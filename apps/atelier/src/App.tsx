@@ -57,7 +57,7 @@ import { CatalogPanel } from './catalog-ui';
 import { createTeam, switchTeam, fetchActivity, fetchCatalog, fetchElements, fetchMyPresets, saveMyPresets, type ActivityEvent, copyAtelier, createCampaign, retitleAtelier, fetchMe, fetchProfile, listAteliers, listCampaigns, palettesOf, updateCampaign, deleteCampaign, saveProfile, voteAtelier, type Campaign, type CampaignInput, type Operation, newAtelierId, proposeAtelier, readAtelier, removeAtelier, reviewAtelier, saveAtelier, serverOnline, addOrientedToLibrary, postizSync, type PlanItem, thumbUrl, type ActivityProfile, type AtelierMeta, type Me, type Palette } from './server';
 import { brandCharte, charteStack, docMode, freezeDoc, linkRoles, staleLinks, syncDoc, unfreezeDoc } from './charte';
 import { detachField, dropOnField, FIELD_NAMES, hasField, liftField, revertOnField, usedTokens, type UiField } from './charte-fields';
-import { barItems, DockTabs, FAM_KEY, FAMILIES, PaletteBar, readKey, writeKey, type Family } from './palette-bar';
+import { FAM_KEY, FAMILIES, PaletteBar, readKey, writeKey, type Family } from './palette-bar';
 import { CharteCtx, CharteDrawer, LEVEL_OF, type CharteApi, type FieldAct } from './charte-ui';
 import { KIND_NAMES, resolveCharte, type Charte, type CharteLevel, type TokenKind } from '@ftd/core';
 import { migrate } from './migrate';
@@ -5691,7 +5691,7 @@ export function App() {
   /** Hauteur du tiroir de la charte, pour poser l'onglet des attributs au-dessus. */
   const [charteH, setCharteH] = useState(0);
   useEffect(() => {
-    if (!charteOpen && !palBar && !isEdit(tool)) return setCharteH(0);
+    if ((!charteOpen && !palBar) || isEdit(tool)) return setCharteH(0);
     let ro: ResizeObserver | null = null;
     const id = requestAnimationFrame(() => {
       const el = document.querySelector('aside.charte-drawer, aside.pal-bar');
@@ -5735,10 +5735,6 @@ export function App() {
     }
     return out;
   }, [doc.layers]);
-  const palFamilies = useMemo(() => {
-    const items = barItems(charteRes, charteUsed, doc.guides, palBlocks, usedGuides);
-    return FAMILIES.filter((f) => items.some((x) => x.family === f));
-  }, [charteRes, charteUsed, doc.guides, palBlocks, usedGuides]);
   /** Le champ d'un objet qu'un jeton touché ou posé sur la page vient lier, selon son type. */
   const TOKEN_FIELD: Record<TokenKind, UiField> = { color: 'tint', width: 'border.width', border: 'border', radius: 'radius', font: 'text.font', textStyle: 'text.style' };
   /** Un jeton de la palette : touché, il va à la sélection ; lâché sur un champ, à ce champ ; sur la page, à l'objet visé. */
@@ -6873,31 +6869,32 @@ export function App() {
                 else if (tool !== 'paint' && tool !== 'stamp') setTool(lastDeposit.current);
               }}
             />
-            {/* palette : la charte (marque, campagne, document) et les blocs de la bibliothèque, en une rangée en bas */}
-            {!space && (
-              <button
-                className={`btn small tb-fam tb-pal ${palShown ? 'on' : ''}`}
-                onClick={() => {
-                  setCharteOpen(false);
-                  if (palShown) return setPalBar(false);
-                  if (isEdit(tool)) leaveTool();
-                  setPalBar(true);
-                }}
-                aria-pressed={palShown}
-                aria-label="Palette de la marque, de la campagne et de la bibliothèque"
-                title="Palette : couleurs, bords, polices de la charte (marque, campagne, document) et blocs de la bibliothèque. Touche une bulle pour la poser sur la sélection, ou glisse-la sur un objet"
-              >
-                <span className="pb-ico" aria-hidden>
-                  <i className="ch-lv-brand" />
-                  <i className="ch-lv-campaign" />
-                  <i className="ch-lv-doc" />
-                  <i className="ch-lv-lib" />
-                </span>
-              </button>
-            )}
           </aside>
 
 
+          {/* onglet Palette, au même niveau que celui des attributs : la charte, le document et la bibliothèque ; l'un ou l'autre ouvert */}
+          {!space && (
+            <button
+              className={`pal-pull ${palShown ? 'open' : ''}`}
+              style={{ bottom: (isEdit(tool) ? bandH : 0) + charteH }}
+              onClick={() => {
+                setCharteOpen(false);
+                if (palShown) return setPalBar(false);
+                if (isEdit(tool)) leaveTool();
+                setPalBar(true);
+              }}
+              aria-expanded={palShown}
+              aria-label="Palette"
+              title="Palette : couleurs, bords, polices de la charte (marque, campagne, document) et blocs de la bibliothèque. Touche une bulle pour la poser sur la sélection, ou glisse-la sur un objet"
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M12 3a9 9 0 1 0 0 18c1.3 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3z" />
+                <circle cx="7.5" cy="11" r="1.3" fill="currentColor" />
+                <circle cx="10.5" cy="7" r="1.3" fill="currentColor" />
+                <circle cx="15" cy="7.5" r="1.3" fill="currentColor" />
+              </svg>
+            </button>
+          )}
           {/* onglet du milieu du bas : tirer vers le haut montre les attributs avancés, rabattre les range (toucher aussi) */}
           {!space && (
             <button
@@ -6936,23 +6933,9 @@ export function App() {
             </button>
           )}
           {/* charte : tiroir du bas ; avec les attributs ouverts, une rangée de bulles posée au-dessus d'eux (on glisse de l'une aux autres) */}
-          {!space && (charteOpen || palBar || isEdit(tool)) && (
+          {!space && (charteOpen || palBar) && !isEdit(tool) && (
             <div className="charte-dock" style={{ bottom: isEdit(tool) ? bandH : 0 }}>
-              {isEdit(tool) ? (
-                <aside className="pal-bar pal-tabs-only" aria-label="Tiroir du bas">
-                  <DockTabs
-                    families={palFamilies}
-                    fam={palFam}
-                    palette={false}
-                    onFam={(f) => {
-                      setPalFam(f);
-                      leaveTool();
-                      setPalBar(true);
-                    }}
-                    onAttrs={() => undefined}
-                  />
-                </aside>
-              ) : palShown ? (
+              {palShown ? (
                 <PaletteBar
                   res={charteRes}
                   mode={charteMode}
@@ -6967,7 +6950,6 @@ export function App() {
                   onBlock={(e, at) => void insertBlock(e, at)}
                   fam={palFam}
                   setFam={setPalFam}
-                  onAttrs={() => setTool(lastEdit.current)}
                   onCharte={() => {
                     setPalBar(false);
                     setCharteOpen(true);

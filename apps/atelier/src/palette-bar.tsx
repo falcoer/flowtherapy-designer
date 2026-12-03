@@ -72,8 +72,6 @@ export interface PaletteBarProps {
   /** famille montrée (onglet du tiroir du bas, partagé avec les attributs) */
   fam: 'all' | Family;
   setFam: (f: 'all' | Family) => void;
-  /** passer à l'onglet des attributs (la palette se range) */
-  onAttrs: () => void;
 }
 
 const SRC_KEY = 'ftd-palbar-source';
@@ -115,7 +113,6 @@ export function PaletteBar(p: PaletteBarProps) {
   }, [p.res]);
   return (
     <aside className="pal-bar" aria-label="Palette : marque, campagne, document, bibliothèque">
-      <DockTabs families={families} fam={fam} palette onFam={setFam} onAttrs={p.onAttrs} />
       <div className="pb-head">
         <div className="seg pb-src" role="group" aria-label="Provenance">
           <button className={src === 'all' ? 'on' : ''} onClick={() => setSrc('all')} title="Tout : la charte, le document et la bibliothèque">
@@ -124,6 +121,13 @@ export function PaletteBar(p: PaletteBarProps) {
           {sources.map((s) => (
             <button key={s} className={src === s ? 'on' : ''} onClick={() => setSrc(src === s ? 'all' : s)} title={`${SOURCE_NAME[s]} seulement`} aria-label={SOURCE_NAME[s]}>
               <i className={`ch-lv ch-lv-${s}`}>{SOURCE_LETTER[s]}</i>
+            </button>
+          ))}
+        </div>
+        <div className="pb-fams" role="group" aria-label="Famille">
+          {(['all', ...families] as Array<'all' | Family>).map((f) => (
+            <button key={f} className={`pb-fam ${fam === f ? 'on' : ''}`} onClick={() => setFam(fam === f && f !== 'all' ? 'all' : f)}>
+              {f === 'all' ? 'Tout' : FAMILY_NAMES[f]}
             </button>
           ))}
         </div>
@@ -197,23 +201,3 @@ function Item({ x, p }: { x: BarItem; p: PaletteBarProps }) {
   );
 }
 
-/**
- * Les onglets du tiroir du bas : ceux de la palette (par famille) et celui des attributs. Un seul contenu ouvert
- * à la fois, pour ne jamais couvrir la page de deux panneaux empilés.
- */
-export function DockTabs({ families, fam, palette, onFam, onAttrs }: { families: Family[]; fam: 'all' | Family; palette: boolean; onFam: (f: 'all' | Family) => void; onAttrs: () => void }) {
-  return (
-    <nav className="dock-tabs" role="tablist" aria-label="Tiroir du bas">
-      <div className="dt-pal" role="group" aria-label="Palette">
-        {(['all', ...families] as Array<'all' | Family>).map((f) => (
-          <button key={f} role="tab" aria-selected={palette && fam === f} className={`dt-tab ${palette && fam === f ? 'on' : ''}`} onClick={() => onFam(f)}>
-            {f === 'all' ? 'Palette' : FAMILY_NAMES[f]}
-          </button>
-        ))}
-      </div>
-      <button role="tab" aria-selected={!palette} className={`dt-tab dt-attrs ${palette ? '' : 'on'}`} onClick={onAttrs}>
-        Attributs
-      </button>
-    </nav>
-  );
-}
