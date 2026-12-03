@@ -18,11 +18,14 @@ export interface FanItem {
   row?: boolean;
   /** Choisir cet élément laisse l'éventail ouvert (il se referme au choix du second niveau). */
   stay?: boolean;
+  /** Choisir cet élément laisse l'éventail ouvert, sans outil retenu : le second niveau s'encadre et attend le choix. */
+  ask?: boolean;
 }
 
 /** La barre seule ; `dir` : côté vers lequel elle s'ouvre. */
-export function Fan({ items, onPick, dir, style }: { items: FanItem[]; onPick: (key: string) => void; dir: 'left' | 'right'; style?: CSSProperties }) {
-  const stacked = items.some((it) => it.row);
+export function Fan({ items, onPick, dir, style, toolsLabel, asking }: { items: FanItem[]; onPick: (key: string) => void; dir: 'left' | 'right'; style?: CSSProperties; toolsLabel?: string; asking?: boolean }) {
+  // avec un second niveau (`toolsLabel`), la boîte garde toujours la même forme : sans outil à choisir, la rangée reste là, vide
+  const stacked = !!toolsLabel || items.some((it) => it.row);
   const groups = !stacked && items.some((it) => it.group) ? [...new Set(items.map((it) => it.group ?? ''))] : null;
   const scroll = !stacked && !groups && items.length > 8;
   const ref = useRef<HTMLDivElement>(null);
@@ -69,9 +72,9 @@ export function Fan({ items, onPick, dir, style }: { items: FanItem[]; onPick: (
             </div>
           ))}
         </div>
-        <div className="fan-tools" role="group" aria-label={items.find((it) => it.row)?.group}>
-          <span className="fan-head"><span>{items.find((it) => it.row)?.group}</span></span>
-          <div className="fan-trow">{items.filter((it) => it.row).map((it, i) => item(it, i))}</div>
+        <div className={`fan-tools ${asking ? 'ask' : ''}`} role="group" aria-label={toolsLabel ?? items.find((it) => it.row)?.group}>
+          <span className="fan-head"><span>{toolsLabel ?? items.find((it) => it.row)?.group}</span></span>
+          <div className="fan-trow">{items.filter((it) => it.row).map((it, i) => item(asking ? { ...it, on: false } : it, i))}</div>
         </div>
       </div>
     );
@@ -121,13 +124,19 @@ export function useOutside(open: boolean, keep: Array<React.RefObject<HTMLElemen
 }
 
 /** Bouton de la barre latérale qui déploie son éventail vers la page. */
-export function FanButton({ face, title, items, onPick, dir, className, active, onActivate }: { face: ReactNode; title: string; items: FanItem[]; onPick: (key: string) => void; dir: 'left' | 'right'; className?: string; active?: boolean; onActivate?: () => void }) {
+export function FanButton({ face, title, items, onPick, dir, className, active, onActivate, toolsLabel }: { toolsLabel?: string; face: ReactNode; title: string; items: FanItem[]; onPick: (key: string) => void; dir: 'left' | 'right'; className?: string; active?: boolean; onActivate?: () => void }) {
   const [open, setOpen] = useState<number | null>(null);
   /** Éventail en familles : décalé vers le haut et borné pour tenir dans l'écran, quel que soit l'endroit du bouton. */
   const [fit, setFit] = useState<CSSProperties | undefined>();
   const btn = useRef<HTMLButtonElement>(null);
   const fan = useRef<HTMLDivElement>(null);
-  useOutside(open !== null, [btn, fan], () => setOpen(null));
+  /** Un élément à outils vient d'être choisi : l'éventail reste ouvert, sans outil retenu, jusqu'au choix. */
+  const [asking, setAsking] = useState(false);
+  const shut = () => {
+    setOpen(null);
+    setAsking(false);
+  };
+  useOutside(open !== null, [btn, fan], shut);
   return (
     <>
       <button
@@ -140,6 +149,7 @@ export function FanButton({ face, title, items, onPick, dir, className, active, 
           const b = btn.current;
           // bouton d'un outil pas encore pris : le toucher prend l'outil et ouvre aussitôt son choix
           if (active === false) onActivate?.();
+          setAsking(false);
           if (b && (open === null || active !== undefined) && items.some((it) => it.group)) {
             const r = b.getBoundingClientRect();
             const H = window.innerHeight;
@@ -159,9 +169,13 @@ export function FanButton({ face, title, items, onPick, dir, className, active, 
             items={items}
             dir={dir}
             style={fit}
+            toolsLabel={toolsLabel}
+            asking={asking}
             onPick={(k) => {
               onPick(k);
-              if (!items.find((it) => it.key === k)?.stay) setOpen(null);
+              const it = items.find((x) => x.key === k);
+              if (it?.ask) setAsking(true);
+              else if (!it?.stay) shut();
             }}
           />
         </div>
