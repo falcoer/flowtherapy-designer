@@ -68,7 +68,7 @@ export interface PaletteBarProps {
   onGuide: (i: number, at?: { x: number; y: number }) => void;
   onBlock: (e: ObjetEntry, at?: { x: number; y: number }) => void;
   /** pendant le glisser d'une bulle ou d'une couleur : où vise le doigt (x null au lâcher), et sa teinte d'aperçu */
-  onAim?: (hue: string | null, x: number, y: number) => void;
+  onAim?: (hue: string | null, x: number, y: number, kind?: TokenKind) => void;
   /** ouvrir le tiroir de la charte (réglages par niveau) */
   onCharte: () => void;
   onClose: () => void;
@@ -179,7 +179,7 @@ function Item({ x, p }: { x: BarItem; p: PaletteBarProps }) {
       else p.onBlock(x.e, { x: cx, y: cy });
     },
     // la cible s'éclaire sur la page comme pour la palette d'en haut (ensemble, ou pièce seule avec Maj)
-    x.type === 'block' ? undefined : (mx, my) => p.onAim?.(mx === null ? null : aimHue(x, p.mode), mx ?? 0, my),
+    x.type === 'block' ? undefined : (mx, my) => p.onAim?.(mx === null ? null : aimHue(x, p.mode), mx ?? 0, my, kind),
   );
   if (x.type === 'token') {
     const r = x.r;

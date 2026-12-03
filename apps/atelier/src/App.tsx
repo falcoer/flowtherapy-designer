@@ -161,6 +161,8 @@ const EDIT_SECTIONS: Array<[EditTool, string, string]> = [
   ['coat', 'Revêtement', 'coat'],
   ['edge', 'Bords', 'frame'],
 ];
+/** Le champ d'un objet qu'un jeton touché ou posé sur la page vient lier, selon son type. */
+const TOKEN_FIELD: Record<TokenKind, UiField> = { color: 'tint', width: 'border.width', border: 'border', radius: 'radius', font: 'text.font', textStyle: 'text.style' };
 const isEdit = (t: Tool): t is EditTool => EDIT_SECTIONS.some(([k]) => k === t);
 type Bubble = 'activity' | 'catalog' | 'user' | 'prefs' | 'add' | 'layers' | 'palette' | 'light' | 'format' | 'projects' | 'composition' | 'export' | 'doc-reset' | 'doc-copy' | null;
 type View = { zoom: number; rot: number; px: number; py: number };
@@ -1738,7 +1740,7 @@ export function App() {
   /** Objets en surbrillance pendant le glisser d'une couleur (ceux qu'elle colorera). */
   const colorAim = useRef<{ hue: string; ids: string[] } | null>(null);
   /** Une bulle de la palette du bas en cours de glisser : même aperçu de la cible que pour une couleur d'en haut. */
-  const [dragAim, setDragAim] = useState<{ hue: string; x: number; y: number } | null>(null);
+  const [dragAim, setDragAim] = useState<{ hue: string; x: number; y: number; kind?: TokenKind } | null>(null);
   /** Assistant de l'outil multicouche (baguette magique). */
   const [wizard, setWizard] = useState(false);
   /** Onglet de l'assistant demandé depuis un emplacement des attributs. */
@@ -3051,6 +3053,17 @@ export function App() {
     const group = colorGroup(l);
     return group.length > 1 ? group.map((m) => m.id) : [l.id];
   };
+  /** Ce qu'une bulle de la charte (autre qu'une couleur) lâchée en (x, y) changerait : comme une couleur, filtré par le champ. */
+  const tokenTargets = (x: number, y: number, kind: TokenKind): string[] | null => {
+    const under = document.elementFromPoint(x, y) as HTMLElement | null;
+    if (under?.closest('aside.coupe, .pal-bar')) return null;
+    const l = layerAtScreen(x, y);
+    if (!l) return null;
+    const group = colorGroup(l);
+    const f = TOKEN_FIELD[kind];
+    const ids = (group.length > 1 ? group : [l]).filter((m) => m.kind !== 'surface' && hasField(m, f, doc.guides)).map((m) => m.id);
+    return ids.length ? ids : null;
+  };
   /**
    * Ce qu'une couleur déposée sur `l` colore : les éléments choisis si `l` en fait partie, sinon tout son
    * ensemble ; avec Maj, la pièce seule.
@@ -3172,7 +3185,9 @@ export function App() {
   // pendant le glisser d'une couleur : la surbrillance suit le doigt et Maj
   useEffect(() => {
     const at = dragGuide ? { hue: guideColor(doc.guides[dragGuide.i], 0.5), x: dragGuide.x, y: dragGuide.y } : dragAim;
-    const ids = at ? colorTargets(at.x, at.y) : null;
+    // une bulle qui n'est pas une couleur : seuls les objets qui ont son champ (police pour un texte…) s'éclairent
+    const kind = !dragGuide ? dragAim?.kind : undefined;
+    const ids = at ? (kind && kind !== 'color' ? tokenTargets(at.x, at.y, kind) : colorTargets(at.x, at.y)) : null;
     const next = ids && at ? { hue: at.hue, ids } : null;
     const prev = colorAim.current;
     if (JSON.stringify(prev) === JSON.stringify(next)) return;
@@ -5776,8 +5791,6 @@ export function App() {
     }
     return out;
   }, [doc.layers]);
-  /** Le champ d'un objet qu'un jeton touché ou posé sur la page vient lier, selon son type. */
-  const TOKEN_FIELD: Record<TokenKind, UiField> = { color: 'tint', width: 'border.width', border: 'border', radius: 'radius', font: 'text.font', textStyle: 'text.style' };
   /** Un jeton de la palette : touché, il va à la sélection ; lâché sur un champ, à ce champ ; sur la page, à l'objet visé. */
   const paletteToken = (id: string, at?: { field?: UiField; x: number; y: number }) => {
     const r = charteRes.get(id);
@@ -6989,7 +7002,7 @@ export function App() {
                   onToken={paletteToken}
                   onGuide={paletteGuide}
                   onBlock={(e, at) => void insertBlock(e, at)}
-                  onAim={(hue, x, y) => setDragAim(hue === null ? null : { hue, x, y })}
+                  onAim={(hue, x, y, kind) => setDragAim(hue === null ? null : { hue, x, y, kind })}
                   fam={palFam}
                   setFam={setPalFam}
                   onCharte={() => {
