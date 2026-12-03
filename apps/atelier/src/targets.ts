@@ -252,6 +252,8 @@ export function recolor(guides: Guide[], pal: Palette | undefined): Guide[] {
   if (!pal?.colors.length) return guides;
   const ordered = paletteGuides(pal);
   const out = guides.map((g, i) => {
+    // une couleur liée à la charte suit son jeton (fond et premier plan selon le mode), pas la variante
+    if (g.type !== 'image' && g.token) return g;
     const same = g.role ? (ordered.find((x) => x.role === g.role) ?? (g.role === 'accent' || g.role === 'principale' ? ordered.find((x) => x.role === 'principale' || x.role === 'accent') : undefined)) : undefined;
     if (same) return { ...same, name: g.name };
     if (g.role || g.type !== 'color') return g;

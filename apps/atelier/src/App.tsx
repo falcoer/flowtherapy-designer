@@ -54,8 +54,11 @@ import { PostizPlanActions, usePostizAccounts } from './postiz-ui';
 import { listObjets, mergeGuides, newObjetId, objetLayers, packObjet, readObjet, reguide, saveObjet, unpackObjet, type ObjetEntry } from './objets';
 import { ActivityMark, ActivityMenu, UserButton, UserMenu } from './activity';
 import { CatalogPanel } from './catalog-ui';
-import { createTeam, switchTeam, fetchActivity, fetchCatalog, fetchElements, fetchMyPresets, saveMyPresets, type ActivityEvent, copyAtelier, createCampaign, retitleAtelier, fetchMe, fetchProfile, listAteliers, listCampaigns, palettesOf, updateCampaign, deleteCampaign, voteAtelier, type Campaign, type CampaignInput, type Operation, newAtelierId, proposeAtelier, readAtelier, removeAtelier, reviewAtelier, saveAtelier, serverOnline, addOrientedToLibrary, postizSync, type PlanItem, thumbUrl, type ActivityProfile, type AtelierMeta, type Me, type Palette } from './server';
-import { docCharte, syncDoc } from './charte';
+import { createTeam, switchTeam, fetchActivity, fetchCatalog, fetchElements, fetchMyPresets, saveMyPresets, type ActivityEvent, copyAtelier, createCampaign, retitleAtelier, fetchMe, fetchProfile, listAteliers, listCampaigns, palettesOf, updateCampaign, deleteCampaign, saveProfile, voteAtelier, type Campaign, type CampaignInput, type Operation, newAtelierId, proposeAtelier, readAtelier, removeAtelier, reviewAtelier, saveAtelier, serverOnline, addOrientedToLibrary, postizSync, type PlanItem, thumbUrl, type ActivityProfile, type AtelierMeta, type Me, type Palette } from './server';
+import { brandCharte, charteStack, docMode, freezeDoc, linkRoles, staleLinks, syncDoc, unfreezeDoc } from './charte';
+import { detachField, dropOnField, FIELD_NAMES, liftField, revertOnField, usedTokens, type UiField } from './charte-fields';
+import { CharteCtx, CharteDrawer, type CharteApi, type FieldAct } from './charte-ui';
+import { resolveCharte, type Charte, type CharteLevel } from '@ftd/core';
 import { migrate } from './migrate';
 import { channelsOf, motionOf, setCatalog, contactsOf, CONTACT_KINDS, docForTarget, operationsOf, paletteFor, paletteGuides, recolor, borderDefaults, roleIndex, ROLE_SHORT, defaultLabel, targetKey, targetLabel } from './targets';
 import { Knob } from './knob';
@@ -554,11 +557,15 @@ export function App() {
   useEffect(loadActivity, [me?.team?.id]);
   // campagnes de l'activité, et celle que l'on suit (retenue par activité dans ce navigateur)
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
-  // charte en cascade (marque › campagne › document) : les champs liés suivent leurs jetons, sauf document gelé ;
+  // charte en cascade (marque › campagne › document) : les trois niveaux du document affiché, résolus
+  const charteLevels = useMemo(() => charteStack(doc, activity, campaigns), [activity, campaigns, doc.campaign, doc.charte]);
+  const charteRes = useMemo(() => resolveCharte(charteLevels), [charteLevels]);
+  const charteMode = docMode(doc, activity);
+  // les champs liés suivent leurs jetons (une retouche sur le document est marquée et ne suit plus), sauf document gelé ;
   // un document sans lien (tous ceux d'avant la charte) revient tel quel
   useEffect(() => {
-    setDoc((d) => syncDoc(d, docCharte(d, activity, campaigns)));
-  }, [activity, campaigns, project?.id, doc.campaign, doc.charte, doc.frozen, doc.target]);
+    setDoc((d) => syncDoc(d, charteRes, { mode: charteMode }));
+  }, [charteRes, charteMode, doc]);
   const campaignKey = `ftd-campagne-${me?.team?.id ?? ''}`;
   const [campaign, setCampaignRaw] = useState('');
   // les cinq dernières campagnes ouvertes, proposées sous la campagne du fil d'Ariane
@@ -818,7 +825,10 @@ export function App() {
     const t = op.targets[0]!;
     const pal = paletteFor(t, activity);
     const base: Doc = { ...blankDoc(), frame: docRef.current.frame, guides: pal ? paletteGuides(pal) : docRef.current.guides };
-    return { ...docForTarget(base, t, activity), formatId: t.format, targets: op.targets.map((x) => ({ ...x })), target: 0, operation: op.id };
+    const d: Doc = { ...docForTarget(base, t, activity), formatId: t.format, targets: op.targets.map((x) => ({ ...x })), target: 0, operation: op.id };
+    // couleurs de la variante liées à la charte : l'affiche suit la marque (et la campagne) sans rien ouvrir
+    const camp = campaign && !d.campaign ? { ...d, campaign } : d;
+    return { ...d, guides: linkRoles(d.guides, resolveCharte(charteStack(camp, activity, campaigns)), docMode(d, activity)) };
   };
   /** Affiche une cible : format (les objets gardent leurs accroches), marge du média, couleurs de la variante. */
   /** Ce que deviennent les objets d'une publication à l'autre (format, marges, variante ; recalage d'une copie). */
@@ -5611,6 +5621,85 @@ export function App() {
   }, [undo, redo]);
 
   const sel = doc.layers.find((l) => l.id === selected) ?? null;
+
+  // --- charte : panneau (tiroir du bas, même composant aux trois niveaux) et champs des attributs liés ---
+  const [charteOpen, setCharteOpen] = useState(false);
+  const [charteLevel, setCharteLevel] = useState<CharteLevel>('doc');
+  const [charteFine, setCharteFine] = useState(!simple);
+  useEffect(() => setCharteFine(!simple), [simple]);
+  const docCampaign = doc.campaign ? campaigns.find((c) => c.id === doc.campaign) : undefined;
+  const charteUsed = useMemo(() => usedTokens(doc), [doc]);
+  const charteStale = useMemo(() => (doc.frozen ? staleLinks(doc, charteRes, charteMode).length : 0), [doc, charteRes, charteMode]);
+  const brandEdit = !!online && me?.team?.role === 'owner';
+  /** Enregistre la charte d'un niveau : le document (pas d'annulation à part), la campagne ou la fiche de l'activité. */
+  const saveCharte = (level: CharteLevel, next: Charte | undefined) => {
+    const c = next?.tokens.length ? next : undefined;
+    if (level === 'doc') return update((d) => ({ ...d, charte: c }));
+    if (level === 'campaign') {
+      if (!docCampaign) return;
+      const id = docCampaign.id;
+      setCampaigns((cs) => cs.map((x) => (x.id === id ? { ...x, charte: c } : x)));
+      return void updateCampaign(id, { charte: c ?? { tokens: [] } }).then(
+        (x) => setCampaigns((cs) => cs.map((y) => (y.id === x.id ? x : y))),
+        (e) => setToast(`Charte de la campagne non enregistrée : ${(e as Error).message}`),
+      );
+    }
+    if (!activity || !me?.team) return;
+    const branding = { ...activity.branding, charte: c };
+    const next2 = { ...activity, branding };
+    setActivity(next2);
+    const { id: _i, logos: _l, ...rest } = next2;
+    void saveProfile(me.team.id, rest).then(
+      (r) => setActivity(r.profile),
+      (e) => setToast(`Charte de la marque non enregistrée : ${(e as Error).message}`),
+    );
+  };
+  /** Ce qu'on fait d'un champ des attributs : y lier une bulle, le détacher, revenir à l'hérité, remonter sa valeur. */
+  const charteAct = (a: FieldAct) => {
+    if (!sel) return;
+    const ids = new Set(picked.map((l) => l.id));
+    const name = FIELD_NAMES[a.field];
+    if (a.type === 'link') {
+      const r = charteRes.get(a.token);
+      if (!r) return;
+      update((d) => dropOnField(d, ids, a.field, r, charteMode));
+      return setToast(`${name} lié${a.field === 'tint' || a.field.endsWith('color') || a.field.endsWith('color2') ? 'e' : ''} à « ${r.token.name} » : la charte le fera suivre`);
+    }
+    if (a.type === 'detach') {
+      update((d) => detachField(d, ids, a.field));
+      return setToast(`${name} détaché : valeur libre`);
+    }
+    if (a.type === 'revert') {
+      update((d) => revertOnField(d, ids, a.field, sel));
+      return setToast(`${name} : retour à la valeur héritée`);
+    }
+    const to = a.to ?? (docCampaign ? 'campaign' : 'brand');
+    const target = to === 'campaign' ? docCampaign?.charte : activity?.branding?.charte;
+    const out = liftField(doc, sel, ids, a.field, to, target, charteRes, charteMode);
+    if (!out) return;
+    update(() => out.doc);
+    saveCharte(to, out.charte);
+    setToast(`${name} appliqué${a.field === 'tint' ? 'e' : ''} à toute la ${to === 'campaign' ? 'campagne' : 'marque'}`);
+  };
+  const charteApi: CharteApi = { res: charteRes, mode: charteMode, guides: doc.guides, layer: sel ?? undefined, advanced: charteFine, campaign: !!docCampaign, brandEdit, act: charteAct };
+  /** Hauteur du tiroir de la charte, pour poser l'onglet des attributs au-dessus. */
+  const [charteH, setCharteH] = useState(0);
+  useEffect(() => {
+    if (!charteOpen) return setCharteH(0);
+    let ro: ResizeObserver | null = null;
+    const id = requestAnimationFrame(() => {
+      const el = document.querySelector('aside.charte-drawer');
+      setCharteH(el ? Math.round(el.getBoundingClientRect().height) : 0);
+      if (!el) return;
+      ro = new ResizeObserver(() => setCharteH(Math.round(el.getBoundingClientRect().height)));
+      ro.observe(el);
+    });
+    return () => {
+      cancelAnimationFrame(id);
+      ro?.disconnect();
+    };
+  }, [charteOpen, tool, charteLevel]);
+
   // pad Objet : la pile des couches, du premier plan au fond, pour changer l'objet visé sans quitter l'outil.
   // Par défaut un cran par ensemble (ses pièces solidaires viennent ensemble, placé à sa pièce la plus haute) ;
   // avec Maj, le détail : un cran par élément, qui se choisit seul.
@@ -6317,6 +6406,18 @@ export function App() {
                   const cur = space ? campaign : (projects.find((x) => x.id === project?.id)?.campaign ?? campaign);
                   openSpace(cur && campaigns.some((c) => c.id === cur) ? cur : undefined);
                 }}
+                charte={
+                  space
+                    ? undefined
+                    : {
+                        open: charteOpen,
+                        alert: doc.frozen && charteStale ? `document gelé, la charte a changé (${charteStale})` : undefined,
+                        toggle: () => {
+                          setPicking(false);
+                          setCharteOpen((o) => !o);
+                        },
+                      }
+                }
                 onContent={() => {
                   setPicking(false);
                   // depuis l'espace des campagnes : retour à la composition
@@ -6704,7 +6805,7 @@ export function App() {
           {!space && (
             <button
               className={`attr-pull ${isEdit(tool) ? 'open' : ''}`}
-              style={{ bottom: isEdit(tool) ? bandH : 0 }}
+              style={{ bottom: (isEdit(tool) ? bandH : 0) + charteH }}
               onPointerDown={(e) => {
                 (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
                 pullDrag.current = { y: e.clientY, done: false };
@@ -6736,6 +6837,34 @@ export function App() {
               <span className="attr-grip" aria-hidden="true" />
               <span className="attr-grip" aria-hidden="true" />
             </button>
+          )}
+          {/* charte : tiroir du bas ; avec les attributs ouverts, une rangée de bulles posée au-dessus d'eux (on glisse de l'une aux autres) */}
+          {!space && charteOpen && (
+            <div className="charte-dock" style={{ bottom: isEdit(tool) ? bandH : 0 }}>
+              <CharteDrawer
+                stack={charteLevels}
+                storedBrand={activity?.branding?.charte}
+                names={{ brand: me?.team?.name ?? activity?.name ?? 'Marque', campaign: docCampaign?.name, doc: project?.title ?? 'Document' }}
+                canEdit={{ brand: brandEdit, campaign: !!online && canEditTeam && !!docCampaign, doc: true }}
+                used={charteUsed}
+                mode={charteMode}
+                slim={isEdit(tool)}
+                advanced={charteFine}
+                setAdvanced={setCharteFine}
+                level={docCampaign || charteLevel !== 'campaign' ? charteLevel : 'doc'}
+                setLevel={setCharteLevel}
+                onSave={saveCharte}
+                onDropField={(field: UiField, token: string) => charteAct({ type: 'link', field, token })}
+                frozen={doc.frozen}
+                stale={charteStale}
+                onFreeze={(on) => update((d) => (on ? freezeDoc(d) : unfreezeDoc(d)))}
+                onUpdate={() => {
+                  update((d) => syncDoc(d, charteRes, { mode: charteMode, force: true }));
+                  setToast('Document mis à jour avec la charte (il reste gelé)');
+                }}
+                onClose={() => setCharteOpen(false)}
+              />
+            </div>
           )}
           {/* forme que le geste vient de reconnaître : rappel posé au-dessus du panneau, sans rien décaler dedans */}
           {!space && isEdit(tool) && sel && justRead === sel.id && (
@@ -6782,6 +6911,7 @@ export function App() {
             />
           )}
           {isEdit(tool) && sel && (
+            <CharteCtx.Provider value={charteApi}>
             <CoupePanel
               rename={(name) => patchLayer(sel.id, { name })}
               objTools={
@@ -6876,6 +7006,7 @@ export function App() {
                 setToastUndo(!!u);
               }}
             />
+            </CharteCtx.Provider>
           )}
 
           <aside

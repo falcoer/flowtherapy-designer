@@ -40,6 +40,10 @@ export interface CharteLink {
   t: string;
   at: import('@ftd/core').CharteLevel;
   v: number;
+  /** Instantané pris en mode sombre (fond et premier plan). */
+  m?: 'dark';
+  /** Valeur retouchée sur ce document : le lien est gardé (pour y revenir) mais ne suit plus le jeton. */
+  own?: true;
 }
 /** Champs d'un objet qui peuvent suivre un jeton de la charte (les couleurs passent par les guides). */
 export type CharteField = 'border' | 'border.width' | 'radius' | 'text.font' | 'text.style';

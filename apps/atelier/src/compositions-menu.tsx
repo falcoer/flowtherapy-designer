@@ -761,6 +761,8 @@ export function TopCrumbs(p: {
   onActivity: () => void;
   onCampaign: () => void;
   onContent: () => void;
+  /** Charte (marque › campagne › document) : ouverte, à revoir (document gelé dont la charte a changé), l'ouvrir. */
+  charte?: { open: boolean; alert?: string; toggle: () => void };
 }) {
   const c = p.campaign;
   const t = today();
@@ -810,6 +812,20 @@ export function TopCrumbs(p: {
           </span>
         )}
       </button>
+      {p.charte && (
+        <button className={`crumb crumb-charte ${p.charte.open ? 'on' : ''}`} onClick={p.charte.toggle} aria-pressed={p.charte.open} title={p.charte.alert ? `Charte : ${p.charte.alert}` : 'Charte : la marque, la campagne et ce document'} aria-label="Charte">
+          <span className="crumb-icon ch-crumb-icon" aria-hidden>
+            <i className="ch-lv-brand" />
+            <i className="ch-lv-campaign" />
+            <i className="ch-lv-doc" />
+          </span>
+          {p.charte.alert && (
+            <span className="crumb-alert" aria-label={p.charte.alert}>
+              !
+            </span>
+          )}
+        </button>
+      )}
     </nav>
   );
 }

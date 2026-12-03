@@ -1,7 +1,7 @@
-import { inherited, resolveCharte, sameValue, tokenValue, type Charte, type CharteLevel, type CharteMode, type CharteStack, type ColorValue, type Resolved, type Token, type TokenKind, type TokenValues } from '@ftd/core';
+import { inherited, MODE_TOKENS, resolveCharte, sameValue, tokenValue, type Charte, type CharteLevel, type CharteMode, type CharteStack, type ColorValue, type Resolved, type Token, type TokenKind, type TokenValues } from '@ftd/core';
 import type { CharteField, CharteLink, Doc, Guide, Layer } from './model';
 import { palettesOf, type ActivityProfile, type Campaign, type ColorRole, type Palette } from './server';
-import { borderDefaults, ROLE_NAMES } from './targets';
+import { borderDefaults, paletteFor, ROLE_NAMES } from './targets';
 
 /**
  * Charte de l'atelier : la marque (fiche de l'activité), la campagne et le document, résolus en cascade
@@ -40,6 +40,16 @@ export const FONT_TOKENS = [
  * du fond et du premier plan prises dans la variante sombre, les polices par usage ; puis les jetons enregistrés
  * dans la fiche (branding.charte), qui complètent ou remplacent ceux-là.
  */
+/**
+ * Version d'un jeton tiré de la fiche : il n'est pas enregistré comme jeton, sa version suit donc son contenu
+ * (une variante retouchée dans la fiche donne une autre version, et les documents liés la suivent).
+ */
+function contentVersion(x: unknown): number {
+  let h = 2166136261;
+  for (const ch of JSON.stringify(x)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  return 1 + (h % 999983);
+}
+
 export function brandCharte(p?: ActivityProfile | null): Charte {
   const pals = palettesOf(p);
   const base = pals[0];
@@ -51,10 +61,12 @@ export function brandCharte(p?: ActivityProfile | null): Charte {
     if (!role || seen.has(role)) continue;
     seen.add(role);
     const d = role === 'fond' || role === 'texte' ? dark?.colors.find((x) => x.role === role) : undefined;
-    tokens.push({ id: role, kind: 'color', name: role === 'texte' ? 'Premier plan' : c.name || ROLE_NAMES[role], value: colorOf(c), v: 1, ...(d ? { dark: colorOf(d) } : {}) });
+    const value = colorOf(c);
+    const dk = d ? colorOf(d) : undefined;
+    tokens.push({ id: role, kind: 'color', name: role === 'texte' ? 'Premier plan' : c.name || ROLE_NAMES[role], value, v: contentVersion([value, dk]), ...(dk ? { dark: dk } : {}) });
   }
   const fonts = p?.branding?.fonts ?? {};
-  for (const [use, id, name] of FONT_TOKENS) if (fonts[use]) tokens.push({ id, kind: 'font', name, value: fonts[use]!, v: 1 });
+  for (const [use, id, name] of FONT_TOKENS) if (fonts[use]) tokens.push({ id, kind: 'font', name, value: fonts[use]!, v: contentVersion(fonts[use]) });
   let out: Charte = { tokens };
   for (const t of p?.branding?.charte?.tokens ?? []) {
     const i = out.tokens.findIndex((x) => x.id === t.id);
@@ -69,8 +81,18 @@ export function charteStack(d: Pick<Doc, 'charte' | 'campaign'>, p?: ActivityPro
   return { brand: brandCharte(p), campaign: c?.charte, doc: d.charte };
 }
 export const docCharte = (d: Pick<Doc, 'charte' | 'campaign'>, p?: ActivityProfile | null, campaigns?: Campaign[]) => resolveCharte(charteStack(d, p, campaigns));
-/** Mode de la publication affichée (clair par défaut). */
-export const docMode = (d: Pick<Doc, 'targets' | 'target'>): CharteMode => d.targets?.[d.target ?? 0]?.mode ?? 'light';
+/**
+ * Mode de la publication affichée : le sien s'il est choisi, sinon sombre quand sa variante est la variante sombre de la fiche.
+ * Clair par défaut.
+ */
+export function docMode(d: Pick<Doc, 'targets' | 'target'>, p?: ActivityProfile | null): CharteMode {
+  const t = d.targets?.[d.target ?? 0];
+  if (t?.mode) return t.mode;
+  if (!t || !p) return 'light';
+  const pal = paletteFor(t, p);
+  const pals = palettesOf(p);
+  return pal && pal !== pals[0] && pal === darkVariant(pals) ? 'dark' : 'light';
+}
 
 /* ---------- champs ---------- */
 
@@ -117,13 +139,23 @@ export function withField(l: Layer, f: CharteField, value: TokenValues[TokenKind
   }
 }
 
-const linkOf = (r: Resolved): CharteLink => ({ t: r.token.id, at: r.level, v: r.token.v });
+/** Le lien vers un jeton résolu, avec le mode quand la valeur prise est la sombre. */
+export const linkOf = (r: Resolved, mode: CharteMode = 'light'): CharteLink => ({ t: r.token.id, at: r.level, v: r.token.v, ...(mode === 'dark' && r.token.kind === 'color' && MODE_TOKENS.includes(r.token.id) && r.token.dark ? { m: 'dark' as const } : {}) });
+/** Le lien correspond-il toujours au jeton (même niveau, même version, même mode) ? */
+const sameStamp = (k: CharteLink, r: Resolved, mode: CharteMode) => {
+  const l = linkOf(r, mode);
+  return k.t === l.t && k.at === l.at && k.v === l.v && k.m === l.m;
+};
+const withoutOwn = (k: CharteLink): CharteLink => {
+  const { own: _o, ...rest } = k;
+  return rest;
+};
 
 /** Lie un champ à un jeton : il en reçoit la valeur (instantané) et le lien. Refusé (null) si le type ne correspond pas. */
 export function linkField(l: Layer, f: CharteField, r: Resolved, mode: CharteMode, guides: Guide[]): Layer | null {
   if (!accepts(f, r.token.kind)) return null;
   const next = withField(l, f, tokenValue(r.token, mode), guides);
-  return { ...next, tokens: { ...l.tokens, [f]: linkOf(r) } };
+  return { ...next, tokens: { ...l.tokens, [f]: linkOf(r, mode) } };
 }
 
 /** Détache un champ : il garde sa valeur, redevenue libre. */
@@ -143,8 +175,8 @@ export function guideValue(g: Guide): ColorValue | undefined {
   return undefined;
 }
 /** La couleur du document qui prend une valeur de charte : son nom, son rôle et son origine restent. */
-export function guideWith(g: Guide, v: ColorValue, link?: CharteLink): Guide {
-  const keep = { name: g.name, ...(g.role ? { role: g.role } : {}), ...(g.from ? { from: g.from } : {}), ...(link ? { token: link } : {}) };
+export function guideWith(g: Guide, v: ColorValue, link?: CharteLink, name?: string): Guide {
+  const keep = { name: name ?? g.name, ...(g.role ? { role: g.role } : {}), ...(g.from ? { from: g.from } : {}), ...(link ? { token: link } : {}) };
   if (v.stops && v.stops.length > 1) return { type: 'gradient', stops: [...v.stops], ...(v.blend ? { blend: v.blend } : {}), ...(v.shape ? { shape: v.shape } : {}), ...keep };
   return { type: 'color', color: v.hex, ...keep };
 }
@@ -152,7 +184,7 @@ export function guideWith(g: Guide, v: ColorValue, link?: CharteLink): Guide {
 export function linkGuide(guides: Guide[], i: number, r: Resolved, mode: CharteMode): Guide[] | null {
   const g = guides[i];
   if (!g || r.token.kind !== 'color') return null;
-  return guides.map((x, j) => (j === i ? guideWith(x, tokenValue(r.token, mode) as ColorValue, linkOf(r)) : x));
+  return guides.map((x, j) => (j === i ? guideWith(x, tokenValue(r.token, mode) as ColorValue, linkOf(r, mode), r.token.name) : x));
 }
 export function unlinkGuide(guides: Guide[], i: number): Guide[] {
   return guides.map((g, j) => {
@@ -180,11 +212,12 @@ export interface StaleLink {
 
 const allLayers = (d: Doc): Array<{ l: Layer; pub?: number }> => [...d.layers.map((l) => ({ l })), ...(d.pubs ?? []).flatMap((p, i) => (p ? p.layers.map((l) => ({ l, pub: i })) : []))];
 
-/** Les liens qui ne correspondent plus à la charte (valeur différente). Un jeton disparu garde son instantané, sans alerte. */
-export function staleLinks(d: Doc, res: Map<string, Resolved>, mode = docMode(d)): StaleLink[] {
+/** Les liens qui ne correspondent plus à la charte (valeur différente, retouches du document exceptées). Un jeton disparu garde son instantané, sans alerte. */
+export function staleLinks(d: Doc, res: Map<string, Resolved>, mode: CharteMode = docMode(d)): StaleLink[] {
   const out: StaleLink[] = [];
   d.guides.forEach((g, i) => {
-    const r = g.type !== 'image' && g.token ? res.get(g.token.t) : undefined;
+    const k = g.type !== 'image' ? g.token : undefined;
+    const r = k && !k.own ? res.get(k.t) : undefined;
     if (!r || r.token.kind !== 'color') return;
     const to = tokenValue(r.token, mode);
     const from = guideValue(g);
@@ -193,7 +226,7 @@ export function staleLinks(d: Doc, res: Map<string, Resolved>, mode = docMode(d)
   for (const { l, pub } of allLayers(d))
     for (const f of FIELDS) {
       const k = l.tokens?.[f];
-      const r = k ? res.get(k.t) : undefined;
+      const r = k && !k.own ? res.get(k.t) : undefined;
       if (!r || !accepts(f, r.token.kind)) continue;
       const to = tokenValue(r.token, mode);
       const from = fieldValue(l, f);
@@ -203,21 +236,37 @@ export function staleLinks(d: Doc, res: Map<string, Resolved>, mode = docMode(d)
 }
 
 /**
- * Suit la charte : chaque valeur liée prend celle du jeton résolu, chaque lien sa version. Un document gelé ne bouge pas,
- * sauf mise à jour demandée (`force`). Sans changement, le même document revient (rien à enregistrer).
+ * Une valeur liée qui ne correspond plus à son jeton : si le jeton n'a pas bougé depuis l'instantané (même niveau,
+ * version et mode), c'est le document qui l'a retouchée (`own`) ; sinon c'est la charte qui a changé, et la valeur suit.
+ */
+type Verdict = 'same' | 'own' | 'follow';
+function verdict(k: CharteLink, r: Resolved, mode: CharteMode, value: unknown, force: boolean): Verdict {
+  const to = tokenValue(r.token, mode);
+  if (k.own && !force) return 'same';
+  if (sameValue(value, to)) return sameStamp(k, r, mode) && !k.own ? 'same' : 'follow';
+  if (sameStamp(k, r, mode) && !force) return 'own';
+  return 'follow';
+}
+
+/**
+ * Suit la charte : chaque valeur liée prend celle du jeton résolu, chaque lien sa version ; une valeur retouchée sur le
+ * document est marquée comme telle et ne suit plus. Un document gelé ne bouge pas, sauf mise à jour demandée (`force`,
+ * qui reprend aussi les retouches). Sans changement, le même document revient (rien à enregistrer).
  */
 export function syncDoc(d: Doc, res: Map<string, Resolved>, opts: { mode?: CharteMode; force?: boolean } = {}): Doc {
   if (d.frozen && !opts.force) return d;
+  const force = !!opts.force;
   const mode = opts.mode ?? docMode(d);
   let changed = false;
   const guides = d.guides.map((g) => {
-    const r = g.type !== 'image' && g.token ? res.get(g.token.t) : undefined;
-    if (!r || r.token.kind !== 'color') return g;
-    const link = linkOf(r);
-    const to = tokenValue(r.token, mode) as ColorValue;
-    if (sameValue(guideValue(g), to) && sameValue((g as { token?: CharteLink }).token, link)) return g;
+    const k = g.type !== 'image' ? g.token : undefined;
+    const r = k ? res.get(k.t) : undefined;
+    if (!k || !r || r.token.kind !== 'color') return g;
+    const v = verdict(k, r, mode, guideValue(g), force);
+    if (v === 'same') return g;
     changed = true;
-    return guideWith(g, to, link);
+    if (v === 'own') return { ...g, token: { ...k, own: true } } as Guide;
+    return guideWith(g, tokenValue(r.token, mode) as ColorValue, linkOf(r, mode), r.token.name);
   });
   const follow = (l: Layer): Layer => {
     if (!l.tokens) return l;
@@ -226,10 +275,10 @@ export function syncDoc(d: Doc, res: Map<string, Resolved>, opts: { mode?: Chart
       const k = l.tokens[f];
       const r = k ? res.get(k.t) : undefined;
       if (!k || !r || !accepts(f, r.token.kind)) continue;
-      const link = linkOf(r);
-      const to = tokenValue(r.token, mode);
-      if (sameValue(fieldValue(x, f), to) && sameValue(k, link)) continue;
-      x = { ...withField(x, f, to, guides), tokens: { ...x.tokens, [f]: link } };
+      const v = verdict(k, r, mode, fieldValue(x, f), force);
+      if (v === 'same') continue;
+      if (v === 'own') x = { ...x, tokens: { ...x.tokens, [f]: { ...k, own: true } } };
+      else x = { ...withField(x, f, tokenValue(r.token, mode), guides), tokens: { ...x.tokens, [f]: linkOf(r, mode) } };
     }
     if (x !== l) changed = true;
     return x;
@@ -238,6 +287,15 @@ export function syncDoc(d: Doc, res: Map<string, Resolved>, opts: { mode?: Chart
   const pubs = d.pubs?.map((p) => (p ? { ...p, layers: p.layers.map(follow) } : p));
   if (!changed) return d;
   return { ...d, guides, layers, ...(pubs ? { pubs } : {}) };
+}
+
+/** Revenir à la valeur héritée : la retouche du document est oubliée (la prochaine synchronisation reprend le jeton). */
+export function revertField(l: Layer, f: CharteField): Layer {
+  const k = l.tokens?.[f];
+  return k?.own ? { ...l, tokens: { ...l.tokens, [f]: { ...withoutOwn(k), v: -1 } } } : l;
+}
+export function revertGuide(guides: Guide[], i: number): Guide[] {
+  return guides.map((g, j) => (j === i && g.type !== 'image' && g.token?.own ? ({ ...g, token: { ...withoutOwn(g.token), v: -1 } } as Guide) : g));
 }
 
 /** Gèle le document (à la publication) : il ne suit plus la charte. */
@@ -254,3 +312,16 @@ export function fieldOrigin(l: Layer, f: CharteField, res: Map<string, Resolved>
   return k ? res.get(k.t) : undefined;
 }
 export { inherited };
+
+/**
+ * Lie les couleurs de variante d'un nouveau document (celles qui ont un rôle) aux jetons du même nom : l'affiche
+ * prend et suit la charte sans qu'on ouvre le panneau. Une couleur déjà liée ou sans jeton reste telle quelle.
+ */
+export function linkRoles(guides: Guide[], res: Map<string, Resolved>, mode: CharteMode = 'light'): Guide[] {
+  return guides.map((g) => {
+    if (g.type === 'image' || g.token || !g.role) return g;
+    const r = res.get(g.role === 'accent' ? 'principale' : g.role);
+    if (!r || r.token.kind !== 'color') return g;
+    return guideWith(g, tokenValue(r.token, mode) as ColorValue, linkOf(r, mode), r.token.name);
+  });
+}
