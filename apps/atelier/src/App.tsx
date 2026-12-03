@@ -12,6 +12,7 @@ import { afterPen, fingerDrawsFor, ignoreTouch, pointerTool } from './finger';
 import { allStamps, stampOf, stampSvg, type StampDef } from './stamps';
 import { CoupePanel, Dots } from './coupe';
 import { Barrel, useBarrel } from './barrel';
+import { onPadThumb, padThumb, wantPadThumbs } from './pad-thumbs';
 import { Frise, scrub } from './frise';
 import { meshOf, unwarp } from './warp';
 import { animRatio, animTime, forPart, generatorOf, withActs, FORM_GENERATORS, GENERATORS, SHAPE_GENERATORS, glyphCut, hasAnim, newAnim, newRig, setAnimTime, setAnimTiming, timingOf, totalOf, type Anim, type Generator } from './anim';
@@ -5539,12 +5540,39 @@ export function App() {
   }, [undo, redo]);
 
   const sel = doc.layers.find((l) => l.id === selected) ?? null;
-  // pad Objet : la pile des couches, du premier plan au fond, pour changer l'objet visé sans quitter l'outil
-  const stack = useMemo<Array<Layer | null>>(() => {
+  // pad Objet : la pile des couches, du premier plan au fond, pour changer l'objet visé sans quitter l'outil.
+  // Par défaut un cran par ensemble (ses pièces solidaires viennent ensemble, placé à sa pièce la plus haute) ;
+  // avec Maj, le détail : un cran par élément, qui se choisit seul.
+  const stack = useMemo<PadEntry[]>(() => {
     const ord = renderOrder(doc.layers).filter((l) => l.visible || l.front);
     const front = ord.find((l) => l.front) ?? null;
-    return [front, ...ord.filter((l) => !l.front).reverse()];
-  }, [doc.layers]);
+    const top = ord.filter((l) => !l.front).reverse();
+    const out: PadEntry[] = [{ key: 'front', main: front, layers: front ? [front] : [], name: 'Premier plan' }];
+    const seen = new Set<string>();
+    for (const l of top) {
+      const mates = l.link ? top.filter((x) => x.link === l.link) : [];
+      if (shift || mates.length < 2) {
+        out.push({ key: l.id, main: l, layers: [l], name: l.name, piece: mates.length > 1 });
+        continue;
+      }
+      if (seen.has(l.link!)) continue;
+      seen.add(l.link!);
+      // la pièce la plus basse porte l'ensemble : elle lui donne son nom (comme dans la liste des objets)
+      out.push({ key: `g-${l.link}`, main: l, layers: [...mates].reverse(), name: `${mates[mates.length - 1]!.name} · Ensemble` });
+    }
+    return out;
+  }, [doc.layers, shift]);
+  const padAt = stack.findIndex((e) => (e.main ? (e.layers.length > 1 ? e.layers.some((l) => l.id === selected) : e.main.id === selected) : false));
+  // vignettes fidèles, rendues quand la page est au repos (ensembles et éléments, pour que Maj les trouve prêtes)
+  useEffect(() => {
+    const ord = renderOrder(doc.layers).filter((l) => l.visible && !l.front);
+    const groups = new Map<string, Layer[]>();
+    for (const l of ord) if (l.link) groups.set(l.link, [...(groups.get(l.link) ?? []), l]);
+    const want = ord.map((l) => ({ key: l.id, layers: [l] }));
+    for (const [k, ls] of groups) if (ls.length > 1) want.push({ key: `g-${k}`, layers: ls });
+    wantPadThumbs(want, doc, f);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc.layers, doc.guides, doc.scene, doc.lamp, doc.light, f]);
   /** Un revêtement et le feu (qui brûle la couche) ont besoin d'un vrai support : le premier plan, transparent, ne les reçoit pas. */
   const needsSupport = elDef.family === 'Revêtements' || elDef.brush === 'burn';
   const ensureFront = () => {
@@ -5559,10 +5587,13 @@ export function App() {
   };
   const pad = useBarrel(
     stack.length,
-    stack.findIndex((l) => l?.id === selected),
+    padAt,
     (i) => {
-      const l = stack[i];
-      setSelected(l ? l.id : ensureFront());
+      const e = stack[i];
+      if (!e?.main) return setSelected(ensureFront());
+      // un élément d'ensemble choisi en détail (Maj) : lui seul
+      if (e.piece) choose([e.main.id], e.main.id);
+      else setSelected(e.main.id);
     },
     PAD_ITEM,
     false,
@@ -8136,9 +8167,9 @@ export function App() {
             aria-label="Choisir l'objet visé"
             {...pad.bind}
           >
-            {sel ? <LayerThumb layer={sel} doc={doc} /> : <Icon name="layers" />}
+            {padAt >= 0 ? <PadThumb e={stack[padAt]!} doc={doc} /> : sel ? <LayerThumb layer={sel} doc={doc} /> : <Icon name="layers" />}
           </button>
-          {pad.open && <Barrel open={pad.open} n={stack.length} value={stack.findIndex((l) => l?.id === selected)} item={PAD_ITEM} className="br-pad" render={(i) => (stack[i] ? <LayerThumb layer={stack[i]!} doc={doc} /> : <Icon name="layers" />)} name={stack[pad.open ? Math.max(0, Math.min(stack.length - 1, Math.round(pad.open.pos))) : 0]?.name ?? 'Premier plan'} />}
+          {pad.open && <Barrel open={pad.open} n={stack.length} value={padAt} item={PAD_ITEM} className={`br-pad ${shift ? 'detail' : ''}`} render={(i) => <PadThumb e={stack[i]!} doc={doc} />} name={stack[Math.max(0, Math.min(stack.length - 1, Math.round(pad.open.pos)))]?.name ?? 'Premier plan'} />}
         </>
       )}
       {/* l'onglet Animation des attributs a sa propre lecture : le bouton du coin s'efface */}
@@ -8381,6 +8412,36 @@ function ShapeGlyph({ shape }: { shape: ShapeKind }) {
 }
 
 /** Vignette de couche : sa découpe remplie de sa matière. */
+/** Un cran du pad Objet : un objet, ou un ensemble entier (sans Maj). `piece` : un élément d'ensemble montré seul. */
+type PadEntry = { key: string; main: Layer | null; layers: Layer[]; name: string; piece?: boolean };
+
+/** Vignette d'un cran du pad : le rendu fidèle quand il est prêt (calculé en temps masqué), sinon le schéma de la découpe. */
+function PadThumb({ e, doc }: { e: PadEntry; doc: Doc }) {
+  // seule la vignette se redessine quand son rendu arrive (pas tout l'atelier)
+  const [, setTick] = useState(0);
+  useEffect(() => onPadThumb(e.key, () => setTick((t) => t + 1)), [e.key]);
+  const ready = e.main && !e.main.front ? padThumb(e.key) : null;
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current;
+    if (!c || !ready) return;
+    c.width = ready.width;
+    c.height = ready.height;
+    c.getContext('2d')!.drawImage(ready, 0, 0);
+  }, [ready]);
+  if (!e.main) return <Icon name="layers" />;
+  if (ready) return <canvas ref={ref} className="thumb real" />;
+  if (e.layers.length < 2) return <LayerThumb layer={e.main} doc={doc} />;
+  // ensemble pas encore rendu : ses pièces en schéma, l'une sur l'autre
+  return (
+    <span className="thumb-set">
+      {e.layers.slice(-3).map((l) => (
+        <LayerThumb key={l.id} layer={l} doc={doc} />
+      ))}
+    </span>
+  );
+}
+
 function LayerThumb({ layer, doc }: { layer: Layer; doc: Doc }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
