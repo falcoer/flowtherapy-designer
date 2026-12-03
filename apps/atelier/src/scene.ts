@@ -79,11 +79,23 @@ function lightFor(l: Layer): { x: number; y: number } | undefined {
   return { x: Math.round(Math.cos(a) * 1e4) / 1e4, y: Math.round(Math.sin(a) * 1e4) / 1e4 };
 }
 
+/**
+ * Aperçu rapide : les objets en train d'être réglés ou tournés (doigt posé sur un potard, sur l'anneau…) se dessinent
+ * simplement : leur générateur fait une découpe allégée, et ni ombre, ni lueur, ni épaisseur, ni bord, ni biseau, ni effet
+ * de matière. Le rendu complet revient au lâcher, ou quand le réglage n'a plus bougé depuis un instant (App, settleDraft).
+ * Les caches du rendu complet (bord, biseau, ombre) restent ceux de la dernière découpe complète.
+ */
+let drafting: ReadonlySet<string> = new Set();
+export function setDraft(ids: Iterable<string>) {
+  drafting = new Set(ids);
+}
+export const inDraft = (id: string) => drafting.has(id);
+
 /** Découpe d'une couche (tracé SVG, coordonnées de la couche). */
 const genCuts = new Map<string, string>();
 export function cutOf(l: Layer): string {
   // un objet animé par un générateur (texte) : sa découpe de l'instant part de la sienne ; générateur inconnu = la découpe de l'objet
-  if (!l.cut && l.anim && (!l.text || generatorOf(l.anim))) return animCut(l.anim, undefined, l.text ? { text: l.text } : undefined, lightFor(l));
+  if (!l.cut && l.anim && (!l.text || generatorOf(l.anim))) return animCut(l.anim, undefined, l.text ? { text: l.text } : undefined, lightFor(l), drafting.has(l.id));
   // forme animée sculptée : sa découpe est celle de la forme au repos, pliée comme la surface
   if (l.cut && carved(l)) {
     const w = surfaceWarp(l);
@@ -1061,13 +1073,15 @@ function paintLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: Draw
     // les couches plus basses les recouvrent là où elles sont
     if (!pageShadows && l.kind !== 'surface') {
       pageShadows = true;
-      for (const x of order) if (x.kind !== 'surface' && shadowLevel(x) > 0.001 && opacityOf(x) >= 1 && !(o.bones && bonesOf(x) && x.anim?.kind !== 'rig')) castShadow(ctx, x, doc, f, o, maskPath2D(x, f), shadowLevel(x));
+      for (const x of order) if (x.kind !== 'surface' && !drafting.has(x.id) && shadowLevel(x) > 0.001 && opacityOf(x) >= 1 && !(o.bones && bonesOf(x) && x.anim?.kind !== 'rig')) castShadow(ctx, x, doc, f, o, maskPath2D(x, f), shadowLevel(x));
     }
+    // aperçu rapide : la couche réglée en ce moment, sans ombre ni détails (aussi dans son tampon, quand elle est translucide)
+    const quick = drafting.has(l.id);
     // couche translucide ou brûlée : rendue à part, puis posée d'un bloc (son ombre ne transparaît pas)
     const burnt = !flattening.has(l.id) && l.kind !== 'surface' ? ((burnGuides = doc.guides), burnFor(l, f, o)) : null;
-    const feather = !flattening.has(l.id) && l.kind !== 'surface' && (l.trim?.blur ?? 0) > 0.01;
+    const feather = !quick && !flattening.has(l.id) && l.kind !== 'surface' && (l.trim?.blur ?? 0) > 0.01;
     // profondeur de champ : hors de la hauteur mise au point, la couche se floute (rayon en pixels du canevas)
-    const dof = flattening.has(l.id) ? 0 : dofRadius(l, doc, f, o.scale);
+    const dof = quick || flattening.has(l.id) ? 0 : dofRadius(l, doc, f, o.scale);
     const blend = flattening.has(l.id) || l.kind === 'surface' ? undefined : l.blend;
     if (opacityOf(l) < 1 || burnt || feather || dof > 0.4 || blend) {
       const c = (layerBuffers[depth] ??= document.createElement('canvas'));
@@ -1163,7 +1177,7 @@ function paintLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: Draw
     // seules les couches que l'ombre peut toucher sont visitées : chaque découpe est un masque
     // à rastériser, très coûteux sans carte graphique quand il y en a des dizaines par image
     const box = boxOf(l, f, minSide);
-    if (l.kind !== 'surface' && shadowLevel(l) > 0.001) {
+    if (!quick && l.kind !== 'surface' && shadowLevel(l) > 0.001) {
       below.forEach((B, i) => {
         const dh = shadowLevel(l) - Math.max(0, levelOf(B.l));
         if (dh <= 0.001) return;
@@ -1186,10 +1200,19 @@ function paintLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: Draw
     const hollow = hollowOf(l);
     if (l.kind !== 'surface' && !hollow) below.push({ l, path, box });
 
-    drawGlow(ctx, l, doc, f, o, true);
-    if (!hollow) drawExtrude(ctx, l, doc, f, o, path);
+    if (!quick) drawGlow(ctx, l, doc, f, o, true);
+    if (!hollow && !quick) drawExtrude(ctx, l, doc, f, o, path);
     // bord : à l'extérieur de la découpe, en débordement de l'objet
-    if (l.border && l.border.width > 0) borderSprite(ctx, l, doc, f, o, path);
+    if (l.border && l.border.width > 0 && !quick) borderSprite(ctx, l, doc, f, o, path);
+    if (hollow && quick && l.border && l.border.width > 0) {
+      // sans surface : son bord est tout ce qu'on voit ; en aperçu rapide, un trait simple de sa couleur, sans sprite
+      ctx.save();
+      ctx.strokeStyle = guideColor(doc.guides[l.border.guide]);
+      ctx.lineWidth = Math.max(1 / o.scale, l.border.width * minSide);
+      ctx.lineJoin = 'round';
+      ctx.stroke(path);
+      ctx.restore();
+    }
     if (hollow) {
       // ni teinte, ni matière, ni peinture, ni volume : il reste le chemin du bord et la lueur
       drawGlow(ctx, l, doc, f, o, false);
@@ -1212,7 +1235,7 @@ function paintLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: Draw
     if (wp) drawWarpedSurface(ctx, l, doc, f, o, wp);
     else drawSurface(ctx, l, doc, f, o);
     ctx.restore();
-    drawFxInside(ctx, l, doc, f, o, path);
+    if (!quick) drawFxInside(ctx, l, doc, f, o, path);
 
     ctx.restore();
     // encre qui déborde : vue en entier, dedans comme dehors, jusqu'à ce que la découpe s'élargisse
@@ -1228,8 +1251,8 @@ function paintLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: Draw
       ctx.restore();
     }
     // volume et biseau : un relief tiré du contour (ou du bord ajouté), éclairé comme le relief sculpté
-    if (((l.bevel ?? 0) > 0.001 || volumeOn(l.volume)) && l.kind !== 'surface') drawBevel(ctx, l, doc, f, path, b);
-    drawGlow(ctx, l, doc, f, o, false);
+    if (!quick && ((l.bevel ?? 0) > 0.001 || volumeOn(l.volume)) && l.kind !== 'surface') drawBevel(ctx, l, doc, f, path, b);
+    if (!quick) drawGlow(ctx, l, doc, f, o, false);
     if (overImage) drawBones(ctx, l, f, path, bones!);
     ctx.restore();
   }
@@ -1777,7 +1800,8 @@ function drawSurface(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Forma
   const x0 = b.cx - b.w / 2;
   const y0 = b.cy - b.h / 2;
   // matière et peinture, passées par les effets de matière s'il y en a
-  const buf = hasPixelFx(pixelFx(l)) ? fxBuffer(l, doc, f, o) : null;
+  // aperçu rapide : la matière et la peinture seules, sans les effets de matière
+  const buf = !drafting.has(l.id) && hasPixelFx(pixelFx(l)) ? fxBuffer(l, doc, f, o) : null;
   if (buf instanceof HTMLCanvasElement) ctx.drawImage(buf, x0, y0, b.w, b.h);
   // effets pas encore prêts : la peinture se montre à mesure, sans eux
   else drawMaterial(ctx, l, doc, f, typeof buf === 'number' ? { ...o, paintAt: buf } : o);

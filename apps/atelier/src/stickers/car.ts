@@ -40,24 +40,31 @@ interface Morph {
   spokes: number;
   doors: number;
   shadow: number;
+  /** Benne ouverte (pick-up), roue de secours à l'arrière (tout-terrain), aileron (sportive) : 0 ou 1. */
+  bed: number;
+  spare: number;
+  spoiler: number;
 }
-const DEF: Morph = { L: 4.7, W: 1.82, H: 1.44, hood: 0.29, trunk: 0.2, shield: 0.62, back: 0.45, belt: 0.56, wheel: 0.66, base: 0.6, clear: 0.14, round: 0.5, spokes: 5, doors: 4, shadow: 1 };
+const DEF: Morph = { L: 4.7, W: 1.82, H: 1.44, hood: 0.29, trunk: 0.2, shield: 0.62, back: 0.45, belt: 0.56, wheel: 0.66, base: 0.6, clear: 0.14, round: 0.5, spokes: 5, doors: 4, shadow: 1, bed: 0, spare: 0, spoiler: 0 };
 const LIMITS: Record<keyof Morph, [number, number]> = {
   L: [3, 6],
   W: [1.5, 2.1],
   H: [1.1, 2.2],
   hood: [0.08, 0.4],
-  trunk: [0, 0.35],
+  trunk: [0, 0.45],
   shield: [0, 1],
   back: [0, 1],
   belt: [0.42, 0.72],
-  wheel: [0.5, 0.9],
+  wheel: [0.5, 1],
   base: [0.48, 0.74],
-  clear: [0.08, 0.32],
+  clear: [0.08, 0.4],
   round: [0, 1],
   spokes: [3, 10],
   doors: [0, 4],
   shadow: [0, 1],
+  bed: [0, 1],
+  spare: [0, 1],
+  spoiler: [0, 1],
 };
 function morphOf(a: Anim): Morph {
   const m = { ...DEF };
@@ -71,11 +78,16 @@ function morphOf(a: Anim): Morph {
 }
 const keyOf = (a: Anim) => Object.values(morphOf(a)).map((v) => Math.round(v * 1000) / 1000).join(',');
 
-const NS = 120;
+/** Stations de la caisse : 120 au rendu, 40 pour l'aperçu rapide pendant un geste. */
+const NS_FULL = 120;
+const NS_DRAFT = 40;
+/** Benne : épaisseur des ridelles, profondeur (en mètres). */
+const RAIL = 0.07;
+const BED_DEPTH = 0.5;
 const K = 14;
 
 /** Caisse : profils (dessus, dessous, largeur en plan), et la largeur à une hauteur donnée (rentrée du vitrage, arrondis). */
-function bodyOf(m: Morph) {
+function bodyOf(m: Morph, NS = NS_FULL) {
   const { L, W, H } = m;
   const zBelt = H * m.belt;
   const R = m.wheel / 2;
@@ -152,6 +164,9 @@ function bodyOf(m: Morph) {
   };
   const ztAt = (x: number) => at(top, x);
   const zbAt = (x: number) => at(bottom, x);
+  // benne : entre la ridelle arrière et le dos de la cabine
+  const [bedA, bedB] = [x0 + 0.08, m.bed > 0.5 ? x0 + L * m.trunk - 0.1 : -Infinity];
+  const inBed = (x: number) => x > bedA && x < bedB;
   // sections : côté droit de bas en haut, côté gauche de haut en bas (points serrés aux arrondis)
   const sections: V3[][] = xs.map((x, i) => {
     const [zt, zb] = [top[i]!, bottom[i]!];
@@ -160,7 +175,14 @@ function bodyOf(m: Morph) {
       const z = zb + (zt - zb) * s;
       return [widthAt(x, z, zt, zb), z];
     });
-    return [...side.map(([w, z]) => [x, -w, z] as V3), ...side.reverse().map(([w, z]) => [x, w, z] as V3)];
+    // dessus : quatre points de plus entre les deux bords du toit, à plat sur le dessus ; dans la benne d'un pick-up,
+    // ils plongent jusqu'au plancher (ridelles de `RAIL` d'épaisseur), la caisse devient un U
+    const wt = side[K - 1]![0];
+    const yi = Math.max(0.02, wt - RAIL);
+    const zf = inBed(x) ? Math.max(zb + 0.1, zt - BED_DEPTH) : zt;
+    const right = side.map(([w, z]) => [x, -w, z] as V3);
+    const left = side.reverse().map(([w, z]) => [x, w, z] as V3);
+    return [...right, [x, -yi, zt], [x, -yi, zf], [x, yi, zf], [x, yi, zt], ...left];
   });
   // bornes du vitrage à chaque hauteur : où le dessus passe sous cette hauteur, à l'avant et à l'arrière
   const glassSpan = (z: number): [number, number] => {
@@ -179,11 +201,12 @@ function bodyOf(m: Morph) {
     if (!s) spans.set(q, (s = glassSpan(q / 100)));
     return s;
   };
-  return { xs, top, bottom, sections, widthAt, ztAt, zbAt, spanAt, zBelt, zNose, R, xr, xf, x0, x1 };
+  return { xs, top, bottom, sections, widthAt, ztAt, zbAt, spanAt, inBed, zBelt, zNose, R, xr, xf, x0, x1 };
 }
 
-function bodySurface(m: Morph): Surface {
-  const B = bodyOf(m);
+type Body = ReturnType<typeof bodyOf>;
+
+function bodySurface(m: Morph, B: Body): Surface {
   const { zBelt, zNose, H } = { ...B, H: m.H };
   const sill = zBelt + 0.045;
   const [rearG, frontG] = B.spanAt(Math.min(H - 0.06, sill + 0.25));
@@ -198,6 +221,8 @@ function bodySurface(m: Morph): Surface {
     const w = B.widthAt(x, z, zt, zb);
     const ay = Math.abs(y);
     const side = Math.abs(n[1]) > 0.55;
+    // l'intérieur de la benne (plancher, faces intérieures des ridelles) : un creux sombre
+    if (B.inBed(x) && z < zt - 0.015 && ay < B.widthAt(x, zt, zt, zb) - RAIL + 0.01) return P.trim!;
     if (z > sill) {
       if (side) {
         const [gr, gf] = B.spanAt(z);
@@ -224,7 +249,7 @@ function bodySurface(m: Morph): Surface {
 }
 
 /** Une roue (axe y, face extérieure vers +y) : pneu bombé, jante à rayons qui tournent de `roll` (radians). */
-function wheelSurface(m: Morph, roll: number): Surface {
+function wheelSurface(m: Morph, roll: number, seg = 48): Surface {
   const R = m.wheel / 2;
   const Tw = 0.17 + 0.05 * (m.W - 1.5);
   const rim = R * 0.64;
@@ -242,7 +267,7 @@ function wheelSurface(m: Morph, roll: number): Surface {
       [rim * 0.96, h - 0.015],
       [0, h - 0.03],
     ],
-    48,
+    seg,
   );
   const n5 = m.spokes;
   const shade = (p: V3, n: V3): number => {
@@ -270,8 +295,27 @@ function shadowSurface(m: Morph): Surface {
   return { tris: slab(pts, 0.004), shade: () => P.shadow!, oneSided: true };
 }
 
-function scene(a: Anim, mo: Record<string, number>): Scene {
+/** Pavé (sections le long de x), pour l'aileron et ses pieds. */
+function block(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): Float64Array {
+  const ring = (x: number): V3[] => [[x, y0, z0], [x, y1, z0], [x, y1, z1], [x, y0, z1]];
+  return loft([ring(x0), ring(x1)], 1);
+}
+
+/** Aileron arrière : une lame posée sur deux pieds, au-dessus du bout du coffre (pièce Calandre, sombre). */
+function spoilerSurface(m: Morph, B: Body): Surface {
+  const [xa, xb] = [B.x0 + 0.12, B.x0 + 0.4];
+  const deck = B.ztAt(B.x0 + 0.26);
+  const z0 = deck + 0.15;
+  const hw = m.W / 2 - 0.16;
+  const T: number[] = [...block(xa, xb, -hw, hw, z0, z0 + 0.05)];
+  for (const y of [-0.5, 0.42]) T.push(...block(B.x0 + 0.22, B.x0 + 0.3, y, y + 0.08, deck - 0.05, z0 + 0.01));
+  // sombre, comme la calandre : une lame de la couleur de la caisse s'y fondrait vue de dos
+  return { tris: Float64Array.from(T), shade: () => P.trim! };
+}
+
+function scene(a: Anim, mo: Record<string, number>, draft = false): Scene {
   const m = morphOf(a);
+  const Bd = bodyOf(m, draft ? NS_DRAFT : NS_FULL);
   const B = { R: m.wheel / 2 };
   const L = m.L;
   const wb = Math.min(L * m.base, L - 2 * (B.R + 0.12));
@@ -279,12 +323,19 @@ function scene(a: Anim, mo: Record<string, number>): Scene {
   // la face extérieure du pneu affleure le flanc
   const yw = m.W / 2 - Tw / 2 - 0.01;
   const roll = (mo.roll ?? 0) * 2 * Math.PI;
-  const wheel = wheelSurface(m, roll);
-  const surfaces: Surface[] = [bodySurface(m)];
+  const wheel = wheelSurface(m, roll, draft ? 20 : 48);
+  const surfaces: Surface[] = [bodySurface(m, Bd)];
   for (const x of [-wb / 2, wb / 2]) {
     surfaces.push({ ...wheel, place: translate(x, yw, B.R) });
     surfaces.push({ ...wheel, place: translate(x, -yw, B.R, mirrorY()) });
   }
+  // roue de secours sur la porte arrière : axe vers l'arrière, un peu plus petite
+  if (m.spare > 0.5) {
+    const k = 0.92;
+    const zc = Math.max(m.clear + B.R * k + 0.12, Math.min(Bd.zBelt - 0.05, Bd.ztAt(Bd.x0 + 0.02) - B.R * k - 0.05));
+    surfaces.push({ ...wheel, place: [0, -k, 0, Bd.x0 - (Tw * k) / 2 + 0.01, k, 0, 0, 0, 0, 0, k, zc] });
+  }
+  if (m.spoiler > 0.5) surfaces.push(spoilerSurface(m, Bd));
   if (m.shadow > 0.5) surfaces.push(shadowSurface(m));
   return { surfaces, parts: PARTS.length };
 }
@@ -299,13 +350,17 @@ function motion(g: Progress, ctx: Context): Record<string, number> {
 const size = (key: keyof Morph, name: string, title: string, step = 0.02): Param => ({ key, name, title, type: 'steps', min: LIMITS[key][0], max: LIMITS[key][1], step, def: DEF[key], reshape: true });
 const share = (key: keyof Morph, name: string, title: string): Param => ({ key, name, title, type: 'range', min: LIMITS[key][0], max: LIMITS[key][1], def: DEF[key], reshape: true });
 
+const NO = { bed: 0, spare: 0, spoiler: 0 };
 const PRESETS: Preset[] = [
-  { id: 'city', name: 'Citadine', set: { L: 3.7, W: 1.68, H: 1.5, hood: 0.2, trunk: 0, shield: 0.55, back: 0.12, belt: 0.55, wheel: 0.6, base: 0.66, clear: 0.14, round: 0.75 } },
-  { id: 'sedan', name: 'Berline', set: { L: 4.7, W: 1.82, H: 1.44, hood: 0.29, trunk: 0.2, shield: 0.62, back: 0.45, belt: 0.56, wheel: 0.66, base: 0.6, clear: 0.14, round: 0.5 } },
-  { id: 'wagon', name: 'Break', set: { L: 4.8, W: 1.82, H: 1.5, hood: 0.28, trunk: 0, shield: 0.6, back: 0.06, belt: 0.56, wheel: 0.66, base: 0.6, clear: 0.14, round: 0.45 } },
-  { id: 'coupe', name: 'Coupé', set: { L: 4.4, W: 1.88, H: 1.26, hood: 0.35, trunk: 0.13, shield: 0.85, back: 0.85, belt: 0.6, wheel: 0.7, base: 0.58, clear: 0.11, round: 0.6 } },
-  { id: 'suv', name: 'SUV', set: { L: 4.6, W: 1.9, H: 1.75, hood: 0.26, trunk: 0, shield: 0.45, back: 0.08, belt: 0.6, wheel: 0.78, base: 0.6, clear: 0.24, round: 0.4 } },
-  { id: 'van', name: 'Fourgon', set: { L: 5, W: 1.95, H: 2, hood: 0.13, trunk: 0, shield: 0.3, back: 0, belt: 0.5, wheel: 0.66, base: 0.66, clear: 0.18, round: 0.35 } },
+  { id: 'city', name: 'Citadine', set: { L: 3.7, W: 1.68, H: 1.5, hood: 0.2, trunk: 0, shield: 0.55, back: 0.12, belt: 0.55, wheel: 0.6, base: 0.66, clear: 0.14, round: 0.75, ...NO } },
+  { id: 'sedan', name: 'Berline', set: { L: 4.7, W: 1.82, H: 1.44, hood: 0.29, trunk: 0.2, shield: 0.62, back: 0.45, belt: 0.56, wheel: 0.66, base: 0.6, clear: 0.14, round: 0.5, ...NO } },
+  { id: 'wagon', name: 'Break', set: { L: 4.8, W: 1.82, H: 1.5, hood: 0.28, trunk: 0, shield: 0.6, back: 0.06, belt: 0.56, wheel: 0.66, base: 0.6, clear: 0.14, round: 0.45, ...NO } },
+  { id: 'coupe', name: 'Coupé', set: { L: 4.4, W: 1.88, H: 1.26, hood: 0.35, trunk: 0.13, shield: 0.85, back: 0.85, belt: 0.6, wheel: 0.7, base: 0.58, clear: 0.11, round: 0.6, ...NO } },
+  { id: 'sport', name: 'Sportive', set: { L: 4.5, W: 1.98, H: 1.14, hood: 0.38, trunk: 0.1, shield: 0.95, back: 0.95, belt: 0.62, wheel: 0.72, base: 0.6, clear: 0.09, round: 0.75, ...NO, spoiler: 1 } },
+  { id: 'suv', name: 'SUV', set: { L: 4.6, W: 1.9, H: 1.75, hood: 0.26, trunk: 0, shield: 0.45, back: 0.08, belt: 0.6, wheel: 0.78, base: 0.6, clear: 0.24, round: 0.4, ...NO } },
+  { id: 'offroad', name: 'Tout-terrain', set: { L: 4.3, W: 1.9, H: 1.92, hood: 0.24, trunk: 0, shield: 0.15, back: 0, belt: 0.56, wheel: 0.92, base: 0.56, clear: 0.34, round: 0.12, ...NO, spare: 1 } },
+  { id: 'pickup', name: 'Pick-up', set: { L: 5.3, W: 1.95, H: 1.85, hood: 0.26, trunk: 0.4, shield: 0.45, back: 0, belt: 0.58, wheel: 0.82, base: 0.62, clear: 0.27, round: 0.3, ...NO, bed: 1 } },
+  { id: 'van', name: 'Fourgon', set: { L: 5, W: 1.95, H: 2, hood: 0.13, trunk: 0, shield: 0.3, back: 0, belt: 0.5, wheel: 0.66, base: 0.66, clear: 0.18, round: 0.35, ...NO } },
 ];
 
 export const car = solidGenerator({
@@ -319,7 +374,7 @@ export const car = solidGenerator({
     size('W', 'Largeur', 'Largeur de la voiture (en mètres)'),
     size('H', 'Hauteur', 'Hauteur au toit (en mètres)'),
     share('hood', 'Capot', 'Longueur du capot, en part de la longueur'),
-    share('trunk', 'Coffre', 'Longueur du coffre, en part de la longueur (0 : hayon, break, SUV)'),
+    share('trunk', 'Coffre', 'Longueur du coffre ou de la benne, en part de la longueur (0 : hayon, break, SUV)'),
     share('shield', 'Pare-brise', 'Pare-brise droit ou très incliné'),
     share('back', 'Lunette', 'Lunette arrière droite (hayon) ou fuyante (fastback)'),
     share('belt', 'Ceinture', 'Hauteur du bas des vitres, en part de la hauteur'),
@@ -329,10 +384,15 @@ export const car = solidGenerator({
     share('round', 'Arrondis', 'Caisse anguleuse ou toute en rondeurs'),
     { key: 'spokes', name: 'Rayons', title: 'Nombre de rayons des jantes', type: 'steps', min: 3, max: 10, def: DEF.spokes },
     { key: 'doors', name: 'Portières', title: 'Lignes des portières : aucune, 2 ou 4 portes', type: 'steps', min: 0, max: 4, step: 2, def: DEF.doors },
+    { key: 'bed', name: 'Benne', title: 'Le coffre devient une benne ouverte (pick-up)', type: 'check', on: 1, off: 0, def: 0, reshape: true },
+    { key: 'spare', name: 'Roue de secours', title: 'Une roue de secours sur la porte arrière (tout-terrain)', type: 'check', on: 1, off: 0, def: 0, reshape: true },
+    { key: 'spoiler', name: 'Aileron', title: 'Un aileron au-dessus du coffre (sportive)', type: 'check', on: 1, off: 0, def: 0, reshape: true },
     { key: 'shadow', name: 'Ombre au sol', title: 'Une ombre sous la voiture', type: 'check', on: 1, off: 0, def: 1 },
   ],
   parts: PARTS,
   ground: ['shadow'],
+  // l'aperçu rapide (pendant un geste) se passe de ces pièces : le reste de la voiture garde sa silhouette
+  details: ['shadow', 'trim', 'lights', 'rear'],
   view: { yaw: 35, pitch: 14, persp: 0.35 },
   gestures: [{ id: 'roll', name: 'Rouler', note: 'les roues tournent', loop: true, cycle: 0.25, start: false }],
   motion,

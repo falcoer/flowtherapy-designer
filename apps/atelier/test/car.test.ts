@@ -59,10 +59,33 @@ describe('voiture', () => {
     expect(g.spin).toBe('yaw');
   });
 
+  it('aperçu rapide : silhouette allégée, sans détails, même boîte', () => {
+    const draft = { each: () => [], draft: true };
+    const at = (part: string, ctx: object) => g.cut({ ...newAnim(g), part } as never, 0, () => 0, ctx as never);
+    expect(at('lights', draft)).toBe('');
+    expect(at('shadow', draft)).toBe('');
+    expect(at('body', draft).length).toBeGreaterThan(50);
+    expect(at('body', draft)).not.toBe(at('body', none));
+    expect(at('tires', draft).length).toBeGreaterThan(20);
+  });
+
+  it('sportive, tout-terrain et pick-up ont leurs pièces propres', () => {
+    const set = (id: string) => g.presets!.find((p) => p.id === id)!.set;
+    // la benne du pick-up : un creux sombre vu de haut
+    expect(cutOf({ ...set('pickup'), pitch: 50, yaw: 150 }, 'trim').length).toBeGreaterThan(cutOf({ ...set('pickup'), bed: 0, pitch: 50, yaw: 150 }, 'trim').length);
+    // la roue de secours se voit de dos
+    expect(cutOf({ ...set('offroad'), yaw: 180 }, 'rims').length).toBeGreaterThan(20);
+    expect(cutOf({ ...set('offroad'), spare: 0, yaw: 180 }, 'rims')).not.toBe(cutOf({ ...set('offroad'), yaw: 180 }, 'rims'));
+    // l'aileron change la silhouette
+    expect(cutOf({ ...set('sport'), yaw: 90, pitch: 0 }, 'body')).not.toBe(cutOf({ ...set('sport'), spoiler: 0, yaw: 90, pitch: 0 }, 'body'));
+  });
+
   it('planches', { timeout: 120000 }, () => {
     if (!process.env.CAR_SHEET) return;
     sheet('/tmp/claude-0/car/angles.svg', [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((yaw) => ({ yaw })));
-    sheet('/tmp/claude-0/car/presets.svg', g.presets!.flatMap((p) => [{ ...p.set, yaw: 35 }, { ...p.set, yaw: 90, pitch: 0, persp: 0 }]));
+    sheet('/tmp/claude-0/car/presets.svg', g.presets!.flatMap((p) => [{ ...p.set, yaw: 35 }, { ...p.set, yaw: 150, pitch: 30 }]));
+    const sp = g.presets!.find((p) => p.id === 'sport')!.set;
+    sheet('/tmp/claude-0/car/sport.svg', [{ ...sp, yaw: 90, pitch: 0, persp: 0 }, { ...sp, yaw: 35 }, { ...sp, yaw: 160, pitch: 25 }, { ...sp, yaw: 270, pitch: 5 }]);
     sheet('/tmp/claude-0/car/views.svg', [{ pitch: 60 }, { pitch: -10, yaw: 20 }, { persp: 1, yaw: 30 }, { persp: 0, yaw: 30, pitch: 30 }]);
   });
 });

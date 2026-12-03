@@ -136,6 +136,7 @@ import {
   plateFor,
   paintTarget,
   setLitScene,
+  setDraft,
   tracePath,
 } from './scene';
 import { ramifyHit } from './ramify';
@@ -181,6 +182,8 @@ const TOP = 52;
 /** Rayon d'attraction des ancrages, en pixels écran. */
 const MAGNET = 30;
 /** Générateurs qui déclarent une signature de geste : ceux qu'un tracé reconnu peut proposer. */
+/** Réglages d'une couche qui ne changent que sa place (ou rien à l'écran) : ils ne passent pas en aperçu rapide. */
+const MOVE_KEYS = new Set(['dx', 'dy', 'anchor', 'pins', 'name', 'visible', 'locked', 'strokes']);
 const GESTURE_GENS = [...GENERATORS, ...Object.values(SHAPE_GENERATORS)].filter((g) => g.gesture && g.fromGesture);
 
 /**
@@ -415,6 +418,35 @@ export function App() {
   const future = useRef<string[]>([]);
   const [, force] = useState(0);
   const redraw = useCallback(() => force((n) => n + 1), []);
+  /*
+   * Aperçu rapide (scene.setDraft) : un objet réglé ou tourné doigt posé (potard, anneau, poignée) se dessine simplement,
+   * sans ombre ni détails ; le rendu complet revient au lâcher, ou après un instant sans changement même doigt posé.
+   */
+  const pointersDown = useRef(0);
+  const draftIds = useRef<Set<string>>(new Set());
+  const draftTimer = useRef(0);
+  const settleDraft = useCallback(() => {
+    clearTimeout(draftTimer.current);
+    if (!draftIds.current.size) return;
+    draftIds.current = new Set();
+    setDraft([]);
+    redraw();
+  }, [redraw]);
+  useEffect(() => {
+    const down = () => void pointersDown.current++;
+    const up = () => {
+      pointersDown.current = Math.max(0, pointersDown.current - 1);
+      if (!pointersDown.current) settleDraft();
+    };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+    };
+  }, [settleDraft]);
   // une image de revêtement prête : la page la montre à la place de sa teinte moyenne
   useEffect(
     () =>
@@ -5369,6 +5401,23 @@ export function App() {
     if (free.length < list0.length) denyLock();
     const list = free;
     if (!list.length) return;
+    // doigt posé et réglage de l'apparence (pas un simple déplacement) : aperçu rapide jusqu'au lâcher ou à la pause
+    if (pointersDown.current) {
+      const ids = new Set<string>();
+      for (const [id, p] of list) {
+        if (!Object.keys(p).some((k) => !MOVE_KEYS.has(k))) continue;
+        const me = doc.layers.find((l) => l.id === id);
+        ids.add(id);
+        // les pièces d'un même sticker suivent ses réglages : elles passent en aperçu ensemble
+        if (me?.anim?.set !== undefined) for (const l of doc.layers) if (l.anim?.set === me.anim.set) ids.add(l.id);
+      }
+      if (ids.size) {
+        for (const id of ids) draftIds.current.add(id);
+        setDraft(draftIds.current);
+        clearTimeout(draftTimer.current);
+        draftTimer.current = window.setTimeout(settleDraft, 450);
+      }
+    }
     const fn = (d0: Doc) => list.reduce((d, [id, patch]) => patchFn(id, patch)(d), d0);
     if (history) update(fn);
     else setDoc(fn);

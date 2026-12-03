@@ -157,6 +157,11 @@ export interface Context {
    * (unitaire, y vers le bas). Absente hors de la page (vignettes, réglages) : la forme prend sa lumière par défaut.
    */
   light?: { x: number; y: number };
+  /**
+   * Aperçu rapide : l'objet est en train d'être réglé ou tourné (doigt posé, potard qui glisse). Le générateur peut
+   * se dessiner plus simplement (moins de détail, pièces secondaires vides) ; le rendu complet suit au lâcher.
+   */
+  draft?: boolean;
 }
 
 /** Plage d'un geste dans le cycle : celle réglée sur la frise (clés « geste.at », « geste.len »), sinon celle de départ. */
