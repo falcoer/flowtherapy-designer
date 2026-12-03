@@ -721,8 +721,8 @@ function branchInk(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t:
   type Br = { x: number; y: number; a: number; w: number; len: number; d0: number; id: number; depth: number; ox: number; oy: number };
   const queue: Br[] = [];
   for (const sd of seeds) {
-    // cœur : couleur très concentrée
-    const core = R * (0.12 + 0.08 * sd.p) * Math.max(0, Math.min(1, s.core ?? 1));
+    // cœur : couleur très concentrée (pas au départ d'un trait raccordé à une ramure déjà posée)
+    const core = s.join && sd === seeds[0] ? 0 : R * (0.12 + 0.08 * sd.p) * Math.max(0, Math.min(1, s.core ?? 1));
     if (core > 0.5) {
       const rg = bx.createRadialGradient(sd.x, sd.y, 0, sd.x, sd.y, core);
       rg.addColorStop(0, guideColor(g, 0));

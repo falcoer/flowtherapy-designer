@@ -311,7 +311,7 @@ const BUILTIN: Array<Omit<ElementDef, 'id' | 'base'> & { id: ElementId }> = [
     knobs: [
       { key: 'branches', label: 'Ramifications', main: true, fmt: (v) => String(branchCount(v)) },
       { key: 'converge', label: 'Chaos', main: true },
-      { key: 'core', label: 'Taille noyau' },
+      { key: 'core', label: 'Taille du nœud', main: true },
     ],
     presets: [
       { name: 'Veines', values: { branches: 5 / 15, converge: 0.3, core: 1 } },

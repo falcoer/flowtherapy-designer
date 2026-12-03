@@ -127,6 +127,12 @@ export interface Stroke {
   grow?: number;
   /** Pinceau Ramures : taille du noyau de couleur au point de départ (0 = aucun, 1 = plein). */
   core?: number;
+  /**
+   * Moteur Ramification : trait parti d'une ramification déjà posée (même rendu, même couche). Son
+   * premier point est sur la branche touchée ; il en reprend l'épaisseur (`w`, en unités du petit
+   * côté) et la teinte (`f`, place dans le guide) au lieu de repartir d'un cœur neuf.
+   */
+  join?: { w: number; f: number };
   /** Moteur Ramification : rendu autre que les Ramures (électricité, givre). */
   ramify?: import('./ramify').Ramify;
   /**

@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import type { Stroke } from '../src/model';
+
+// le calcul des branches n'a pas besoin de canevas, mais brush.ts en crée au chargement
+(globalThis as { document?: unknown }).document ??= { createElement: () => ({ getContext: () => ({}) }) };
+const { ramifyHit } = await import('../src/ramify');
+
+const t = { pw: 1000, ph: 1000, pxPerMin: 1000 };
+const bolt = (pts: Array<[number, number]>, seed = 7): Stroke => ({
+  brush: 'branch',
+  ramify: 'bolt',
+  focus: 1,
+  branches: 2,
+  converge: 0.45,
+  grow: 1,
+  guide: 0,
+  size: 0.05,
+  opacity: 1,
+  seed,
+  pts: pts.map(([x, y]) => ({ x, y, p: 0.7 })),
+});
+
+describe('raccord des ramifications', () => {
+  const old = bolt([
+    [0.2, 0.2],
+    [0.3, 0.4],
+    [0.4, 0.6],
+    [0.5, 0.8],
+  ]);
+  it('un nouveau trait parti près d’un éclair se pose sur une de ses branches', () => {
+    const hit = ramifyHit([old], bolt([[0.31, 0.41]]), t, 310, 410, 40);
+    expect(hit).not.toBeNull();
+    expect(Math.hypot(hit!.x - 310, hit!.y - 410)).toBeLessThan(40);
+    expect(hit!.w).toBeGreaterThan(0);
+    expect(hit!.f).toBeGreaterThanOrEqual(0);
+  });
+  it('loin de toute branche, ou d’un autre rendu, le trait reste indépendant', () => {
+    expect(ramifyHit([old], bolt([[0.9, 0.1]]), t, 900, 100, 40)).toBeNull();
+    expect(ramifyHit([old], { ...bolt([[0.31, 0.41]]), ramify: 'frost' }, t, 310, 410, 40)).toBeNull();
+    expect(ramifyHit([old], { ...bolt([[0.31, 0.41]]), ramify: 'foam' }, t, 310, 410, 40)).toBeNull();
+  });
+});
