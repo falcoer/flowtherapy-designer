@@ -1,4 +1,5 @@
 import { ViewRow } from './views-ui';
+import { CharteBadge, CharteField, charteAttrs } from './charte-ui';
 import type { Format } from '@ftd/core';
 import { cloneElement, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -10,7 +11,7 @@ import { animName, animOf, animRatio, CYCLES, cycleName, generatorOf, glyphCut, 
 import { presetOf } from './stickers';
 import { ChoiceDial, ShapeFace } from './shape-dial';
 import { Barrel, useBarrel } from './barrel';
-import { GEN_DEFAULTS, LAYER_BLENDS, SKINS, VOLUMES, bevelLift, guideColor, bevelSoftName, bevelSoftOf, volumeName, type Doc, type Layer } from './model';
+import { GEN_DEFAULTS, LAYER_BLENDS, ROUNDED_RADIUS, SKINS, VOLUMES, bevelLift, guideColor, bevelSoftName, bevelSoftOf, volumeName, type Doc, type Layer } from './model';
 import { ensureFont, lettersOf, fontFamily, fontsFor, fontOf, leanOf, loadFonts, WARPS, withLean, type TextStyle, type WarpKind } from './text';
 import { lettersPicked } from './stickers/letters';
 import { AlignGlyph, TextContent, useLazyText, WarpGlyph, weightName } from './textbar';
@@ -810,7 +811,7 @@ export function CoupePanel({
     body = (
       <>
         <div className="ap-shape-row">
-          {it && genOf(l) && <div className={`ap-shape ${l.molded ? 'ap-locked' : ''}`}>{<Attrs bare layer={l} doc={doc} item={{ ...it, locked: false }} patch={patch} />}</div>}
+          {it && (genOf(l) || l.shape === 'rounded') && <div className={`ap-shape ${l.molded ? 'ap-locked' : ''}`}>{<Attrs bare layer={l} doc={doc} item={{ ...it, locked: false }} patch={patch} />}</div>}
           {animForm}
           {side}
         </div>
@@ -867,11 +868,13 @@ export function CoupePanel({
           </div>
         )}
         {l.kind !== 'photo' && (
+          <CharteField field="tint">
           <div className="ap-tint" data-drop="tint">
             <button className="ap-slot" style={{ background: swatch(g) }} {...slotBind({ kind: 'tint' }, () => onPalette?.('color'))} title="Teinte : glisse ici une couleur de la palette (toucher ouvre la palette) ; glisse la pastille sur un autre objet pour la lui donner" aria-label="Teinte" />
             <span className="ap-slot-l">Teinte</span>
             <small>{g?.name ?? '—'}</small>
           </div>
+          </CharteField>
         )}
         <div className="ap-rows">
           <SlotRow
@@ -949,7 +952,8 @@ export function CoupePanel({
           const has = !!l[k];
           const what = k === 'glow' ? 'une lueur' : k === 'trim' ? 'un rognage' : 'un bord';
           return (
-            <div key={k} className={`ap-ecard ${has ? '' : 'empty'}`} data-drop={`edge-${k}`}>
+            <div key={k} className={`ap-ecard ${has ? '' : 'empty'} ${k === 'border' ? 'ch-field' : ''}`} data-drop={`edge-${k}`} {...(k === 'border' ? charteAttrs('border') : {})}>
+              {k === 'border' && <CharteBadge field="border" />}
               <div className="ap-ecard-h">
                 <button className={`ap-slot shape-edge ${has ? '' : 'empty'}`} {...slotBind({ kind: 'edge', k }, () => onWizard?.('edge'))} title={`Glisse ici ${what} de la palette (onglet Bords), ou touche le carré pour l’assistant${has ? DRAG_HINT : ''}`} aria-label={`${label} : assistant`}>
                   {has ? <EdgeGlyph edge={{ [k]: l[k] }} doc={doc} size={40} /> : <span className="ap-plus">＋</span>}
@@ -1252,9 +1256,11 @@ function TextTab({
               </button>
             ))}
           </div>
-          <button className="ap-font" onClick={() => setFonts(true)} title="Police : choisir parmi les polices activées" style={{ fontFamily: `${fontFamily(t.font)}, Inter, sans-serif` }}>
-            {fontOf(t.font).family}
-          </button>
+          <CharteField field="text.font" className="ch-inline">
+            <button className="ap-font" onClick={() => setFonts(true)} title="Police : choisir parmi les polices activées" style={{ fontFamily: `${fontFamily(t.font)}, Inter, sans-serif` }}>
+              {fontOf(t.font).family}
+            </button>
+          </CharteField>
         </div>
         <div className="seg tb-warps">
           {WARPS.map((w) => (
@@ -1264,7 +1270,7 @@ function TextTab({
           ))}
         </div>
       </div>
-      <div className="ap-knobs">
+      <CharteField field="text.style" className="ap-knobs">
         <Range label="Graisse" display={`${weightName(t.weight)}${variable ? '' : '*'}`} value={(t.weight - 100) / 800} onChange={(v) => live('weight', { weight: 100 + Math.round(v * 80) * 10 })} />
         <div className="cp-dial" title="Inclinaison : glisser à droite ou à gauche ; dès 8° à droite le texte passe en italique">
           <TiltPad label="Inclinaison" axis="x" size={46} x={leanOf(t) / 30} display="" onChange={(x) => live('lean', withLean(Math.round(x * 30)))} />
@@ -1284,7 +1290,7 @@ function TextTab({
           />
         </div>
         {t.warp && <Range label="Courbure" min={-1} value={t.warp.amount} display={`${Math.round(t.warp.amount * 100)}`} onChange={(v) => live('warp', { warp: { ...t.warp!, amount: Math.round(v * 50) / 50 } })} />}
-      </div>
+      </CharteField>
       </div>
       {fonts && createPortal(<FontDialog text={t} onPick={(id) => onChange({ font: id }, true)} onClose={() => setFonts(false)} />, document.body)}
     </div>
@@ -1737,9 +1743,17 @@ export function Attrs({
     const bd = l.border;
     body = (
       <>
-        <Dots label={bd.style === 'double' ? 'Intérieur' : 'Couleur'} value={bd.guide} doc={doc} onPick={(i) => patch({ border: { ...bd, guide: i } })} />
-        {bd.style === 'double' && <Dots label="Extérieur" value={bd.guide2 ?? 1} doc={doc} onPick={(i) => patch({ border: { ...bd, guide2: i } })} />}
-        <Range label="Largeur" value={Math.sqrt((bd.width - 0.002) / 0.198)} onChange={(v) => live({ border: { ...bd, width: 0.002 + Math.round(v * v * 198) / 1000 } })} />
+        <CharteField field="border.color">
+          <Dots label={bd.style === 'double' ? 'Intérieur' : 'Couleur'} value={bd.guide} doc={doc} onPick={(i) => patch({ border: { ...bd, guide: i } })} />
+        </CharteField>
+        {bd.style === 'double' && (
+          <CharteField field="border.color2">
+            <Dots label="Extérieur" value={bd.guide2 ?? 1} doc={doc} onPick={(i) => patch({ border: { ...bd, guide2: i } })} />
+          </CharteField>
+        )}
+        <CharteField field="border.width">
+          <Range label="Largeur" value={Math.sqrt((bd.width - 0.002) / 0.198)} onChange={(v) => live({ border: { ...bd, width: 0.002 + Math.round(v * v * 198) / 1000 } })} />
+        </CharteField>
         {bd.style === 'double' && <Range label="Écart" value={(bd.gap ?? 0) / 3} onChange={(v) => live({ border: { ...bd, gap: Math.round(v * 300) / 100 || undefined } })} />}
       </>
     );
@@ -1825,7 +1839,9 @@ export function Attrs({
     const gl = l.glow;
     body = (
       <>
-        <Dots label="Couleur" value={gl.guide} doc={doc} onPick={(i) => patch({ glow: { ...gl, guide: i } })} />
+        <CharteField field="glow.color">
+          <Dots label="Couleur" value={gl.guide} doc={doc} onPick={(i) => patch({ glow: { ...gl, guide: i } })} />
+        </CharteField>
         <Range label="Distance" min={-1} value={gl.distance} onChange={(v) => live({ glow: { ...gl, distance: Math.round(v * 100) / 100 } })} />
         <Range label="Largeur" value={gl.width} onChange={(v) => live({ glow: { ...gl, width: Math.round(v * 100) / 100 } })} />
       </>
@@ -1952,6 +1968,16 @@ export function Attrs({
             <Range label="Côtés" display={`${gen.sides}`} value={(gen.sides - 3) / 21} onChange={(v) => live({ gen: { ...gen, sides: 3 + Math.round(v * 21) } })} />
             <Range label="Creux (étoile)" value={gen.depth / 0.95} onChange={(v) => live({ gen: { ...gen, depth: Math.round(v * 95) / 100 } })} />
           </>
+        )}
+        {(gen || l.shape === 'rounded') && (
+          <CharteField field="radius">
+            <Range
+              label="Arrondi"
+              value={(l.radius ?? (l.shape === 'rounded' && !gen ? ROUNDED_RADIUS : 0)) / 0.5}
+              display={`${Math.round((l.radius ?? (l.shape === 'rounded' && !gen ? ROUNDED_RADIUS : 0)) * 100)}`}
+              onChange={(v) => live({ radius: Math.round(v * 50) / 100, ...(gen && !l.gen ? { gen } : {}) })}
+            />
+          </CharteField>
         )}
         {!bare && (
           <label className="cp-row">

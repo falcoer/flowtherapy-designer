@@ -29,9 +29,24 @@ export type Blend = 'smooth' | 'soft' | 'hard';
  * `from` : nom de l'objet ou du dessin importé qui a apporté la couleur dans le document.
  */
 export type Guide =
-  | { name: string; type: 'color'; color: string; role?: string; from?: string }
-  | { name: string; type: 'gradient'; stops: string[]; blend?: Blend; shape?: GradStyle; role?: string; from?: string }
+  | { name: string; type: 'color'; color: string; role?: string; from?: string; token?: CharteLink }
+  | { name: string; type: 'gradient'; stops: string[]; blend?: Blend; shape?: GradStyle; role?: string; from?: string; token?: CharteLink }
   | ImageGuide;
+/**
+ * Lien d'un champ (ou d'une couleur du document) vers un jeton de la charte : son identifiant, le niveau qui donnait
+ * la valeur et sa version au moment de l'usage. La valeur du champ elle-même est l'instantané : le rendu ne lit qu'elle.
+ */
+export interface CharteLink {
+  t: string;
+  at: import('@ftd/core').CharteLevel;
+  v: number;
+  /** Instantané pris en mode sombre (fond et premier plan). */
+  m?: 'dark';
+  /** Valeur retouchée sur ce document : le lien est gardé (pour y revenir) mais ne suit plus le jeton. */
+  own?: true;
+}
+/** Champs d'un objet qui peuvent suivre un jeton de la charte (les couleurs passent par les guides). */
+export type CharteField = 'border' | 'border.width' | 'radius' | 'text.font' | 'text.style';
 /**
  * Revêtement tiré d'une image ou d'une illustration : il prend la place d'une couleur ou d'un dégradé.
  * `src` : l'image (adresse de la bibliothèque ou image posée sur la page) ; `thumb` : sa vignette pour les pastilles ;
@@ -214,6 +229,10 @@ export interface Layer {
   /** Ancienne découpe polygonale (documents antérieurs), convertie au chargement. */
   mask?: Pt[];
   shape?: ShapeKind;
+  /** Rayon des coins (rectangle arrondi, polygone généré), en fraction du petit côté de la boîte ; absent = celui d'origine (18 % pour le rectangle arrondi, coins vifs pour le polygone). */
+  radius?: number;
+  /** Champs liés à un jeton de la charte ; la valeur du champ reste l'instantané. */
+  tokens?: Partial<Record<CharteField, CharteLink>>;
   /**
    * Modelé (outil Modeler) : la découpe a été tirée ou repoussée, elle est dans `cut`.
    * On garde la découpe d'avant (absente = celle de la forme ou du texte) et le cadre actuel
@@ -359,6 +378,8 @@ export interface Target {
   width?: number;
   /** Titre donné à la publication ; sinon « réseau · format ». */
   name?: string;
+  /** Mode sombre de la charte : seuls le fond et le premier plan changent ; absent = clair. */
+  mode?: import('@ftd/core').CharteMode;
 }
 
 /** Les objets propres à une publication qui n'est pas affichée, et sa scène (la mise au point vise un de ses objets). */
@@ -422,6 +443,10 @@ export interface Doc {
   varnishes?: PaletteMatter[];
   /** Palette de bords (« Mes bords ») : un bord, une lueur ou un rognage nommé, à déposer sur un objet. */
   edges?: PaletteEdge[];
+  /** Charte du document : ses seuls ajouts et surcharges (la campagne puis la marque donnent le reste). */
+  charte?: import('@ftd/core').Charte;
+  /** Gelé (date) : le document ne suit plus la charte, seuls ses instantanés comptent ; une mise à jour se propose, jamais d'office. */
+  frozen?: string;
 }
 
 /** Une entrée de la palette de bords : un seul des trois emplacements (bord, lueur ou rognage), avec tous ses réglages. */
@@ -650,6 +675,64 @@ export function genPath(g: { sides: number; depth: number }): Pt[] {
       pts.push({ x: 0.5 + Math.cos(b) * inner, y: 0.5 + Math.sin(b) * inner });
     }
   }
+  return pts;
+}
+
+/** Rayon d'origine du rectangle arrondi. */
+export const ROUNDED_RADIUS = 0.18;
+/** Coins arrondis d'un contour fermé : chaque sommet devient un arc de rayon r (réduit si les côtés sont trop courts). */
+export function roundCorners(pts: Pt[], r: number, steps = 8): Pt[] {
+  if (r <= 1e-4 || pts.length < 3) return pts;
+  const out: Pt[] = [];
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const p = pts[(i + n - 1) % n]!;
+    const c = pts[i]!;
+    const q = pts[(i + 1) % n]!;
+    const [ax, ay, bx, by] = [p.x - c.x, p.y - c.y, q.x - c.x, q.y - c.y];
+    const [la, lb] = [Math.hypot(ax, ay), Math.hypot(bx, by)];
+    const ang = Math.acos(Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb || 1))));
+    if (la < 1e-9 || lb < 1e-9 || ang > Math.PI - 1e-3) {
+      out.push(c);
+      continue;
+    }
+    // distance du sommet au point de contact, bornée à la moitié des côtés
+    const t = Math.min(r / Math.tan(ang / 2), la / 2, lb / 2);
+    const rr = t * Math.tan(ang / 2);
+    const [ux, uy, vx, vy] = [ax / la, ay / la, bx / lb, by / lb];
+    const [s0x, s0y, s1x, s1y] = [c.x + ux * t, c.y + uy * t, c.x + vx * t, c.y + vy * t];
+    const [mx, my] = [ux + vx, uy + vy];
+    const ml = Math.hypot(mx, my) || 1;
+    const d = Math.hypot(t, rr);
+    const [ox, oy] = [c.x + (mx / ml) * d, c.y + (my / ml) * d];
+    let a0 = Math.atan2(s0y - oy, s0x - ox);
+    let a1 = Math.atan2(s1y - oy, s1x - ox);
+    let da = a1 - a0;
+    while (da > Math.PI) da -= 2 * Math.PI;
+    while (da < -Math.PI) da += 2 * Math.PI;
+    for (let k = 0; k <= steps; k++) {
+      const a = a0 + (da * k) / steps;
+      out.push({ x: ox + Math.cos(a) * rr, y: oy + Math.sin(a) * rr });
+    }
+  }
+  return out;
+}
+/** Rectangle aux coins arrondis de rayon r (fraction de la boîte). */
+export function roundedRect(r = ROUNDED_RADIUS): Pt[] {
+  const k = Math.max(0, Math.min(0.5, r));
+  if (k < 1e-4) return [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
+  const pts: Pt[] = [];
+  const corners: Array<[number, number, number]> = [
+    [1 - k, k, -Math.PI / 2],
+    [1 - k, 1 - k, 0],
+    [k, 1 - k, Math.PI / 2],
+    [k, k, Math.PI],
+  ];
+  for (const [cx, cy, a0] of corners)
+    for (let i = 0; i <= 8; i++) {
+      const a = a0 + (i / 8) * (Math.PI / 2);
+      pts.push({ x: cx + Math.cos(a) * k, y: cy + Math.sin(a) * k });
+    }
   return pts;
 }
 

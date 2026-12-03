@@ -12,7 +12,7 @@ import { drawFlatOnMesh, drawFlatPieces, pruneWarpSurfaces } from './warp-gl';
 import type { Warp } from './stickers';
 export { restCut, surfaceWarp, warpFor } from './warp';
 import { EDGE_ELEMENTS, edgeStroke } from './elements';
-import { bevelLift, bevelSoftOf, blendStops, BLEED, DEFAULT_SHAPE, edgeLines, genPath, guideColor, layerBox, resolvePoint, pinLine, type Pin, shapePath, volumeOn, type Doc, type EdgeElementStyle, type Stroke, type Guide, type Lamp, type Layer, type Pt, type ShapeKind } from './model';
+import { bevelLift, bevelSoftOf, blendStops, BLEED, DEFAULT_SHAPE, edgeLines, genPath, guideColor, roundCorners, roundedRect, layerBox, resolvePoint, pinLine, type Pin, shapePath, volumeOn, type Doc, type EdgeElementStyle, type Stroke, type Guide, type Lamp, type Layer, type Pt, type ShapeKind } from './model';
 import type { Format } from '@ftd/core';
 import { keepLinks, type LinkShapes } from './links';
 import { fillEpoch, shapedFill } from './gradient';
@@ -102,9 +102,17 @@ export function cutOf(l: Layer): string {
     if (w) return bentCut(l.cut, w);
   }
   if (!l.cut && l.gen) {
-    const key = `${l.gen.sides}|${l.gen.depth}`;
+    const r = l.radius ?? 0;
+    const key = `${l.gen.sides}|${l.gen.depth}|${r}`;
     let d = genCuts.get(key);
-    if (!d) genCuts.set(key, (d = ringsToPath([genPath(l.gen)], 0.0002)));
+    if (!d) genCuts.set(key, (d = ringsToPath([roundCorners(genPath(l.gen), r)], 0.0002)));
+    return d;
+  }
+  // rectangle arrondi au rayon réglé (sans rayon : celui d'origine, en cache par forme)
+  if (!l.cut && l.shape === 'rounded' && l.radius !== undefined) {
+    const key = `rounded|${l.radius}`;
+    let d = genCuts.get(key);
+    if (!d) genCuts.set(key, (d = ringsToPath([roundedRect(l.radius)], 0.0005)));
     return d;
   }
   return l.cut ?? (l.text ? textCut(l.text).d : l.shape ? shapeCut(l.shape) : RECT);
