@@ -63,6 +63,11 @@ export interface Param {
   off?: number;
   /** Le paramètre change les proportions de la boîte. */
   reshape?: boolean;
+  /**
+   * Section du panneau où il se range : une par brique réglable (« Couronne », « Cœur », « Part visible »…) ;
+   * sans section, il va dans « Général » (avec les styles tout prêts).
+   */
+  group?: string;
   /** Lecture de la valeur quand elle ne se lit pas telle quelle (anciens documents). */
   read?: (a: Anim) => number | string;
 }

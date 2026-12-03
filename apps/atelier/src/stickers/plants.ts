@@ -3,7 +3,7 @@ import type { Extent, GestureRead } from '../gesture-match';
 import type { Pt } from '../model';
 import { mix, rng } from '../scatter';
 import { numOf, type Anim, type Param } from './kit';
-import { sizeParam, choiceOf, crownParam, drawCrown, drawRound, gapParam, lineParam, revealed, roundParam, roundStyle } from './bricks';
+import { inGroup, sizeParam, choiceOf, crownParam, drawCrown, drawRound, gapParam, lineParam, revealed, roundParam, roundStyle } from './bricks';
 import { clamp, clamp01, deg, disc, encPts, fitRatio, make, minus, r2, range, ring, steps, tiltParam, uni, unit, wrapDeg, type Motion, type Spec } from './organic';
 
 /*
@@ -604,8 +604,8 @@ const flowerSpec = (): Spec => ({
     range('width', 'Largeur', 'Pétales fins ou larges', 0.5),
     range('pointy', 'Pointe', 'Pétales ronds ou pointus', 0.2),
     { key: 'stem', name: 'Tige', title: 'Une tige et deux feuilles', type: 'check', on: 1, off: 0, def: 0, reshape: true },
-    FLOWER_HEART,
     tiltParam(),
+    ...inGroup('Cœur', FLOWER_HEART),
   ],
   presets: [
     { id: 'daisy', name: 'Marguerite', set: { petals: 12, length: 0.7, width: 0.25, pointy: 0.1 } },
@@ -697,8 +697,8 @@ const flowerSpec = (): Spec => ({
 // --- soleil ---
 
 /** Couronne du soleil : les anciens documents réglaient « Style » 0, 1, 2 (pointes, bâtons, flammes). */
-const SUN_CROWN = crownParam('crown', 'Couronne', 'spike', (a) => (typeof a.crown === 'string' ? a.crown : (['spike', 'round', 'flame'][clamp(Math.round(numOf(a, 'style', 0)), 0, 2)] ?? 'spike')));
-const SUN_ROUND = roundParam('round', 'Cœur', 'plain', 'Style du cœur du soleil : plein, anneau, cercles, spirale, hachuré, gribouillé…');
+const SUN_CROWN = crownParam('crown', 'Style', 'spike', (a) => (typeof a.crown === 'string' ? a.crown : (['spike', 'round', 'flame'][clamp(Math.round(numOf(a, 'style', 0)), 0, 2)] ?? 'spike')));
+const SUN_ROUND = roundParam('round', 'Style', 'plain', 'Style du cœur du soleil : plein, anneau, cercles, spirale, hachuré, gribouillé…');
 const sunSpec = (): Spec => ({
   kind: 'sun',
   name: 'Soleil',
@@ -706,16 +706,22 @@ const sunSpec = (): Spec => ({
   size: 0.4,
   params: [
     detailParam(),
-    SUN_CROWN,
-    SUN_ROUND,
-    { key: 'rays', name: 'Rayons', title: 'Nombre de rayons', type: 'steps', min: 6, max: 24, def: 12, reshape: true },
-    sizeParam('core', 'Taille du cœur', 'Cœur petit ou grand'),
-    sizeParam('length', 'Taille couronne', 'Couronne courte ou longue (longueur des rayons)'),
-    range('width', 'Largeur', 'Rayons fins ou larges', 0.45),
-    gapParam('gap', 'Écart', 'Distance entre le cœur et la couronne'),
-    lineParam(),
-    { key: 'seed', name: 'Graine', title: 'Autre tirage du gribouillé', type: 'steps', min: 1, max: 30, def: 1, reshape: true },
     tiltParam(),
+    ...inGroup(
+      'Couronne',
+      SUN_CROWN,
+      { key: 'rays', name: 'Rayons', title: 'Nombre de rayons', type: 'steps', min: 6, max: 24, def: 12, reshape: true },
+      sizeParam('length', 'Taille', 'Couronne courte ou longue (longueur des rayons)'),
+      range('width', 'Largeur', 'Rayons fins ou larges', 0.45),
+      gapParam('gap', 'Écart', 'Distance entre le cœur et la couronne'),
+    ),
+    ...inGroup(
+      'Cœur',
+      SUN_ROUND,
+      sizeParam('core', 'Taille', 'Cœur petit ou grand'),
+      lineParam(),
+      { key: 'seed', name: 'Graine', title: 'Autre tirage du gribouillé', type: 'steps', min: 1, max: 30, def: 1, reshape: true },
+    ),
   ],
   presets: [
     { id: 'classic', name: 'Classique', set: { crown: 'spike', round: 'plain', rays: 12, length: 0.5, gap: 0, visible: 100 } },

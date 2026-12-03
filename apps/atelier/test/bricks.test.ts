@@ -59,3 +59,32 @@ describe('briques communes des formes', () => {
     expect(cutOf('flower', { visible: 50 })).not.toBe(cutOf('flower'));
   });
 });
+
+describe('sections de l’onglet Forme', () => {
+  it('chaque réglage nommé dans une section existe, et les formes riches ont au moins deux sections', async () => {
+    const { SECTIONS } = await import('../src/stickers/sections');
+    const { generatorOf } = await import('../src/stickers');
+    for (const [kind, map] of Object.entries(SECTIONS)) {
+      const g = generatorOf(kind)!;
+      expect(g, kind).toBeTruthy();
+      const keys = new Set(g.params.map((p) => p.key));
+      for (const [name, ks] of Object.entries(map)) for (const k of ks) expect(keys.has(k), `${kind} › ${name} › ${k}`).toBe(true);
+      for (const [name, ks] of Object.entries(map)) for (const k of ks) expect(g.params.find((p) => p.key === k)!.group, `${kind} ${k}`).toBe(name);
+    }
+  });
+});
+
+describe('règle de base : toute forme riche en réglages est rangée en sections', () => {
+  it('dès 7 réglages de forme, au moins deux sections (nouvelles formes comprises)', async () => {
+    const { generatorOf, GENERATORS, SHAPE_GENERATORS } = await import('../src/stickers');
+    for (const g0 of [...GENERATORS, ...Object.values(SHAPE_GENERATORS)]) {
+      const g = generatorOf(g0.kind)!;
+      // réglages de forme : ceux qu'aucun geste ne déclare (les autres vont dans l'onglet Animation)
+      const inGesture = new Set(g.gestures({ kind: g.kind } as never).flatMap((x) => x.params ?? []));
+      const ps = g.params.filter((p) => p.type !== 'letters' && !inGesture.has(p.key));
+      if (ps.length < 7) continue;
+      const groups = new Set(ps.map((p) => p.group ?? 'Général'));
+      expect(groups.size, `${g.kind} (${g.name}) : ${ps.length} réglages sans sections — les déclarer dans stickers/sections.ts ou par Param.group`).toBeGreaterThanOrEqual(2);
+    }
+  });
+});
