@@ -2106,6 +2106,8 @@ export function App() {
     lassoAdd?: boolean;
     /** Ce que le tracé a touché en partant (la surface de fond, ou rien) : choisi au lever si ce n'était ni forme ni lasso. */
     bg?: string | null;
+    /** Tracé parti sur un objet verrouillé : un simple toucher le choisit au lever, comme un toucher ordinaire (Maj compris). */
+    lockTap?: { id: string; shift: boolean };
   }>({ kind: null });
   /** Ramures : le trait entier repeint sur le canevas du geste (dans sa fenêtre quand l'encre déborde). */
   const repaintBranch = (L: typeof live.current, tg: Target) => {
@@ -3585,7 +3587,7 @@ export function App() {
         if (tool === 'move' || isEdit(tool)) {
           closeGestMenu();
           sketch.current = [p];
-          live.current = { kind: 'sketch', page: sketch.current, lassoAdd: withShift, bg: l?.id ?? null };
+          live.current = { kind: 'sketch', page: sketch.current, lassoAdd: withShift, bg: l?.id ?? null, ...(l?.locked ? { lockTap: { id: l.id, shift: withShift } } : {}) };
           if (gesturePause > 0 && !withShift) armPaintStill(e.clientX, e.clientY);
         } else if (!withShift) setSelected(l?.id ?? null);
         // avec Maj, toucher le fond garde le choix en cours
@@ -4375,7 +4377,14 @@ export function App() {
         setJustRead(placed);
       }
       // ni forme ni lasso : le fond a été touché, il devient le choix (avec Maj, le choix reste)
-      if (!shaped && !(L.page && lassoPick(L.page, !!L.lassoAdd)) && !L.lassoAdd) setSelected(L.bg ?? null);
+      // un vrai tracé (qui n'a rien donné) ne choisit pas l'objet verrouillé : seul un toucher presque immobile le fait
+      const still = !!L.page && L.page.every((q) => Math.hypot(q.x - L.page![0]!.x, q.y - L.page![0]!.y) * scale < 12);
+      const lockHit = still && L.lockTap && doc.layers.find((x) => x.id === L.lockTap!.id);
+      if (!shaped && !(L.page && lassoPick(L.page, !!L.lassoAdd))) {
+        // parti sur un objet verrouillé : le choix suit les règles d'un toucher (ensemble, Maj : pièce seule, ajout ou retrait)
+        if (lockHit) pickTap(lockHit, L.lockTap!.shift);
+        else if (!L.lassoAdd) setSelected(L.bg ?? null);
+      }
       return;
     }
     if (L.kind === 'cut' && L.lasso) {
