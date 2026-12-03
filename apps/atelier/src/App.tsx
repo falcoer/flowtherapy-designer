@@ -2097,6 +2097,8 @@ export function App() {
     lassoAdd?: boolean;
     /** Ce que le tracé a touché en partant (la surface de fond, ou rien) : choisi au lever si ce n'était ni forme ni lasso. */
     bg?: string | null;
+    /** Tracé parti sur un objet verrouillé : un simple toucher le choisit au lever, comme un toucher ordinaire (Maj compris). */
+    lockTap?: { id: string; shift: boolean };
   }>({ kind: null });
   /** Ramures : le trait entier repeint sur le canevas du geste (dans sa fenêtre quand l'encre déborde). */
   const repaintBranch = (L: typeof live.current, tg: Target) => {
@@ -2439,9 +2441,9 @@ export function App() {
       }
       ctx.restore();
     }
-    // sélection : découpe en pointillés
+    // sélection : découpe en pointillés ; verrouillé, l'objet ne montre ni cadre ni poignées (on dessine par-dessus)
     const sel = doc.layers.find((l) => l.id === selected);
-    if (sel && sel.kind !== 'surface' && L.kind !== 'cut') {
+    if (sel && sel.kind !== 'surface' && L.kind !== 'cut' && !sel.locked) {
       ctx.save();
       ctx.lineWidth = 1.5 * px;
       ctx.setLineDash([6 * px, 5 * px]);
@@ -3541,11 +3543,10 @@ export function App() {
     if (offBg && t !== 'cut' && t !== 'move') return;
 
     if (t === 'move') {
-      // poignée de taille de la couche sélectionnée
-      if (sel && sel.kind !== 'surface') {
+      // poignée de taille de la couche sélectionnée (verrouillée : pas de poignées)
+      if (sel && sel.kind !== 'surface' && !sel.locked) {
         const h = handlesOf(sel);
         const near = (q: Pt) => Math.hypot(p.x - q.x, p.y - q.y) * scale < 22;
-        if (sel.locked && (Math.hypot(p.x - h.pivot.x, p.y - h.pivot.y) * scale < 14 || near(h.rot) || h.corners.some((c) => near(c.q)))) return denyLock();
         if (Math.hypot(p.x - h.pivot.x, p.y - h.pivot.y) * scale < 14) {
           update((d) => d);
           live.current = { kind: 'pivot', layer: sel.id, start: p, orig: structuredClone(sel) };
@@ -3565,7 +3566,9 @@ export function App() {
       }
       const l = layerAt(p.x, p.y);
       const withShift = shiftHeld(shiftLatch, shiftKey, e.shiftKey);
-      if (!l || l.kind === 'surface') {
+      // un objet verrouillé laisse passer le geste comme le fond : on trace par-dessus (forme au geste, lasso) ;
+      // un simple toucher le choisit au lever, pour pouvoir le déverrouiller
+      if (!l || l.kind === 'surface' || l.locked) {
         // glisser sur le fond : un tracé de geste, lu si la pointe s'arrête au bout ; s'il fait le tour d'éléments
         // et se lève sans arrêt, c'est un lasso qui les choisit (avec Maj, il les ajoute au choix)
         // sans outil choisi, ou attributs déployés (forme reconnue et lasso aussi) : un doigt qui déplace pendant
@@ -3575,7 +3578,7 @@ export function App() {
         if (tool === 'move' || isEdit(tool)) {
           closeGestMenu();
           sketch.current = [p];
-          live.current = { kind: 'sketch', page: sketch.current, lassoAdd: withShift, bg: l?.id ?? null };
+          live.current = { kind: 'sketch', page: sketch.current, lassoAdd: withShift, bg: l?.id ?? null, ...(l?.locked ? { lockTap: { id: l.id, shift: withShift } } : {}) };
           if (gesturePause > 0 && !withShift) armPaintStill(e.clientX, e.clientY);
         } else if (!withShift) setSelected(l?.id ?? null);
         // avec Maj, toucher le fond garde le choix en cours
@@ -4365,7 +4368,14 @@ export function App() {
         setJustRead(placed);
       }
       // ni forme ni lasso : le fond a été touché, il devient le choix (avec Maj, le choix reste)
-      if (!shaped && !(L.page && lassoPick(L.page, !!L.lassoAdd)) && !L.lassoAdd) setSelected(L.bg ?? null);
+      // un vrai tracé (qui n'a rien donné) ne choisit pas l'objet verrouillé : seul un toucher presque immobile le fait
+      const still = !!L.page && L.page.every((q) => Math.hypot(q.x - L.page![0]!.x, q.y - L.page![0]!.y) * scale < 12);
+      const lockHit = still && L.lockTap && doc.layers.find((x) => x.id === L.lockTap!.id);
+      if (!shaped && !(L.page && lassoPick(L.page, !!L.lassoAdd))) {
+        // parti sur un objet verrouillé : le choix suit les règles d'un toucher (ensemble, Maj : pièce seule, ajout ou retrait)
+        if (lockHit) pickTap(lockHit, L.lockTap!.shift);
+        else if (!L.lassoAdd) setSelected(L.bg ?? null);
+      }
       return;
     }
     if (L.kind === 'cut' && L.lasso) {
@@ -5951,7 +5961,8 @@ export function App() {
   const selGen = sel?.anim && sel.anim.kind !== 'rig' ? generatorOf(sel.anim) : undefined;
   const selGuide = selGen?.guide && !sel?.molded && selGen.guide.points(sel!.anim!).length ? selGen.guide : undefined;
   // allumé, le bouton reste là pour l'éteindre, même sur un objet sans squelette (la vue des os touche toute la page)
-  const skel = bonesOn || (!!sel?.anim && (sel.anim.kind === 'rig' || !!selGuide || (!!selGen?.skeleton && animated && animMode)));
+  // verrouillé : pas de squelette à reprendre (le bouton reste seulement pour éteindre la vue des os)
+  const skel = bonesOn || (!!sel?.anim && !sel.locked && (sel.anim.kind === 'rig' || !!selGuide || (!!selGen?.skeleton && animated && animMode)));
   // le rappel ne vaut que pour la forme qui vient d'être reconnue, tant qu'elle reste choisie et ses réglages ouverts
   useEffect(() => {
     if (justRead && (sel?.id !== justRead || !isEdit(tool))) setJustRead(null);
@@ -6043,6 +6054,7 @@ export function App() {
 
       {!rendu &&
         sel?.anim?.kind === 'rig' &&
+        !sel.locked &&
         bonesOn &&
         !(animMode && animPlay) &&
         (() => {
@@ -6065,6 +6077,7 @@ export function App() {
       {!rendu &&
         sel?.anim &&
         selGuide &&
+        !sel.locked &&
         bonesOn &&
         !(animMode && animPlay) &&
         (() => {
@@ -6087,6 +6100,7 @@ export function App() {
       {!rendu &&
         sel &&
         !!sel.views?.length &&
+        !sel.locked &&
         !(sel.anim?.kind === 'rig' && bonesOn) &&
         (() => {
           // illustration orientée : l'anneau en perspective à ses pieds, pour la tourner vers une autre vue
@@ -6170,6 +6184,7 @@ export function App() {
       {!rendu &&
         tool === 'move' &&
         sel &&
+        !sel.locked &&
         (sel.kind !== 'photo' || invertOf(sel)) &&
         (() => {
           // une surface en dégradé montre son repère : centre et axe à glisser, propres à l'objet
