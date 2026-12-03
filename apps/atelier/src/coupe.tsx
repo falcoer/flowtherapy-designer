@@ -690,7 +690,13 @@ export function CoupePanel({
     <div className="ap-shape ap-hollow-opt ap-generic ap-side">
       <div className="cp-attrs ap-attrs">
         {rename && (
-          <label className="cp-row ap-name" title="Nom de l’objet : c’est lui que montre le pad Objet">
+          <label className={`cp-row ap-name ${tab === 'obj' && objTools ? 'with-tools' : ''}`} title="Nom de l’objet : c’est lui que montre le pad Objet">
+            {/* onglet Objet (téléphone) : l'œil et le verrou sur la ligne du nom */}
+            {tab === 'obj' && objTools && (
+              <span className="ap-name-tools" onClick={(e) => e.preventDefault()}>
+                {objTools}
+              </span>
+            )}
             <span>Nom</span>
             <input
               // le nom changé ailleurs (annuler, rétablir) refait le champ ; pendant la saisie, il ne bouge pas
@@ -791,7 +797,7 @@ export function CoupePanel({
   if (tab === 'obj')
     body = (
       <div className="ap-obj">
-        {objTools && <div className="ap-obj-tools">{objTools}</div>}
+        {objTools && (!rename || l.kind === 'surface') && <div className="ap-obj-tools">{objTools}</div>}
         {sidePlate}
       </div>
     );
