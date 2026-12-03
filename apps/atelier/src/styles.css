@@ -3949,3 +3949,8 @@ body[data-charte-drag='textStyle'] [data-charte-kind='textStyle'] { box-shadow: 
 .ap-with-side { display: flex; align-items: flex-start; gap: 8px; min-width: 0; flex: 1 0 auto; }
 .ap-main-l { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 8px; align-self: stretch; }
 .ap-with-side > .ap-side { flex: none; align-self: flex-start; position: sticky; top: 0; }
+/* trop étroit pour deux colonnes : la plaque passe au-dessus, toujours à droite, et les réglages gardent toute la largeur */
+@media (max-width: 640px) {
+  .ap-with-side { flex-direction: column-reverse; align-items: stretch; }
+  .ap-with-side > .ap-side { align-self: flex-end; position: static; }
+}
