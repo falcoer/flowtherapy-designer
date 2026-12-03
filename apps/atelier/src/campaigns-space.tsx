@@ -707,7 +707,10 @@ function layoutSteps(steps: PlanStep[], marks: string[]) {
     x += widthOf(s);
     prev = s.date;
   }
+  // les dates se placent entre les étapes datées seulement (les étapes à dater s'ajoutent à `cols` ensuite)
+  const placed = [...cols];
   const xOf = (d: string): number => {
+    const cols = placed;
     if (!cols.length) return 26 + (d === [...marks].sort()[0] ? 0 : gapOf(dayDiff([...marks].sort()[0]!, d)));
     const at = cols.find((c) => c.s.date === d);
     if (at) return at.x - 11;
