@@ -3,7 +3,7 @@ import type { Extent, GestureRead } from '../gesture-match';
 import type { Pt } from '../model';
 import { mix, rng } from '../scatter';
 import { numOf, type Anim, type Param } from './kit';
-import { choiceOf, crownParam, drawCrown, drawRound, gapParam, lineParam, revealed, roundParam, roundStyle } from './bricks';
+import { sizeParam, choiceOf, crownParam, drawCrown, drawRound, gapParam, lineParam, revealed, roundParam, roundStyle } from './bricks';
 import { clamp, clamp01, deg, disc, encPts, fitRatio, make, minus, r2, range, ring, steps, tiltParam, uni, unit, wrapDeg, type Motion, type Spec } from './organic';
 
 /*
@@ -709,7 +709,8 @@ const sunSpec = (): Spec => ({
     SUN_CROWN,
     SUN_ROUND,
     { key: 'rays', name: 'Rayons', title: 'Nombre de rayons', type: 'steps', min: 6, max: 24, def: 12, reshape: true },
-    range('length', 'Longueur', 'Rayons courts ou longs', 0.5),
+    sizeParam('core', 'Taille du cœur', 'Cœur petit ou grand'),
+    sizeParam('length', 'Taille couronne', 'Couronne courte ou longue (longueur des rayons)'),
     range('width', 'Largeur', 'Rayons fins ou larges', 0.45),
     gapParam('gap', 'Écart', 'Distance entre le cœur et la couronne'),
     lineParam(),
@@ -748,7 +749,7 @@ const sunSpec = (): Spec => ({
       const round = choiceOf(SUN_ROUND, a);
       const line = unit(a, 'line', 0.4);
       const seed = Math.max(1, Math.round(numOf(a, 'seed', 1)));
-      const R = 0.6;
+      const R = 0.25 + 0.7 * unit(a, 'core', 0.5);
       // écart nul : la couronne part sous un cœur plein (pas de jour) ; un cœur ajouré la laisse naître à son bord
       const gap = unit(a, 'gap', 0);
       const r0 = R + 0.5 * R * gap - (gap === 0 && !roundStyle(round).hollow ? 0.05 : 0);
