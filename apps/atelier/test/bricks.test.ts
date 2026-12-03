@@ -48,6 +48,8 @@ describe('briques communes des formes', () => {
     expect(ratioOf('sun', { visible: 50 })).toBeCloseTo(2 * ratioOf('sun'), 1);
     // ancien document : « Style » 2 = flammes
     expect(cutOf('sun', { style: 2, crown: undefined })).toBe(cutOf('sun', { crown: 'flame' }));
+    // deux anciens soleils qui ne diffèrent que par « Style » ne partagent pas leur découpe en cache
+    expect(cutOf('sun', { style: 1, crown: undefined, rays: 11 })).not.toBe(cutOf('sun', { style: 0, crown: undefined, rays: 11 }));
     // chaque pièce reste dessinée sous la coupe
     for (const part of ['rays', 'disc']) expect(cutOf('sun', { visible: 50, part }).length, part).toBeGreaterThan(30);
   });
