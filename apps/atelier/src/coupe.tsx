@@ -286,7 +286,7 @@ const SECTIONS: Array<{ sec: Section; name: string; role: string; empty: string;
 ];
 
 /** Onglets du panneau des attributs : l'objet lui-même (Texte, Forme ou Image), son support, ses bords, son volume. */
-export type AttrTab = 'main' | 'support' | 'edge' | 'depth' | 'anim';
+export type AttrTab = 'main' | 'support' | 'edge' | 'depth' | 'anim' | 'obj';
 const TAB_KEY = 'ftd-atelier-attr-tab';
 /** Section d'origine (forme qu'on vient de poser, double toucher) → onglet. */
 const tabOfSec = (sec?: Section): AttrTab => (sec === 'support' || sec === 'coat' ? 'support' : sec === 'edge' ? 'edge' : sec === 'depth' ? 'depth' : 'main');
@@ -300,7 +300,7 @@ const tabOfSec = (sec?: Section): AttrTab => (sec === 'support' || sec === 'coat
 export function CoupePanel({
   list,
   level,
-  tip,
+  objTools,
   patchText,
   unmold,
   group,
@@ -335,8 +335,8 @@ export function CoupePanel({
   onLibDrop?: (p: SlotPayload, from: Layer, x: number, y: number, name: string) => boolean;
   /** Onglet Animation : la frise générale (animations propres des stickers, consignes de mouvement), reçoit les réglages du sticker choisi. */
   anim?: React.ReactElement<{ settings?: (act: Act | null) => React.ReactNode }>;
-  /** Rappel posé en tête de l'onglet Forme (forme que le geste vient de reconnaître). */
-  tip?: React.ReactNode;
+  /** Écran étroit : boutons de l'objet (œil, verrou, squelette) repris dans l'onglet Objet. */
+  objTools?: React.ReactNode;
   /** Liste des objets de la page, à gauche du panneau. */
   list?: React.ReactNode;
   /** Barre de hauteur verticale, posée au bord gauche du panneau, contre la liste des objets. */
@@ -377,6 +377,7 @@ export function CoupePanel({
   onDoc?: (fn: (d: Doc) => Doc) => void;
 }) {
   const surface = l.kind === 'surface';
+  const narrow = useNarrow();
   const mainOn = l.kind === 'text' || l.kind === 'shape' || l.kind === 'photo';
   const tabs: Array<[AttrTab, string]> = [
     ...(mainOn ? [['main', secLabel('image', l)] as [AttrTab, string]] : []),
@@ -388,12 +389,14 @@ export function CoupePanel({
           ['depth', 'Volume'],
           ...(anim ? [['anim', 'Animation']] : []),
         ] as Array<[AttrTab, string]>)),
+    // écran étroit : l'œil, le verrou, le squelette et les options de l'objet ont leur onglet, au lieu de se tasser à côté des réglages
+    ...(narrow && !surface ? [['obj', 'Objet'] as [AttrTab, string]] : []),
   ];
   const [tabRaw, setTabRaw] = useState<AttrTab>(() => {
     if (openOn) return tabOfSec(openOn.sec);
     try {
       const t = localStorage.getItem(TAB_KEY);
-      return t === 'support' || t === 'edge' || t === 'depth' || t === 'anim' ? t : 'main';
+      return t === 'support' || t === 'edge' || t === 'depth' || t === 'anim' || t === 'obj' ? t : 'main';
     } catch {
       return 'main';
     }
@@ -759,12 +762,21 @@ export function CoupePanel({
     </div>
   );
 
+  // sur écran étroit, les options de l'objet passent dans l'onglet Objet
+  const side = narrow ? null : sidePlate;
   let body: React.ReactNode = null;
-  if (tab === 'main' && l.kind === 'text' && l.text && patchText)
+  if (tab === 'obj')
+    body = (
+      <div className="ap-obj">
+        {objTools && <div className="ap-obj-tools">{objTools}</div>}
+        {sidePlate}
+      </div>
+    );
+  else if (tab === 'main' && l.kind === 'text' && l.text && patchText)
     body = (
       <>
         <TextTab key={l.id} text={l.text} locked={!!l.molded} onChange={patchText} typeNow={typeNow === l.id} onTyped={() => setTypeNow(null)} />
-        {sidePlate}
+        {side}
         {fxCard}
         {focused && attrsOf(focused)}
         {moldBar}
@@ -774,11 +786,10 @@ export function CoupePanel({
     const it = items.find((x) => x.key === 'shape');
     body = (
       <>
-        {tip}
         <div className="ap-shape-row">
           {it && genOf(l) && <div className={`ap-shape ${l.molded ? 'ap-locked' : ''}`}>{<Attrs bare layer={l} doc={doc} item={{ ...it, locked: false }} patch={patch} />}</div>}
           {animForm}
-          {sidePlate}
+          {side}
         </div>
         {fxCard}
         {focused && attrsOf(focused)}
@@ -790,7 +801,7 @@ export function CoupePanel({
       <>
         <div className="ap-shape-row">
           {card('image', 'Filtre')}
-          {sidePlate}
+          {side}
         </div>
         {(l.kind === 'photo' || (l.kind === 'shape' && !(l.anim && !['views', 'rig'].includes(l.anim.kind)))) && <ViewRow l={l} patch={patch} onToast={(t) => onToast(t, true)} />}
         {fxCard}
@@ -1076,6 +1087,19 @@ export function CoupePanel({
       </div>
     </aside>
   );
+}
+
+/** Écran étroit (téléphone en portrait) : même seuil que le panneau compacté des styles. */
+const NARROW = '(max-width: 540px)';
+function useNarrow() {
+  const [n, setN] = useState(() => typeof matchMedia !== 'undefined' && matchMedia(NARROW).matches);
+  useEffect(() => {
+    const m = matchMedia(NARROW);
+    const on = () => setN(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return n;
 }
 
 /** Un emplacement (vernis, matière, bord) : sa pastille à gauche, ses réglages à côté. */

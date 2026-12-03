@@ -6131,6 +6131,8 @@ export function App() {
       </svg>
     </button>
   );
+  /** Écran étroit, attributs ouverts : œil, verrou et squelette passent dans l'onglet Objet du panneau. */
+  const objInPanel = isEdit(tool) && !!sel && sel.kind !== 'surface' && vp.w <= 540;
   /** Montrer ou cacher l'objet choisi : dans la barre d'édition du haut, à côté du squelette. */
   const eyeBtn = sel && (
     <button
@@ -6308,9 +6310,9 @@ export function App() {
             }}
           >
             <div className="bar-center" hidden={!!space}>
-              {!lefty && eyeBtn}
-              {!lefty && lockBtn}
-              {skel && !lefty && boneBtn}
+              {!lefty && !objInPanel && eyeBtn}
+              {!lefty && !objInPanel && lockBtn}
+              {skel && !lefty && !objInPanel && boneBtn}
               {(touchScreen || fingerMode !== 'auto') && (
                 <button
                   className={`btn finger-btn ${fingerDraws ? 'on' : ''}`}
@@ -6351,9 +6353,9 @@ export function App() {
               >
                 <Icon name={docKeys ? 'doc-reset' : 'trash'} />
               </button>
-              {skel && lefty && boneBtn}
-              {lefty && lockBtn}
-              {lefty && eyeBtn}
+              {skel && lefty && !objInPanel && boneBtn}
+              {lefty && !objInPanel && lockBtn}
+              {lefty && !objInPanel && eyeBtn}
             </div>
             <div className="bar-left">
               {/* fil d'Ariane : l'activité › la campagne (ses récentes, toutes) › la composition ouverte */}
@@ -6804,6 +6806,20 @@ export function App() {
               <span className="attr-grip" aria-hidden="true" />
             </button>
           )}
+          {/* forme que le geste vient de reconnaître : rappel posé au-dessus du panneau, sans rien décaler dedans */}
+          {!space && isEdit(tool) && sel && justRead === sel.id && (
+            <div className="recog-tip" role="status" style={{ bottom: bandH + 40 }}>
+              <p>Forme reconnue : si elle n'est pas tout à fait juste, affine-la par ses réglages avant de t'occuper de son aspect ou de la modeler.</p>
+              {selGuide && (
+                <button className={`chip ${bonesOn ? 'on' : ''}`} onClick={() => setBonesOn((b) => !b)} aria-pressed={bonesOn} title="Glisse les points du squelette pour reprendre le tracé (prolonger, déplacer un sommet)">
+                  {bonesOn ? 'Ranger le squelette' : 'Squelette'}
+                </button>
+              )}
+              <button className="recog-tip-x" onClick={() => setJustRead(null)} aria-label="Masquer le rappel" title="Masquer le rappel">
+                ×
+              </button>
+            </div>
+          )}
           {isEdit(tool) && !sel && (
             <aside className="coupe with-list ap ap-none" aria-label="Objets">
               <div className="ap-grid">
@@ -6845,20 +6861,12 @@ export function App() {
                   </div>
                 )
               }
-              tip={
-                justRead === sel.id && (
-                  <div className="ap-recognized" role="status">
-                    <p>Forme reconnue : si elle n'est pas tout à fait juste, affine-la par ses réglages avant de t'occuper de son aspect ou de la modeler.</p>
-                    {selGuide && (
-                      <button className={`chip ${bonesOn ? 'on' : ''}`} onClick={() => setBonesOn((b) => !b)} aria-pressed={bonesOn} title="Glisse les points du squelette pour reprendre le tracé (prolonger, déplacer un sommet)">
-                        {bonesOn ? 'Ranger le squelette' : 'Squelette'}
-                      </button>
-                    )}
-                    <button className="ap-recognized-x" onClick={() => setJustRead(null)} aria-label="Masquer le rappel" title="Masquer le rappel">
-                      ×
-                    </button>
-                  </div>
-                )
+              objTools={
+                <>
+                  {eyeBtn}
+                  {lockBtn}
+                  {skel && boneBtn}
+                </>
               }
               patchText={(next, h) => patchText(sel, next, h)}
               unmold={() => unmold(sel)}
