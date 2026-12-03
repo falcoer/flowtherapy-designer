@@ -3466,6 +3466,8 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 /* zone de prise plus large que le point : au doigt, on attrape sans viser */
 .guide-pt::before { content: ''; position: absolute; inset: -12px; border-radius: 50%; }
 .guide-pt.end { background: #ff5c8a; }
+.guide-pt.foot { background: #2fb5a0; border-radius: 4px; }
+.guide-overlay .guide-foot { stroke-dasharray: 2 4; }
 .guide-pt.held { cursor: grabbing; transform: scale(1.25); }
 @media (pointer: coarse) { .guide-pt { width: 26px; height: 26px; margin: -13px 0 0 -13px; } }
 

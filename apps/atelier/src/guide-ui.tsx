@@ -140,14 +140,34 @@ export function GuideOverlay({
     drag.current = null;
     redraw((k) => k + 1);
   };
-  const line = S.map((p) => `${p.x},${p.y}`).join(' ');
+  // un second tracé en fin de liste : le chemin du pied (forme posée sur un chemin)
+  const tail = Math.min(pts.length, guide.tail?.(anim) ?? 0);
+  const own = pts.length - tail;
+  const line = S.slice(0, own).map((p) => `${p.x},${p.y}`).join(' ');
+  const foot = S.slice(own).map((p) => `${p.x},${p.y}`).join(' ');
   return (
     <div className="grad-overlay guide-overlay">
-      {!guide.spots && <svg aria-hidden>{closed ? <polygon points={line} className="guide-line" /> : <polyline points={line} className="guide-line" />}</svg>}
+      <svg aria-hidden>
+        {!guide.spots && own > 1 && (closed ? <polygon points={line} className="guide-line" /> : <polyline points={line} className="guide-line" />)}
+        {tail > 1 && <polyline points={foot} className="guide-line guide-foot" />}
+      </svg>
       {H.map((i, j) => {
         const p = S[i];
         if (!p) return null;
-        const end = !closed && !guide.spots && (i === 0 || i === pts.length - 1);
+        if (i >= own)
+          return (
+            <span
+              key={`${j}-${i}`}
+              className={`guide-pt foot ${drag.current?.j === j ? 'held' : ''}`}
+              style={{ left: p.x, top: p.y }}
+              title="Pied de la forme : glisse ce point pour courber le chemin sur lequel elle est posée"
+              onPointerDown={grab(j)}
+              onPointerMove={move}
+              onPointerUp={drop}
+              onPointerCancel={drop}
+            />
+          );
+        const end = !closed && !guide.spots && (i === 0 || i === own - 1);
         return (
           <span
             key={`${j}-${i}`}

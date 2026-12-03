@@ -430,3 +430,9 @@ export const rampart: Generator = {
   hint: 'hauteur du mur, merlons, tours et leur coiffe, meurtrières, porte et ruines se règlent ensuite',
   size: 0.8,
 };
+
+/** Cadre droit (unités) : largeur, haut, bas du sol ; le pied à y = 0 (forme posée sur un chemin, along.ts). */
+export function lineOf(a: Anim) {
+  const f = frameOf(morphOf(a));
+  return { w: f.w, y0: f.y0, D: f.h + f.y0 };
+}

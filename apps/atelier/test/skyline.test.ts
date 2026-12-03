@@ -89,12 +89,13 @@ describe('lignes d’horizon : ville, rempart, forêt lointaine', () => {
     expect(set.count).toBe(9);
     expect(box.y + box.h).toBeCloseTo(600, 0);
     const a = { ...newAnim(g), ...set };
-    const pts = g.guide!.points(a);
+    const all = g.guide!.points(a);
+    const pts = all.slice(0, all.length - g.guide!.tail!(a));
     expect(pts).toHaveLength(9);
     // le plus haut toit du tracé (le 7e) est le plus haut point
     expect(pts.reduce((k, p, i) => (p.y < pts[k]!.y ? i : k), 0)).toBe(6);
     const moved = pts.map((p, i) => (i === 0 ? { x: p.x, y: p.y - 0.2 } : p));
-    const b = { ...a, ...g.guide!.set(a, moved) };
+    const b = { ...a, ...g.guide!.set(a, [...moved, ...all.slice(pts.length)]) };
     const back = g.guide!.points(b);
     expect(back[0]!.y).toBeLessThan(pts[0]!.y);
   });
@@ -105,9 +106,10 @@ describe('lignes d’horizon : ville, rempart, forêt lointaine', () => {
     const { set } = g.fromGesture!(newAnim(g), read, extentOf(g.gesture!, read, edges, 10));
     expect(set.towers).toBe(3);
     const a = { ...newAnim(g), ...set };
-    const pts = g.guide!.points(a);
+    const all = g.guide!.points(a);
+    const pts = all.slice(0, all.length - g.guide!.tail!(a));
     expect(pts).toHaveLength(4);
-    const higher = g.guide!.set(a, pts.map((p, i) => (i === 3 ? { x: p.x, y: p.y - 0.1 } : p)));
+    const higher = g.guide!.set(a, all.map((p, i) => (i === 3 ? { x: p.x, y: p.y - 0.1 } : p)));
     expect(Number(higher.wallH)).toBeGreaterThan(Number(set.wallH));
     expect(g.cut({ ...a, part: 'stone' } as never, 0, () => 1, none).length).toBeGreaterThan(100);
   });
