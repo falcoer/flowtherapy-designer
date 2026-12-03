@@ -5415,16 +5415,20 @@ export function App() {
   const orderTie = (l: Layer) => {
     const mine = picked.length && picked.some((x) => x.id === l.id) ? picked.filter((x) => x.kind !== 'surface') : [l];
     const ids = new Set(mine.map((x) => x.id));
-    const boxes = mine.filter((x) => x.visible).map((x) => ({ lv: levelOf(x), b: pageBounds(x, f) }));
+    const idx = (x: Layer) => doc.layers.indexOf(x);
+    const boxes = mine.filter((x) => x.visible).map((x) => ({ lv: levelOf(x), b: pageBounds(x, f), i: idx(x) }));
+    // les paires qui se disputent vraiment l'ordre : une pièce du choix et un autre objet, même hauteur, qui se recouvrent
+    const pairs: Array<[number, number]> = [];
     const others = doc.layers.filter((x) => {
       if (ids.has(x.id) || !x.visible || x.kind === 'surface') return false;
       const lv = levelOf(x);
       const b = pageBounds(x, f);
-      return boxes.some((m) => Math.abs(m.lv - lv) < 1e-3 && m.b.x0 < b.x1 && b.x0 < m.b.x1 && m.b.y0 < b.y1 && b.y0 < m.b.y1);
+      const hit = boxes.filter((m) => Math.abs(m.lv - lv) < 1e-3 && m.b.x0 < b.x1 && b.x0 < m.b.x1 && m.b.y0 < b.y1 && b.y0 < m.b.y1);
+      for (const m of hit) pairs.push([m.i, idx(x)]);
+      return hit.length > 0;
     });
     if (!others.length) return null;
-    const idx = (x: Layer) => doc.layers.indexOf(x);
-    const front = Math.min(...mine.map(idx)) > Math.max(...others.map(idx));
+    const front = pairs.every(([a, b]) => a > b);
     const names = others.length === 1 ? `« ${others[0]!.name} »` : `${others.length} objets`;
     return { ids, others: new Set(others.map((x) => x.id)), front, names };
   };
@@ -6306,8 +6310,8 @@ export function App() {
           // à droite du cadre, sinon à gauche ; toujours dans l'écran
           const right = x1 + 16 + W + 8 < room;
           const left = right ? x1 + 16 : Math.max(8, x0 - 16 - W);
-          const block = len + (tie ? 44 : 0);
-          const top = Math.max(8, Math.min(window.innerHeight - block - 8, (y0 + y1) / 2 - block / 2));
+          // la barre reste en place quand le bouton d'ordre apparaît ou disparaît (pendant un glissé) : il se pose dessous
+          const top = Math.max(8, Math.min(window.innerHeight - len - 52, (y0 + y1) / 2 - len / 2));
           return (
             <div className="grad-overlay sel-level">
               <div className="sl-col" style={{ left, top, width: W }}>

@@ -3739,13 +3739,13 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 
 /* À côté du cadre de l'objet choisi : sa hauteur, et la levée de doute sur l'ordre à hauteur égale */
 .sel-level { z-index: 6; }
-.sl-col { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: auto; }
+.sl-col { position: absolute; display: flex; flex-direction: column; align-items: center; pointer-events: auto; }
 .sl-bar { display: flex; }
 .atelier .sl-bar .vslider { width: 34px; height: 100%; border-radius: 17px; background: color-mix(in srgb, var(--panel, #fff) 82%, transparent); box-shadow: 0 0 0 1.5px #7a5cff, 0 2px 8px rgba(0, 0, 0, 0.18); backdrop-filter: blur(6px); }
 .sl-bar .vs-fill { background: rgba(122, 92, 255, 0.32); }
 .sl-bar .vs-thumb { background: #7a5cff; }
 .sl-bar .vs-label { color: #5b43d6; font-weight: 600; }
-.sl-order { position: relative; width: 34px; height: 34px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; background: #fff; color: #7a5cff; box-shadow: 0 0 0 1.5px #7a5cff, 0 2px 8px rgba(0, 0, 0, 0.2); cursor: pointer; touch-action: manipulation; animation: sl-order-in 0.25s ease-out; }
+.sl-order { position: absolute; left: 0; top: calc(100% + 10px); width: 34px; height: 34px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; background: #fff; color: #7a5cff; box-shadow: 0 0 0 1.5px #7a5cff, 0 2px 8px rgba(0, 0, 0, 0.2); cursor: pointer; touch-action: manipulation; animation: sl-order-in 0.25s ease-out; }
 .sl-order svg { width: 19px; height: 19px; }
 .sl-order.front { background: #7a5cff; color: #fff; }
 .sl-order-mark { position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 50%; background: #ffcf3f; color: #3a2a00; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
