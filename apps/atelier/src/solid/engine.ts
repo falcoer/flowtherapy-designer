@@ -112,8 +112,8 @@ export function frameOf(scene: Scene, v: View): Frame {
     for (const S of scene.surfaces) {
       const T = S.tris;
       const P = S.place ?? IDENTITY;
-      // un sommet sur trois suffit à border : les maillages sont serrés
-      for (let i = 0; i < T.length; i += 9) {
+      // tous les sommets : le premier d'un triangle peut être un centre (éventail d'une plaque)
+      for (let i = 0; i + 2 < T.length; i += 3) {
         const [x, y] = project(cam, apply(P, T[i]!, T[i + 1]!, T[i + 2]!));
         [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
       }

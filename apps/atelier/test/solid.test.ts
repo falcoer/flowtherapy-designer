@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { frameOf, render, type Scene } from '../src/solid/engine';
-import { lathe, loft } from '../src/solid/mesh';
+import { lathe, loft, slab } from '../src/solid/mesh';
 
 // le moteur seul, sans aucun objet de l'atelier : un pavé dont chaque face est une pièce, et un disque tourné
 const box = (): Scene => {
@@ -39,5 +39,29 @@ describe('moteur de vue', () => {
     const nums = [...r.parts[0]!.matchAll(/-?\d*\.?\d+/g)].map((m) => Number(m[0]));
     expect(Math.min(...nums)).toBeGreaterThanOrEqual(0);
     expect(Math.max(...nums)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('briques', () => {
+  it('un profil tourné ferme ses deux bouts', () => {
+    const t = lathe([[0, -0.1], [1, -0.1], [1, 0.1], [0, 0.1]], 16);
+    // aucun triangle plat, et deux fonds de 16 triangles
+    let flat = 0;
+    let caps = 0;
+    for (let i = 0; i < t.length; i += 9) {
+      const [ax, ay, az, bx, by, bz, cx, cy, cz] = Array.from(t.slice(i, i + 9));
+      const n = [(by - ay) * (cz - az) - (bz - az) * (cy - ay), (bz - az) * (cx - ax) - (bx - ax) * (cz - az), (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)];
+      if (Math.hypot(n[0]!, n[1]!, n[2]!) < 1e-9) flat++;
+      else if (Math.abs(n[1]!) > 0.99 * Math.hypot(n[0]!, n[1]!, n[2]!)) caps++;
+    }
+    expect(flat).toBe(0);
+    expect(caps).toBe(32);
+  });
+
+  it('le cadre contient le bord d’une plaque', () => {
+    const S: Scene = { parts: 1, surfaces: [{ tris: slab([[-2, -1], [2, -1], [2, 1], [-2, 1]], 0), shade: () => 0 }] };
+    const f = frameOf(S, { yaw: 0, pitch: 90, persp: 0 });
+    expect(f.w).toBeGreaterThanOrEqual(2);
+    expect(f.h).toBeGreaterThanOrEqual(4);
   });
 });

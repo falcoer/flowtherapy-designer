@@ -69,9 +69,9 @@ export function lathe(profile: Array<[number, number]>, seg = 40): Float64Array 
     const [[r0, y0], [r1, y1]] = [profile[i]!, profile[i + 1]!];
     for (let k = 0; k < seg; k++) {
       const [a, b, c, d] = [at(r0, y0, k), at(r0, y0, k + 1), at(r1, y1, k + 1), at(r1, y1, k)];
-      // vu de dehors (profil parcouru vers +y) : a, d, c puis a, c, b
-      if (r0 > 1e-9) T.tri(a, d, c);
-      if (r1 > 1e-9 || r0 > 1e-9) T.tri(a, c, b);
+      // vu de dehors (profil parcouru vers +y) : a, d, c puis a, c, b ; sur l'axe, l'un des deux est plat
+      if (r1 > 1e-9) T.tri(a, d, c);
+      if (r0 > 1e-9) T.tri(a, c, b);
     }
   }
   return T.done();
