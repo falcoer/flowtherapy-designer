@@ -1075,8 +1075,8 @@ function paintLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: Draw
       pageShadows = true;
       for (const x of order) if (x.kind !== 'surface' && !drafting.has(x.id) && shadowLevel(x) > 0.001 && opacityOf(x) >= 1 && !(o.bones && bonesOf(x) && x.anim?.kind !== 'rig')) castShadow(ctx, x, doc, f, o, maskPath2D(x, f), shadowLevel(x));
     }
-    // aperçu rapide : la couche réglée en ce moment, sans ombre ni détails
-    const quick = !depth && drafting.has(l.id);
+    // aperçu rapide : la couche réglée en ce moment, sans ombre ni détails (aussi dans son tampon, quand elle est translucide)
+    const quick = drafting.has(l.id);
     // couche translucide ou brûlée : rendue à part, puis posée d'un bloc (son ombre ne transparaît pas)
     const burnt = !flattening.has(l.id) && l.kind !== 'surface' ? ((burnGuides = doc.guides), burnFor(l, f, o)) : null;
     const feather = !quick && !flattening.has(l.id) && l.kind !== 'surface' && (l.trim?.blur ?? 0) > 0.01;
@@ -1204,6 +1204,15 @@ function paintLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: Draw
     if (!hollow && !quick) drawExtrude(ctx, l, doc, f, o, path);
     // bord : à l'extérieur de la découpe, en débordement de l'objet
     if (l.border && l.border.width > 0 && !quick) borderSprite(ctx, l, doc, f, o, path);
+    if (hollow && quick && l.border && l.border.width > 0) {
+      // sans surface : son bord est tout ce qu'on voit ; en aperçu rapide, un trait simple de sa couleur, sans sprite
+      ctx.save();
+      ctx.strokeStyle = guideColor(doc.guides[l.border.guide]);
+      ctx.lineWidth = Math.max(1 / o.scale, l.border.width * minSide);
+      ctx.lineJoin = 'round';
+      ctx.stroke(path);
+      ctx.restore();
+    }
     if (hollow) {
       // ni teinte, ni matière, ni peinture, ni volume : il reste le chemin du bord et la lueur
       drawGlow(ctx, l, doc, f, o, false);
