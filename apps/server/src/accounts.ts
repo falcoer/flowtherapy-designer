@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { PlanPostiz, PostizConfig, PostizTeamState } from './postiz.js';
-import { cleanCatalog, cleanElementStore, cleanUserPresets, type Catalog, type ElementStore, type UserPresets } from '@ftd/core';
+import { cleanCatalog, cleanCharte, cleanElementStore, type Charte, cleanUserPresets, type Catalog, type ElementStore, type UserPresets } from '@ftd/core';
 
 /**
  * Comptes et équipes : qui peut entrer, dans quelles équipes, avec quel rôle.
@@ -79,6 +79,8 @@ export interface ActivityProfile {
     palette?: PaletteColor[];
     /** Polices de la bibliothèque, par usage. */
     fonts?: { title?: string; body?: string; accent?: string };
+    /** Jetons de la charte de la marque (ajouts aux couleurs de la première variante et aux polices). */
+    charte?: Charte;
     /** Raison d'être. */
     purpose?: string;
     keywords?: string[];
@@ -307,6 +309,7 @@ export function cleanProfile(p: ActivityProfile): ActivityProfile {
       return { id, name, colors: colorsOf(q?.colors) };
     })
     .filter((q) => q.colors.length);
+  const charte = cleanCharte(p.branding?.charte);
   const f = p.branding?.fonts ?? {};
   const fonts = Object.fromEntries((['title', 'body', 'accent'] as const).filter((k) => str(f[k], 40)).map((k) => [k, str(f[k], 40)]));
   const mentions = arr<{ name: string; text: string }>(p.branding?.mentions)
@@ -368,7 +371,7 @@ export function cleanProfile(p: ActivityProfile): ActivityProfile {
   return {
     ...(str(p.kind, 60) ? { kind: str(p.kind, 60) } : {}),
     services: { events: cleanLinks(p.services?.events), assets: cleanLinks(p.services?.assets) },
-    branding: { palettes, fonts, purpose: str(p.branding?.purpose, 2000), keywords, mentions },
+    branding: { palettes, fonts, ...(charte?.tokens.length ? { charte } : {}), purpose: str(p.branding?.purpose, 2000), keywords, mentions },
     contacts: cleanContacts(p.contacts),
     channels,
     ...(Array.isArray(p.operations) ? { operations } : {}),
@@ -1014,6 +1017,8 @@ export interface Campaign {
   templates?: string[];
   /** Plan de publication : ce qu'il faut sortir, quand, avec quelle composition. */
   plan?: PlanItem[];
+  /** Charte de la campagne : ajouts et surcharges à celle de la marque. */
+  charte?: Charte;
   created: string;
   by?: string;
   closed?: string;
@@ -1040,12 +1045,13 @@ export interface PlanItem {
   /** confiée à Postiz : écrit par le serveur seulement */
   postiz?: PlanPostiz;
 }
-export type CampaignInput = Partial<Pick<Campaign, 'name' | 'operation' | 'date' | 'place' | 'time' | 'kind' | 'contact' | 'note' | 'caption' | 'hashtags' | 'link' | 'texts' | 'templates' | 'plan'>>;
+export type CampaignInput = Partial<Pick<Campaign, 'name' | 'operation' | 'date' | 'place' | 'time' | 'kind' | 'contact' | 'note' | 'caption' | 'hashtags' | 'link' | 'texts' | 'templates' | 'plan' | 'charte'>>;
 
 const SLUG40 = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const MAIN_TEXT = 'main';
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 function cleanCampaign(c: CampaignInput) {
+  const charte = cleanCharte(c.charte);
   const date = str(c.date, 10);
   const k = c.contact ?? {};
   const email = str(k.email, 120);
@@ -1097,6 +1103,7 @@ function cleanCampaign(c: CampaignInput) {
     ...(texts.length ? { texts } : {}),
     ...(templates.length ? { templates } : {}),
     ...(plan.length ? { plan } : {}),
+    ...(charte?.tokens.length ? { charte } : {}),
   };
 }
 

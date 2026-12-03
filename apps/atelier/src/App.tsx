@@ -55,6 +55,8 @@ import { listObjets, mergeGuides, newObjetId, objetLayers, packObjet, readObjet,
 import { ActivityMark, ActivityMenu, UserButton, UserMenu } from './activity';
 import { CatalogPanel } from './catalog-ui';
 import { createTeam, switchTeam, fetchActivity, fetchCatalog, fetchElements, fetchMyPresets, saveMyPresets, type ActivityEvent, copyAtelier, createCampaign, retitleAtelier, fetchMe, fetchProfile, listAteliers, listCampaigns, palettesOf, updateCampaign, deleteCampaign, voteAtelier, type Campaign, type CampaignInput, type Operation, newAtelierId, proposeAtelier, readAtelier, removeAtelier, reviewAtelier, saveAtelier, serverOnline, addOrientedToLibrary, postizSync, type PlanItem, thumbUrl, type ActivityProfile, type AtelierMeta, type Me, type Palette } from './server';
+import { docCharte, syncDoc } from './charte';
+import { migrate } from './migrate';
 import { channelsOf, motionOf, setCatalog, contactsOf, CONTACT_KINDS, docForTarget, operationsOf, paletteFor, paletteGuides, recolor, borderDefaults, roleIndex, ROLE_SHORT, defaultLabel, targetKey, targetLabel } from './targets';
 import { Knob } from './knob';
 import { FocusRing } from './focus-ring';
@@ -356,47 +358,6 @@ function load(): Doc {
   return blankDoc();
 }
 
-/** Remet à jour un document enregistré par une version plus ancienne de l'atelier. */
-function migrate(d: Doc): Doc {
-  // images rangées une seule fois à l'enregistrement (publications autonomes) : remises dans leurs objets
-  d = unpackDoc(d);
-  {
-    {
-      // anciens documents : découpe polygonale → tracé
-      for (const l of d.layers) {
-        // biseau séparé de la hauteur : les anciens documents gardent leur relief
-        if (l.bevel === undefined) l.bevel = l.kind === 'surface' ? 0 : Math.round(l.height * 60) / 100;
-        // effets de cadre passés dans l'outil Bords
-        const old = (l.fx ?? []) as Array<{ id: string; guides: number[]; amount: number }>;
-        for (const e of old) {
-          if (e.id === 'inner') l.inner = e.amount;
-          if (e.id === 'neon') l.glow = { style: 'neon', guide: e.guides[0] ?? 3, distance: 0, width: e.amount };
-          if (e.id === 'sticker' && !l.border) l.border = { style: 'double', guide: e.guides[0] ?? 6, guide2: e.guides[1] ?? 1, width: 0.004 + e.amount * 0.03 };
-        }
-        if (l.fx) l.fx = l.fx.filter((e) => fxOf(e.id));
-        // filtres dessin passés dans les transformations
-        if (l.look?.draw) {
-          l.fx = [l.look.draw, ...(l.fx ?? [])];
-          l.look = l.look.style ? { ...l.look, draw: undefined } : undefined;
-        }
-        // grain, papiers, carton : devenus des matières (une seule par couche)
-        if (l.fx?.some((e) => isMaterial(e.id))) {
-          if (!l.material) l.material = l.fx.filter((e) => isMaterial(e.id)).pop();
-          l.fx = l.fx.filter((e) => !isMaterial(e.id));
-          if (!l.fx.length) delete l.fx;
-        }
-        if ((l.border?.style as string) === 'zigzag') l.border!.style = 'stamp';
-      }
-      for (const l of d.layers)
-        if (l.mask) {
-          l.cut = ringsToPath([l.mask], 0.001);
-          delete l.mask;
-        }
-    }
-  }
-  return d;
-}
-
 
 /** Le document affiché sur une de ses publications : format, marge du média, couleurs de la variante ; les bords tenus et les pièces solidaires suivent. */
 function docAtTarget(d: Doc, i: number, activity: ActivityProfile | null): Doc {
@@ -593,6 +554,11 @@ export function App() {
   useEffect(loadActivity, [me?.team?.id]);
   // campagnes de l'activité, et celle que l'on suit (retenue par activité dans ce navigateur)
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  // charte en cascade (marque › campagne › document) : les champs liés suivent leurs jetons, sauf document gelé ;
+  // un document sans lien (tous ceux d'avant la charte) revient tel quel
+  useEffect(() => {
+    setDoc((d) => syncDoc(d, docCharte(d, activity, campaigns)));
+  }, [activity, campaigns, project?.id, doc.campaign, doc.charte, doc.frozen, doc.target]);
   const campaignKey = `ftd-campagne-${me?.team?.id ?? ''}`;
   const [campaign, setCampaignRaw] = useState('');
   // les cinq dernières campagnes ouvertes, proposées sous la campagne du fil d'Ariane

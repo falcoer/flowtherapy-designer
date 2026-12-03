@@ -15,3 +15,4 @@ export * from './effects.js';
 export * from './catalog.js';
 export * from './fonts-config.js';
 export * from './elements.js';
+export * from './charte.js';

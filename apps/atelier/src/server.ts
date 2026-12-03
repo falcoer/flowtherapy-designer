@@ -93,6 +93,8 @@ export interface Campaign {
   templates?: string[];
   /** Plan de publication : ce qu'il faut sortir, quand, avec quelle composition. */
   plan?: PlanItem[];
+  /** Charte de la campagne : ses ajouts et surcharges à la charte de la marque. */
+  charte?: import('@ftd/core').Charte;
   created: string;
   by?: string;
   closed?: string;
@@ -121,7 +123,7 @@ export interface PlanItem extends Target {
   /** confiée à Postiz (écrit par le serveur) */
   postiz?: { post: string; account: string; at: string; state: 'queue' | 'published' | 'error'; error?: string };
 }
-export type CampaignInput = Partial<Pick<Campaign, 'name' | 'operation' | 'date' | 'place' | 'time' | 'kind' | 'contact' | 'note' | 'caption' | 'hashtags' | 'link' | 'texts' | 'templates' | 'plan'>> & { closed?: boolean };
+export type CampaignInput = Partial<Pick<Campaign, 'name' | 'operation' | 'date' | 'place' | 'time' | 'kind' | 'contact' | 'note' | 'caption' | 'hashtags' | 'link' | 'texts' | 'templates' | 'plan' | 'charte'>> & { closed?: boolean };
 export const listCampaigns = () => call<Campaign[]>('/api/campaigns');
 export const createCampaign = (c: CampaignInput) => call<{ campaign: Campaign }>('/api/campaigns', json('POST', c)).then((r) => r.campaign);
 /** Supprime une campagne (responsables) ; renvoie les compositions passées hors campagne. */
@@ -370,6 +372,8 @@ export interface ActivityProfile {
     /** Ancienne forme, une seule palette. */
     palette?: PaletteColor[];
     fonts?: { title?: string; body?: string; accent?: string };
+    /** Jetons de la charte de la marque, en plus de ceux tirés de la première variante et des polices. */
+    charte?: import('@ftd/core').Charte;
     purpose?: string;
     keywords?: string[];
     mentions?: Array<{ name: string; text: string }>;
