@@ -5418,6 +5418,45 @@ export function App() {
   };
 
   /**
+   * Levée de doute sur l'ordre : à hauteur égale, l'ordre des couches départage (renderOrder). Les objets choisis
+   * (l'ensemble) et ceux qui, à la même hauteur qu'une de leurs pièces, les recouvrent : `front` quand le choix est
+   * déjà devant eux tous.
+   */
+  const orderTie = (l: Layer) => {
+    const mine = picked.length && picked.some((x) => x.id === l.id) ? picked.filter((x) => x.kind !== 'surface') : [l];
+    const ids = new Set(mine.map((x) => x.id));
+    const idx = (x: Layer) => doc.layers.indexOf(x);
+    const boxes = mine.filter((x) => x.visible).map((x) => ({ lv: levelOf(x), b: pageBounds(x, f), i: idx(x) }));
+    // les paires qui se disputent vraiment l'ordre : une pièce du choix et un autre objet, même hauteur, qui se recouvrent
+    const pairs: Array<[number, number]> = [];
+    const others = doc.layers.filter((x) => {
+      if (ids.has(x.id) || !x.visible || x.kind === 'surface') return false;
+      const lv = levelOf(x);
+      const b = pageBounds(x, f);
+      const hit = boxes.filter((m) => Math.abs(m.lv - lv) < 1e-3 && m.b.x0 < b.x1 && b.x0 < m.b.x1 && m.b.y0 < b.y1 && b.y0 < m.b.y1);
+      for (const m of hit) pairs.push([m.i, idx(x)]);
+      return hit.length > 0;
+    });
+    if (!others.length) return null;
+    const front = pairs.every(([a, b]) => a > b);
+    const names = others.length === 1 ? `« ${others[0]!.name} »` : `${others.length} objets`;
+    return { ids, others: new Set(others.map((x) => x.id)), front, names };
+  };
+  /** Met le choix au premier plan : devant les objets de même hauteur qu'il recouvre. */
+  const orderSwap = (l: Layer) => {
+    const t = orderTie(l);
+    if (!t) return;
+    update((d) => {
+      const moving = d.layers.filter((x) => t.ids.has(x.id));
+      const rest = d.layers.filter((x) => !t.ids.has(x.id));
+      const tied = rest.map((x, i) => (t.others.has(x.id) ? i : -1)).filter((i) => i >= 0);
+      const at = Math.max(...tied) + 1;
+      return { ...d, layers: [...rest.slice(0, at), ...moving, ...rest.slice(at)] };
+    });
+    setToast(`Au premier plan, devant ${t.names}`);
+  };
+
+  /**
    * Molette, trackpad : quand repeindre la page prend du temps (ordinateur sans carte graphique, page
    * chargée), la vue suit d'abord par la transformation CSS de l'image déjà peinte, comme au pincement,
    * et la page n'est repeinte qu'une fois le geste arrêté ; sinon elle est repeinte à chaque pas.
@@ -6296,6 +6335,46 @@ export function App() {
             },
           };
           return <ViewRing l={sel} map={map} onChange={(p, commit) => patchLayer(sel.id, p, commit)} />;
+        })()}
+      {!rendu &&
+        sel &&
+        sel.kind !== 'surface' &&
+        !sel.locked &&
+        (tool === 'move' || isEdit(tool)) &&
+        (() => {
+          // à côté du cadre de l'objet : sa hauteur, et l'ordre quand des objets à la même hauteur se recouvrent
+          const h = handlesOf(sel);
+          const pts = [...h.corners.map((c) => c.q), h.rot].map((p) => matrix.transformPoint(new DOMPoint(p.x, p.y)));
+          const x0 = Math.min(...pts.map((p) => p.x));
+          const x1 = Math.max(...pts.map((p) => p.x));
+          const y0 = Math.min(...pts.map((p) => p.y));
+          const y1 = Math.max(...pts.map((p) => p.y));
+          const tie = orderTie(sel);
+          const len = Math.max(110, Math.min(220, (y1 - y0) * 0.7));
+          const W = 30;
+          const room = window.innerWidth - 76; // la barre des outils à droite
+          // à droite du cadre, sinon à gauche ; toujours dans l'écran
+          const right = x1 + 16 + W + 8 < room;
+          const left = right ? x1 + 16 : Math.max(8, x0 - 16 - W);
+          // la barre reste en place quand le bouton d'ordre apparaît ou disparaît (pendant un glissé) : il se pose dessous
+          const top = Math.max(8, Math.min(window.innerHeight - len - 52, (y0 + y1) / 2 - len / 2));
+          return (
+            <div className="grad-overlay sel-level">
+              <div className="sl-col" style={{ left, top, width: W }}>
+                <LevelRail
+                  len={len}
+                  value={0.5 + levelOf(sel) / 2}
+                  onStart={() => update((d) => d)}
+                  onChange={(v) => setPickedLevel(sel, Math.abs(v - 0.5) < 0.03 ? 0 : Math.round((v * 2 - 1) * 100) / 100)}
+                />
+                {tie && !tie.front && (
+                  <button className="sl-order" onClick={() => orderSwap(sel)} aria-label="Mettre au premier plan" title={`Mettre au premier plan : passe devant ${tie.names}, à la même hauteur`}>
+                    <Icon name="order" />
+                  </button>
+                )}
+              </div>
+            </div>
+          );
         })()}
       {!rendu &&
         tool === 'move' &&
@@ -8310,6 +8389,51 @@ function Dial({ label, value, onChange }: { label: string; value: number; onChan
     >
       <div className="rot-dial-hand" style={{ transform: `rotate(${value}rad)` }} />
       <span className="rot-dial-val">{deg}°</span>
+    </div>
+  );
+}
+
+/** Hauteur à côté du cadre de l'objet : un trait fin entre deux bornes, un repère au niveau 0, un curseur rond. */
+function LevelRail({ len, value, onChange, onStart }: { len: number; value: number; onChange: (v: number) => void; onStart: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [on, setOn] = useState(false);
+  const set = (e: React.PointerEvent) => {
+    const r = ref.current!.getBoundingClientRect();
+    // les bornes sont à 8 px des bouts : le curseur s'y arrête
+    let v = Math.max(0, Math.min(1, 1 - (e.clientY - r.top - 8) / (r.height - 16)));
+    if (Math.abs(v - 0.5) < 0.035) v = 0.5;
+    onChange(v);
+  };
+  const lv = Math.round((value * 2 - 1) * 100) / 100;
+  return (
+    <div
+      ref={ref}
+      className={`level-rail ${on ? 'on' : ''}`}
+      style={{ height: len }}
+      role="slider"
+      aria-label="Hauteur"
+      aria-valuemin={-1}
+      aria-valuemax={1}
+      aria-valuenow={lv}
+      title="Hauteur : au-dessus de 0 l'objet se soulève, en dessous il se creuse"
+      onPointerDown={(e) => {
+        (e.target as Element).setPointerCapture(e.pointerId);
+        setOn(true);
+        onStart();
+        set(e);
+      }}
+      onPointerMove={(e) => e.buttons && set(e)}
+      onPointerUp={() => setOn(false)}
+      onPointerCancel={() => setOn(false)}
+    >
+      <i className="lr-line" />
+      <svg className="lr-cap lr-top" viewBox="0 0 16 10" aria-hidden><path d="M8 1.5 14.5 8.5h-13z" /></svg>
+      <svg className="lr-cap lr-bottom" viewBox="0 0 16 10" aria-hidden><path d="M8 8.5 14.5 1.5h-13z" /></svg>
+      <i className="lr-zero" />
+      <i className="lr-span" style={{ top: `calc(8px + ${(1 - Math.max(value, 0.5)) * 100}% * (${len} - 16) / ${len})`, height: `calc(${Math.abs(value - 0.5) * 100}% * (${len} - 16) / ${len})` }} />
+      <i className="lr-knob" style={{ top: `calc(8px + ${(1 - value) * 100}% * (${len} - 16) / ${len})` }}>
+        {on && <b className="lr-val">{lv > 0 ? `+${lv}` : lv}</b>}
+      </i>
     </div>
   );
 }

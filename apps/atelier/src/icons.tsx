@@ -90,6 +90,7 @@ const PATHS: Record<string, string> = {
   undo: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
   redo: 'M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13',
   height: 'M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4',
+  order: 'M3 9h10v11H3zM9 9V4h12v11h-8',
   up: 'M6 15l6-6 6 6',
   back: 'M15 18l-6-6 6-6',
   down: 'M6 9l6 6 6-6',
