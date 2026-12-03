@@ -3199,11 +3199,11 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .cp-shape output { font-size: 11px; }
 /* menu de côté des onglets Forme, Texte et Image : toujours là ; sur tablette, rangé à droite */
 /* nom de l'objet (celui du pad Objet), en tête du menu de côté */
-.ap-pane .ap-generic .ap-attrs .cp-row.ap-name { grid-template-columns: auto minmax(110px, 1fr); gap: 8px; }
+.ap-pane .ap-generic .ap-attrs .cp-row.ap-name { grid-template-columns: minmax(110px, 1fr); gap: 8px; }
 .ap-pane .ap-generic .ap-attrs .cp-row.ap-name input { min-width: 0; width: 100%; height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--chrome-solid); color: var(--ink); font: inherit; font-size: 13px; }
-/* onglet Objet (téléphone) : œil et verrou à gauche, le champ s'étire jusqu'aux cases */
-.ap-pane .ap-generic .ap-attrs .cp-row.ap-name.with-tools { grid-template-columns: auto auto minmax(110px, 1fr); }
-.ap-name-tools { display: flex; gap: 2px; margin-right: 4px; }
+/* onglet Objet (téléphone) : le champ, puis l'œil et le verrou à droite */
+.ap-pane .ap-generic .ap-attrs .cp-row.ap-name.with-tools { grid-template-columns: minmax(110px, 1fr) auto; }
+.ap-name-tools { display: flex; gap: 2px; justify-self: end; }
 .ap-name-tools button { width: 34px; height: 34px; }
 .cp-row.ap-name input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
 /* pad Objet : un objet caché y reste, pâli */

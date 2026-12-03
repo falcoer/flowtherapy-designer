@@ -691,19 +691,13 @@ export function CoupePanel({
       <div className="cp-attrs ap-attrs">
         {rename && (
           <label className={`cp-row ap-name ${tab === 'obj' && objTools ? 'with-tools' : ''}`} title="Nom de l’objet : c’est lui que montre le pad Objet">
-            {/* onglet Objet (téléphone) : l'œil et le verrou sur la ligne du nom */}
-            {tab === 'obj' && objTools && (
-              <span className="ap-name-tools" onClick={(e) => e.preventDefault()}>
-                {objTools}
-              </span>
-            )}
-            <span>Nom</span>
             <input
               // le nom changé ailleurs (annuler, rétablir) refait le champ ; pendant la saisie, il ne bouge pas
               key={`${l.id}-${l.name}`}
               type="text"
               defaultValue={l.name}
               aria-label="Nom de l’objet"
+              placeholder="Nom de l’objet"
               onFocus={(e) => e.currentTarget.select()}
               onBlur={(e) => {
                 const name = e.currentTarget.value.trim();
@@ -719,6 +713,12 @@ export function CoupePanel({
                 }
               }}
             />
+            {/* onglet Objet (téléphone) : l'œil et le verrou au bout de la ligne du nom */}
+            {tab === 'obj' && objTools && (
+              <span className="ap-name-tools" onClick={(e) => e.preventDefault()}>
+                {objTools}
+              </span>
+            )}
           </label>
         )}
         <label className="cp-row" title="Proportions libres : la boîte s’étire sans garder le rapport largeur / hauteur.">
