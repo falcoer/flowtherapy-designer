@@ -6,6 +6,7 @@ import { arrow, banner, infinity, lightning, road, rule, spiral } from './paths'
 import { cactus, fir, flower, lotus, palm, sun, tree } from './plants';
 import { balloon, cross, pennant, ring_, seal, speech } from './badges';
 import { bird } from './bird';
+import { car } from './car';
 import { alongPath } from './along';
 import { city, lineOf as cityLine } from './city';
 import { cloud } from './cloud';
@@ -46,6 +47,10 @@ export const SHAPE_GENERATORS: Record<string, Generator> = { wave, mountain, cit
 /** Formes décrites en patterns (stickers/forms.ts, posées par l'adaptateur generated.ts) : leur propre rangée du rayon Formes. */
 export const FORM_GENERATORS: Generator[] = [vagueEstampe, plume];
 for (const g of FORM_GENERATORS) SHAPE_GENERATORS[g.kind] = g;
+
+/** Objets décrits en volumes, vus sous l'angle choisi (moteur solid/) : leur rangée du rayon Formes, « Sous tout angle ». */
+export const SOLID_GENERATORS: Generator[] = [car];
+for (const g of SOLID_GENERATORS) SHAPE_GENERATORS[g.kind] = g;
 
 const byKind = new Map([...GENERATORS, ...ANIMATORS, ...Object.values(SHAPE_GENERATORS), rig].map((g) => [g.kind, g]));
 /** Générateur qui anime une sorte d'objet (« text », ou une forme : « shape:drop »), s'il y en a un. */

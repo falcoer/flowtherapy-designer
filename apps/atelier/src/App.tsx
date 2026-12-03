@@ -15,10 +15,10 @@ import { Barrel, useBarrel } from './barrel';
 import { onPadThumb, padThumb, wantPadThumbs } from './pad-thumbs';
 import { Frise, scrub } from './frise';
 import { meshOf, unwarp } from './warp';
-import { animRatio, animTime, forPart, generatorOf, withActs, FORM_GENERATORS, GENERATORS, SHAPE_GENERATORS, glyphCut, hasAnim, newAnim, newRig, setAnimTime, setAnimTiming, timingOf, totalOf, type Anim, type Generator } from './anim';
+import { animRatio, animTime, forPart, generatorOf, withActs, FORM_GENERATORS, SOLID_GENERATORS, GENERATORS, SHAPE_GENERATORS, glyphCut, hasAnim, newAnim, newRig, setAnimTime, setAnimTiming, timingOf, totalOf, type Anim, type Generator } from './anim';
 import { RigOverlay } from './rig-ui';
 import { GuideOverlay } from './guide-ui';
-import { ViewRing } from './views-ui';
+import { SpinRing, ViewRing } from './views-ui';
 import { assignViews, characterOf, groupCharacters, KEYS, mirroredViews, loadImage, parseName, readZip, ringViews, turnTo, viewOfName, viewsOf, VIEW_NAMES } from './views';
 import { clearBackground, kitZip, silhouetteCut, silhouetteRig, splitSheet } from './charkit';
 import { MaterialWizard, WandGlyph } from './material-wizard';
@@ -6353,6 +6353,29 @@ export function App() {
           return <ViewRing l={sel} map={map} onChange={(p, commit) => patchLayer(sel.id, p, commit)} />;
         })()}
       {!rendu &&
+        sel?.anim &&
+        !sel.locked &&
+        generatorOf(sel.anim)?.spin &&
+        (() => {
+          // objet vu sous un angle choisi (voiture) : l'anneau à ses pieds règle l'angle autour, au degré près
+          const key = generatorOf(sel.anim!)!.spin!;
+          const spec = generatorOf(sel.anim!)!.params.find((p) => p.key === key);
+          const deg = typeof sel.anim![key] === 'number' ? (sel.anim![key] as number) : Number(spec?.def ?? 0);
+          const map = {
+            ar: 1,
+            toScreen: (u: number, v: number) => {
+              const p = localToPage(sel, f, u, v);
+              const q = matrix.transformPoint(new DOMPoint(p.x, p.y));
+              return { x: q.x, y: q.y };
+            },
+            fromScreen: (x: number, y: number) => {
+              const p = toPage(x, y);
+              return pageToLocal(sel, f, p.x, p.y);
+            },
+          };
+          return <SpinRing deg={deg} map={map} onChange={(d, commit) => patchLayer(sel.id, { anim: { ...sel.anim!, [key]: d } }, commit)} />;
+        })()}
+      {!rendu &&
         sel &&
         sel.kind !== 'surface' &&
         !sel.locked &&
@@ -8039,6 +8062,17 @@ export function App() {
                     <div className="b-title">Générées</div>
                     <div className="add-grid forms-grid">
                       {FORM_GENERATORS.map((g) => (
+                        <button key={g.kind} onClick={() => void addAnim(g)} title={`${g.name} : ${g.hint ?? 'se règle ensuite'}`}>
+                          <AnimGlyph gen={g} />
+                          {g.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="forms-fam">
+                    <div className="b-title">Sous tout angle</div>
+                    <div className="add-grid forms-grid">
+                      {SOLID_GENERATORS.map((g) => (
                         <button key={g.kind} onClick={() => void addAnim(g)} title={`${g.name} : ${g.hint ?? 'se règle ensuite'}`}>
                           <AnimGlyph gen={g} />
                           {g.name}

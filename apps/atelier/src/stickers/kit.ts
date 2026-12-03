@@ -250,6 +250,11 @@ export interface Generator {
   note?: (a: Anim, cycleSeconds: number) => string;
   /** L'ombre et les reflets suivent la lampe de la Scène (Context.light). */
   lit?: boolean;
+  /**
+   * Objet vu sous un angle choisi (solid/generator.ts) : la clé du réglage d'angle autour de l'objet, en degrés
+   * (0 de face, 90 de profil, 180 de dos). L'atelier montre alors l'anneau sous l'objet pour le tourner au doigt.
+   */
+  spin?: string;
   /** Bulle d'aide du bouton du rayon Formes : ce qui se règle ensuite. */
   hint?: string;
   /** Taille de la boîte à la pose, en fraction du petit côté (0,55 par défaut). */
