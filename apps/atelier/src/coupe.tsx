@@ -298,8 +298,7 @@ const tabOfSec = (sec?: Section): AttrTab => (sec === 'support' || sec === 'coat
  * pastille) ou par l'assistant (toucher un emplacement).
  */
 export function CoupePanel({
-  list,
-  level,
+  rename,
   objTools,
   patchText,
   unmold,
@@ -337,10 +336,8 @@ export function CoupePanel({
   anim?: React.ReactElement<{ settings?: (act: Act | null) => React.ReactNode }>;
   /** Écran étroit : boutons de l'objet (œil, verrou, squelette) repris dans l'onglet Objet. */
   objTools?: React.ReactNode;
-  /** Liste des objets de la page, à gauche du panneau. */
-  list?: React.ReactNode;
-  /** Barre de hauteur verticale, posée au bord gauche du panneau, contre la liste des objets. */
-  level?: React.ReactNode;
+  /** Renomme l'objet (le nom se lit dans le pad Objet). */
+  rename?: (name: string) => void;
   /** Retouche du texte (police, graisse) : les lettres gardent leur place sur la page. */
   patchText?: (next: Partial<TextStyle>, history: boolean) => void;
   /** Retire le modelage : la forme, le texte ou le cadre d'origine reviennent. */
@@ -692,6 +689,38 @@ export function CoupePanel({
   const sidePlate = l.kind !== 'surface' && (
     <div className="ap-shape ap-hollow-opt ap-generic ap-side">
       <div className="cp-attrs ap-attrs">
+        {rename && (
+          <label className={`cp-row ap-name ${tab === 'obj' && objTools ? 'with-tools' : ''}`} title="Nom de l’objet : c’est lui que montre le pad Objet">
+            <input
+              // le nom changé ailleurs (annuler, rétablir) refait le champ ; pendant la saisie, il ne bouge pas
+              key={`${l.id}-${l.name}`}
+              type="text"
+              defaultValue={l.name}
+              aria-label="Nom de l’objet"
+              placeholder="Nom de l’objet"
+              onFocus={(e) => e.currentTarget.select()}
+              onBlur={(e) => {
+                const name = e.currentTarget.value.trim();
+                if (name && name !== l.name) rename(name);
+                else e.currentTarget.value = l.name;
+              }}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') e.currentTarget.blur();
+                if (e.key === 'Escape') {
+                  e.currentTarget.value = l.name;
+                  e.currentTarget.blur();
+                }
+              }}
+            />
+            {/* onglet Objet (téléphone) : l'œil et le verrou au bout de la ligne du nom */}
+            {tab === 'obj' && objTools && (
+              <span className="ap-name-tools" onClick={(e) => e.preventDefault()}>
+                {objTools}
+              </span>
+            )}
+          </label>
+        )}
         <label className="cp-row" title="Proportions libres : la boîte s’étire sans garder le rapport largeur / hauteur.">
           <span>Proportions libres</span>
           <input type="checkbox" checked={!!l.free} onChange={(e) => patch({ free: e.target.checked || undefined })} />
@@ -762,7 +791,7 @@ export function CoupePanel({
   if (tab === 'obj')
     body = (
       <div className="ap-obj">
-        {objTools && <div className="ap-obj-tools">{objTools}</div>}
+        {objTools && (!rename || l.kind === 'surface') && <div className="ap-obj-tools">{objTools}</div>}
         {sidePlate}
       </div>
     );
@@ -1057,9 +1086,7 @@ export function CoupePanel({
 
   return (
     <aside className="coupe with-list ap" aria-label={`Attributs de « ${l.name} »`}>
-      <div className={`ap-grid ${level ? 'with-level' : ''}`}>
-        {level && <div className="ap-level">{level}</div>}
-        {list}
+      <div className="ap-grid">
         <div className="ap-right">
           <div className="ap-tabs" role="tablist">
             {tabs.map(([t, name]) => (

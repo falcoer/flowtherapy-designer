@@ -1176,13 +1176,6 @@ export function App() {
   const [bandH, setBandH] = useState(0);
   /** Onglet des attributs tenu : départ du doigt, et le geste déjà joué (ouvert ou rangé). */
   const pullDrag = useRef<{ y: number; done: boolean; moved?: boolean } | null>(null);
-  // glisser-déposer dans la liste des objets
-  const listPress = useRef<{ id: string; y: number; moved: boolean; grip: boolean } | null>(null);
-  const listTap = useRef<{ id: string; t: number } | null>(null);
-  /** Doigt gardé sur une ligne de la liste (réunir) ou sur l'en-tête d'un ensemble (dégrouper). */
-  const listHold = useRef<{ timer: number; fired: boolean } | null>(null);
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const [listDrag, setListDrag] = useState<{ id: string; over?: string; above?: boolean } | null>(null);
   /** Le menu principal entre par ce sur quoi on agit : Éléments garde le dernier de Peindre / Tampon. */
   const lastDeposit = useRef<'paint' | 'stamp'>('paint');
   const setTool = (t: Tool) => {
@@ -1420,8 +1413,6 @@ export function App() {
    * le choix par défaut ; sinon la liste exacte des éléments choisis (bâtie avec Maj), l'élément choisi compris.
    */
   const [picks, setPicks] = useState<string[] | null>(null);
-  /** Ensembles repliés dans la liste des objets. */
-  const [foldedGroups, setFoldedGroups] = useState<Set<string>>(() => new Set());
   /** Choisit un élément : son ensemble entier vient avec lui (avec Maj, voir pickWith). */
   const setSelected = useCallback((id: string | null) => {
     setSelectedRaw(id);
@@ -5599,7 +5590,8 @@ export function App() {
   // Par défaut un cran par ensemble (ses pièces solidaires viennent ensemble, placé à sa pièce la plus haute) ;
   // avec Maj, le détail : un cran par élément, qui se choisit seul.
   const stack = useMemo<PadEntry[]>(() => {
-    const ord = renderOrder(doc.layers).filter((l) => l.visible || l.front);
+    // les objets cachés y restent (pâlis) : c'est par là qu'on les retrouve pour les montrer à nouveau
+    const ord = renderOrder(doc.layers);
     const front = ord.find((l) => l.front) ?? null;
     const top = ord.filter((l) => !l.front).reverse();
     const out: PadEntry[] = [{ key: 'front', main: front, layers: front ? [front] : [], name: 'Premier plan' }];
@@ -5607,13 +5599,13 @@ export function App() {
     for (const l of top) {
       const mates = l.link ? top.filter((x) => x.link === l.link) : [];
       if (shift || mates.length < 2) {
-        out.push({ key: l.id, main: l, layers: [l], name: l.name, piece: mates.length > 1 });
+        out.push({ key: l.id, main: l, layers: [l], name: l.visible ? l.name : `${l.name} · caché`, piece: mates.length > 1 });
         continue;
       }
       if (seen.has(l.link!)) continue;
       seen.add(l.link!);
       // la pièce la plus basse porte l'ensemble : elle lui donne son nom (comme dans la liste des objets)
-      out.push({ key: `g-${l.link}`, main: l, layers: [...mates].reverse(), name: `${mates[mates.length - 1]!.name} · Ensemble` });
+      out.push({ key: `g-${l.link}`, main: l, layers: [...mates].reverse(), name: `${mates[mates.length - 1]!.name} · Ensemble${mates.every((x) => !x.visible) ? ' caché' : ''}` });
     }
     return out;
   }, [doc.layers, shift]);
@@ -5686,28 +5678,6 @@ export function App() {
     setSnapshot(c.toDataURL('image/png'));
   };
 
-  // liste des objets, à gauche du panneau des attributs : l'objet choisi l'est aussi sur la page ;
-  // deux touchers sur le nom le renomment (montrer/cacher, bibliothèque : menu de gauche ; dupliquer, corbeille : barre du haut)
-  const holdStart = (then: () => void) => {
-    holdStop();
-    const h = { timer: 0, fired: false };
-    h.timer = window.setTimeout(() => {
-      h.fired = true;
-      navigator.vibrate?.(12);
-      then();
-    }, 600);
-    listHold.current = h;
-  };
-  const holdStop = () => {
-    if (listHold.current) window.clearTimeout(listHold.current.timer);
-  };
-  /** Le doigt gardé a déjà agi : le lâcher ne fait rien d'autre. */
-  const holdFired = () => {
-    const f = !!listHold.current?.fired;
-    holdStop();
-    listHold.current = null;
-    return f;
-  };
   /**
    * Réunit les éléments choisis en un seul ensemble (pièces solidaires). Les pièces d'un ensemble qui ne sont pas
    * choisies gardent leur ancien ensemble ; une pièce restée seule n'est plus liée.
@@ -5756,224 +5726,6 @@ export function App() {
   };
   const groupRef = useRef(toggleGroup);
   groupRef.current = toggleGroup;
-  /**
-   * Liste des objets, du plus haut au plus bas, fidèle à l'ordre de dessin. Les pièces d'un ensemble qui se
-   * suivent sont regroupées sous un en-tête ; un objet glissé entre deux pièces coupe l'ensemble, et la suite
-   * de l'ensemble reprend sous un en-tête « suite ».
-   */
-  const listRows = (() => {
-    const ord = [...renderOrder(doc.layers)].reverse();
-    const size = new Map<string, number>();
-    for (const l of ord) if (l.link) size.set(l.link, (size.get(l.link) ?? 0) + 1);
-    const out: Array<{ group: string; key: string; pieces: Layer[]; all: Layer[]; part: number } | Layer> = [];
-    const parts = new Map<string, number>();
-    for (const l of ord) {
-      if (!l.link || (size.get(l.link) ?? 0) < 2) {
-        out.push(l);
-        continue;
-      }
-      const last = out[out.length - 1];
-      if (last && 'group' in last && last.group === l.link) {
-        last.pieces.push(l);
-        continue;
-      }
-      const part = parts.get(l.link) ?? 0;
-      parts.set(l.link, part + 1);
-      out.push({ group: l.link, key: `${l.link}-${part}`, pieces: [l], all: ord.filter((x) => x.link === l.link), part });
-    }
-    return out;
-  })();
-  const groupHead = (g: { group: string; key: string; pieces: Layer[]; all: Layer[]; part: number }) => {
-    const all = g.all.every((x) => pickedIds.has(x.id));
-    const some = g.all.some((x) => pickedIds.has(x.id));
-    const folded = foldedGroups.has(g.key);
-    // la pièce la plus basse porte l'ensemble : elle lui donne son nom
-    const base = g.all[g.all.length - 1]!;
-    return (
-      <div
-        key={`g-${g.key}`}
-        className={`layer-group ${g.part ? 'cont ' : ''}${all ? 'on' : some ? 'part' : ''}`}
-        title="Toucher : choisir l'ensemble · Maj : l'ajouter au choix · doigt gardé : dégrouper"
-        onPointerDown={(e) => {
-          if ((e.target as HTMLElement).closest('.group-fold')) return;
-          const y = e.clientY;
-          holdStart(() => ungroup(g.group));
-          (e.currentTarget as HTMLElement).dataset.y = String(y);
-        }}
-        onPointerMove={(e) => {
-          if (Math.abs(e.clientY - Number((e.currentTarget as HTMLElement).dataset.y ?? e.clientY)) > 6) holdStop();
-        }}
-        onPointerLeave={holdStop}
-        onPointerCancel={holdStop}
-        onClick={(e) => {
-          if (holdFired()) return;
-          if ((e.target as HTMLElement).closest('.group-fold')) return;
-          const ids = g.all.map((x) => x.id);
-          // l'en-tête choisit l'ensemble entier ; avec Maj, il l'ajoute au choix ou l'en retire
-          if (shiftHeld(shiftLatch, shiftKey, e.shiftKey)) {
-            const now = picked.map((x) => x.id);
-            const next = all ? now.filter((x) => !ids.includes(x)) : [...now, ...ids.filter((x) => !now.includes(x))];
-            if (!next.length) return setSelected(null);
-            choose(next, all ? (next.includes(selected ?? '') ? selected : next[0]!) : ids[0]!);
-            if (!all) setToast(`${next.length} éléments choisis : les réglages s’appliquent à chacun`);
-          } else setSelected(pickedIds.has(selected ?? '') && ids.includes(selected ?? '') ? selected : ids[0]!);
-        }}
-      >
-        <button
-          className="group-fold"
-          aria-expanded={!folded}
-          aria-label={folded ? 'Déplier l’ensemble' : 'Replier l’ensemble'}
-          onClick={() =>
-            setFoldedGroups((s) => {
-              const n = new Set(s);
-              if (n.has(g.key)) n.delete(g.key);
-              else n.add(g.key);
-              return n;
-            })
-          }
-        >
-          {folded ? '▸' : '▾'}
-        </button>
-        <span className="link-mark">
-          <Icon name="link" />
-        </span>
-        <span className="group-main">
-          <span className="group-name">{base.name}</span>
-          <small>{g.part ? `Suite · ${g.pieces.length}/${g.all.length} pièces` : g.pieces.length < g.all.length ? `Ensemble · ${g.pieces.length}/${g.all.length} · suite ↓` : `Ensemble · ${g.all.length} pièces`}</small>
-        </span>
-      </div>
-    );
-  };
-  const layerRow = (l: Layer, nested = false) => (
-          <div
-            key={l.id}
-            data-layer={l.id}
-            className={`layer ${nested ? 'nested ' : ''}${l.id === selected ? 'on' : pickedIds.has(l.id) ? 'picked' : ''} ${l.visible ? '' : 'hidden'} ${listDrag?.id === l.id ? 'dragging' : ''} ${listDrag?.over === l.id ? (listDrag.above ? 'drop-above' : 'drop-below') : ''}`}
-            onPointerDown={(e) => {
-              // on glisse l'objet par sa vignette ; ailleurs, le doigt fait défiler la liste
-              if ((e.target as HTMLElement).closest('button')) return;
-              const grip = !!(e.target as HTMLElement).closest('.thumb') && l.kind !== 'surface';
-              listPress.current = { id: l.id, y: e.clientY, moved: false, grip };
-              // doigt gardé (hors de la vignette, qui sert à glisser) : réunir les éléments choisis
-              if (!grip && l.kind !== 'surface')
-                holdStart(() => {
-                  listPress.current = null;
-                  fusePicked(l);
-                });
-            }}
-            onPointerMove={(e) => {
-              const pr = listPress.current;
-              if (!pr || pr.id !== l.id) return;
-              if (!pr.moved && Math.abs(e.clientY - pr.y) < 6) return;
-              holdStop();
-              if (!pr.grip) {
-                // défilement : ce n'est plus un toucher
-                listPress.current = null;
-                return;
-              }
-              if (!pr.moved) {
-                pr.moved = true;
-                (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-              }
-              const row = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest('[data-layer]') as HTMLElement | null;
-              const over = row?.dataset.layer;
-              if (!row || !over || over === l.id) return setListDrag({ id: l.id });
-              const r = row.getBoundingClientRect();
-              setListDrag({ id: l.id, over, above: e.clientY < r.top + r.height / 2 });
-            }}
-            onPointerUp={(e) => {
-              const pr = listPress.current;
-              listPress.current = null;
-              if (holdFired()) return;
-              if (pr?.moved) {
-                if (listDrag?.over) dropLayer(l.id, listDrag.over, !!listDrag.above);
-                setListDrag(null);
-              } else if (pr) {
-                // la liste suit la règle de la page : l'ensemble, ou avec Maj la pièce seule et plusieurs éléments
-                pickTap(l, shiftHeld(shiftLatch, shiftKey, e.shiftKey));
-                // deux touchers rapprochés sur le nom : on le renomme
-                const now = performance.now();
-                const last = listTap.current;
-                listTap.current = { id: l.id, t: now };
-                if (last?.id === l.id && now - last.t < 400 && (e.target as HTMLElement).closest('.layer-main')) {
-                  listTap.current = null;
-                  setRenaming(l.id);
-                }
-              }
-            }}
-            onPointerCancel={() => {
-              listPress.current = null;
-              holdStop();
-              setListDrag(null);
-            }}
-          >
-            <LayerThumb layer={l} doc={doc} />
-            <div className="layer-main">
-              <span className="layer-name">
-                {l.link && !nested && (
-                  <span className="link-mark" title="Solidaire d'autres objets : gardez le doigt posé dessus pour le détacher">
-                    <Icon name="link" />
-                  </span>
-                )}
-                {renaming === l.id ? (
-                  <input
-                    className="layer-rename"
-                    autoFocus
-                    defaultValue={l.name}
-                    aria-label="Nom de l’objet"
-                    onFocus={(e) => e.currentTarget.select()}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onPointerUp={(e) => e.stopPropagation()}
-                    onBlur={(e) => {
-                      const name = e.currentTarget.value.trim();
-                      if (name && name !== l.name) patchLayer(l.id, { name });
-                      setRenaming(null);
-                    }}
-                    onKeyDown={(e) => {
-                      e.stopPropagation();
-                      if (e.key === 'Enter') e.currentTarget.blur();
-                      if (e.key === 'Escape') setRenaming(null);
-                    }}
-                  />
-                ) : (
-                  l.name
-                )}
-              </span>
-            </div>
-          </div>
-  );
-  const layersJsx = (
-    <div className="cp-layers">
-      <div className="layer-list">
-        {listRows.map((r) =>
-          'group' in r ? (
-            <div key={`gr-${r.key}`} className="layer-set">
-              {groupHead(r)}
-              {!foldedGroups.has(r.key) && r.pieces.map((x) => layerRow(x, true))}
-            </div>
-          ) : (
-            layerRow(r)
-          ),
-        )}
-      </div>
-    </div>
-  );
-
-  /** Glisser-déposer dans la liste : l'objet prend la hauteur de son voisin et se range contre lui. */
-  const dropLayer = (id: string, target: string, above: boolean) =>
-    update((d) => {
-      const me = d.layers.find((x) => x.id === id);
-      const tg = d.layers.find((x) => x.id === target);
-      if (!me || !tg || me === tg) return d;
-      const others = d.layers.filter((x) => x.kind !== 'surface' && x.id !== id);
-      const lv = tg.kind === 'surface' ? Math.min(0, ...others.map(levelOf)) : levelOf(tg);
-      const moved = { ...me, ...heightPatch(lv) };
-      const layers = d.layers.filter((x) => x.id !== id);
-      const j = layers.indexOf(tg);
-      // la liste se lit du dessus au dessous : « au-dessus » = plus loin dans le tableau
-      layers.splice(tg.kind === 'surface' || above ? j + 1 : j, 0, moved);
-      return { ...d, layers };
-    });
   /** Repose un objet préparé, tel qu'il a été rangé. */
   const insertObjet = async (e: ObjetEntry, client?: { x: number; y: number }) => {
     try {
@@ -6970,16 +6722,15 @@ export function App() {
             </div>
           )}
           {isEdit(tool) && !sel && (
-            <aside className="coupe with-list ap ap-none" aria-label="Objets">
+            <aside className="coupe with-list ap ap-none" aria-label="Attributs">
               <div className="ap-grid">
-                {layersJsx}
                 <div className="ap-right">
                   <div className="ap-tabs">
                     <button className="ap-close" onClick={() => setTool('move')} aria-label="Fermer">
                       ×
                     </button>
                   </div>
-                  <p className="ap-hint ap-pick">Choisis un objet dans la liste ou sur la page pour régler son texte, sa forme ou son image, son support, ses bords et son volume.</p>
+                  <p className="ap-hint ap-pick">Choisis un objet sur la page, ou avec le pad Objet en bas à droite (les objets cachés y sont aussi), pour régler son texte, sa forme ou son image, son support, ses bords et son volume.</p>
                 </div>
               </div>
             </aside>
@@ -7002,14 +6753,7 @@ export function App() {
           )}
           {isEdit(tool) && sel && (
             <CoupePanel
-              list={layersJsx}
-              level={
-                sel.kind !== 'surface' && (
-                  <div className="rail-height" title="Hauteur : au-dessus de 0 l'objet se soulève (ombre), en dessous il se creuse">
-                    <VSlider label="Hauteur" center value={0.5 + (sel.height - (sel.inner ?? 0)) / 2} onChange={(v) => setPickedLevel(sel, Math.abs(v - 0.5) < 0.03 ? 0 : Math.round((v * 2 - 1) * 100) / 100)} />
-                  </div>
-                )
-              }
+              rename={(name) => patchLayer(sel.id, { name })}
               objTools={
                 <>
                   {eyeBtn}
@@ -8604,6 +8348,8 @@ function PadThumb({ e, doc }: { e: PadEntry; doc: Doc }) {
     c.getContext('2d')!.drawImage(ready, 0, 0);
   }, [ready]);
   if (!e.main) return <Icon name="layers" />;
+  // caché : son schéma pâli (le rendu fidèle ne le dessine pas)
+  if (e.layers.every((l) => !l.visible)) return <span className="pad-hidden"><LayerThumb layer={e.main} doc={doc} /></span>;
   if (ready) return <canvas ref={ref} className="thumb real" />;
   if (e.layers.length < 2) return <LayerThumb layer={e.main} doc={doc} />;
   // ensemble pas encore rendu : ses pièces en schéma, l'une sur l'autre
