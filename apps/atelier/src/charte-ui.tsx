@@ -15,7 +15,7 @@ import { ensureFont, fontFamily, fontOf, fontsFor } from './text';
  */
 
 export const LEVEL_LETTER: Record<CharteLevel, string> = { brand: 'M', campaign: 'C', doc: 'D' };
-const LEVEL_OF: Record<CharteLevel, string> = { brand: 'de la marque', campaign: 'de la campagne', doc: 'du document' };
+export const LEVEL_OF: Record<CharteLevel, string> = { brand: 'de la marque', campaign: 'de la campagne', doc: 'du document' };
 const UPPER: Partial<Record<CharteLevel, Exclude<CharteLevel, 'doc'>>> = { doc: 'campaign', campaign: 'brand' };
 
 /* ---------- les champs des attributs ---------- */
@@ -198,7 +198,16 @@ function Bubble({ r, mode, on, slim, onTap, onDrop }: { r: Resolved; mode: Chart
  * Glisser une bulle : un fantôme suit le doigt ; les champs de son type s'éclairent (les autres non) ;
  * lâchée sur l'un d'eux, il reçoit le lien. Sans mouvement, c'est un toucher.
  */
-function useBubbleDrag(t: Token, mode: CharteMode, onTap: () => void, onDrop: (field: UiField) => void) {
+function useBubbleDrag(t: Token, _mode: CharteMode, onTap: () => void, onDrop: (field: UiField) => void) {
+  return useDragOut(t.kind, onTap, (field) => field && onDrop(field));
+}
+
+/**
+ * Tirer un élément d'une palette hors de sa rangée : un fantôme (le dessin `.ch-face` de l'élément) suit le doigt.
+ * `kind` : les champs des attributs de ce type s'éclairent et reçoivent l'élément ; sans type, seul le point compte.
+ * Au lâcher : le champ visé (s'il y en a un) et le point. Sans mouvement, c'est un toucher.
+ */
+export function useDragOut(kind: TokenKind | undefined, onTap: () => void, onDrop: (field: UiField | undefined, x: number, y: number) => void) {
   const st = useRef<{ x: number; y: number; ghost?: HTMLElement; hover?: HTMLElement | null; id: number } | null>(null);
   const end = () => {
     const s = st.current;
@@ -210,8 +219,9 @@ function useBubbleDrag(t: Token, mode: CharteMode, onTap: () => void, onDrop: (f
   useEffect(() => end, []);
   // les champs s'emboîtent (le bord entier contient son épaisseur) : le plus proche qui accepte ce type
   const fieldAt = (x: number, y: number) => {
+    if (!kind) return null;
     let el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-charte-field]') ?? null;
-    while (el && el.dataset.charteKind !== t.kind) el = el.parentElement?.closest<HTMLElement>('[data-charte-field]') ?? null;
+    while (el && el.dataset.charteKind !== kind) el = el.parentElement?.closest<HTMLElement>('[data-charte-field]') ?? null;
     return el;
   };
   return {
@@ -231,7 +241,7 @@ function useBubbleDrag(t: Token, mode: CharteMode, onTap: () => void, onDrop: (f
         if (face) g.appendChild(face.cloneNode(true));
         document.body.appendChild(g);
         s.ghost = g;
-        document.body.dataset.charteDrag = t.kind;
+        if (kind) document.body.dataset.charteDrag = kind;
       }
       s.ghost.style.transform = `translate(${e.clientX - 22}px, ${e.clientY - 22}px)`;
       const h = fieldAt(e.clientX, e.clientY);
@@ -248,7 +258,7 @@ function useBubbleDrag(t: Token, mode: CharteMode, onTap: () => void, onDrop: (f
       const h = dragged ? fieldAt(e.clientX, e.clientY) : null;
       end();
       if (!dragged) onTap();
-      else if (h?.dataset.charteField) onDrop(h.dataset.charteField as UiField);
+      else onDrop((h?.dataset.charteField as UiField | undefined) ?? undefined, e.clientX, e.clientY);
     },
     onPointerCancel: end,
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),

@@ -56,9 +56,10 @@ import { ActivityMark, ActivityMenu, UserButton, UserMenu } from './activity';
 import { CatalogPanel } from './catalog-ui';
 import { createTeam, switchTeam, fetchActivity, fetchCatalog, fetchElements, fetchMyPresets, saveMyPresets, type ActivityEvent, copyAtelier, createCampaign, retitleAtelier, fetchMe, fetchProfile, listAteliers, listCampaigns, palettesOf, updateCampaign, deleteCampaign, saveProfile, voteAtelier, type Campaign, type CampaignInput, type Operation, newAtelierId, proposeAtelier, readAtelier, removeAtelier, reviewAtelier, saveAtelier, serverOnline, addOrientedToLibrary, postizSync, type PlanItem, thumbUrl, type ActivityProfile, type AtelierMeta, type Me, type Palette } from './server';
 import { brandCharte, charteStack, docMode, freezeDoc, linkRoles, staleLinks, syncDoc, unfreezeDoc } from './charte';
-import { detachField, dropOnField, FIELD_NAMES, liftField, revertOnField, usedTokens, type UiField } from './charte-fields';
-import { CharteCtx, CharteDrawer, type CharteApi, type FieldAct } from './charte-ui';
-import { resolveCharte, type Charte, type CharteLevel } from '@ftd/core';
+import { detachField, dropOnField, FIELD_NAMES, hasField, liftField, revertOnField, usedTokens, type UiField } from './charte-fields';
+import { PaletteBar } from './palette-bar';
+import { CharteCtx, CharteDrawer, LEVEL_OF, type CharteApi, type FieldAct } from './charte-ui';
+import { KIND_NAMES, resolveCharte, type Charte, type CharteLevel, type TokenKind } from '@ftd/core';
 import { migrate } from './migrate';
 import { channelsOf, motionOf, setCatalog, contactsOf, CONTACT_KINDS, docForTarget, operationsOf, paletteFor, paletteGuides, recolor, borderDefaults, roleIndex, ROLE_SHORT, defaultLabel, targetKey, targetLabel } from './targets';
 import { Knob } from './knob';
@@ -5624,6 +5625,9 @@ export function App() {
 
   // --- charte : panneau (tiroir du bas, même composant aux trois niveaux) et champs des attributs liés ---
   const [charteOpen, setCharteOpen] = useState(false);
+  /** la palette de la barre d'outils : charte, couleurs du document et blocs de la bibliothèque dans une rangée */
+  const [palBar, setPalBar] = useState(false);
+  const [palBlocks, setPalBlocks] = useState<ObjetEntry[]>([]);
   const [charteLevel, setCharteLevel] = useState<CharteLevel>('doc');
   const [charteFine, setCharteFine] = useState(!simple);
   useEffect(() => setCharteFine(!simple), [simple]);
@@ -5685,10 +5689,10 @@ export function App() {
   /** Hauteur du tiroir de la charte, pour poser l'onglet des attributs au-dessus. */
   const [charteH, setCharteH] = useState(0);
   useEffect(() => {
-    if (!charteOpen) return setCharteH(0);
+    if (!charteOpen && !palBar) return setCharteH(0);
     let ro: ResizeObserver | null = null;
     const id = requestAnimationFrame(() => {
-      const el = document.querySelector('aside.charte-drawer');
+      const el = document.querySelector('aside.charte-drawer, aside.pal-bar');
       setCharteH(el ? Math.round(el.getBoundingClientRect().height) : 0);
       if (!el) return;
       ro = new ResizeObserver(() => setCharteH(Math.round(el.getBoundingClientRect().height)));
@@ -5698,7 +5702,65 @@ export function App() {
       cancelAnimationFrame(id);
       ro?.disconnect();
     };
-  }, [charteOpen, tool, charteLevel]);
+  }, [charteOpen, palBar, tool, charteLevel]);
+  // la palette montre les attributs ouverts : elle remplace la rangée de la charte au-dessus d'eux
+  const palShown = palBar || (charteOpen && isEdit(tool));
+  // les blocs de la bibliothèque qui se donnent à un objet (pas les objets à poser)
+  useEffect(() => {
+    if (!palShown) return;
+    let live = true;
+    void listObjets().then(
+      (all) => live && setPalBlocks(all.filter((e) => e.block && e.block !== 'objet')),
+      () => undefined,
+    );
+    return () => void (live = false);
+  }, [palShown, libReload]);
+  const usedGuides = useMemo(() => {
+    const out = new Set<number>();
+    for (const l of doc.layers) {
+      if (l.kind !== 'photo') out.add(l.guide);
+      if (l.border) {
+        out.add(l.border.guide);
+        if (l.border.guide2 !== undefined) out.add(l.border.guide2);
+      }
+      if (l.glow) out.add(l.glow.guide);
+    }
+    return out;
+  }, [doc.layers]);
+  /** Le champ d'un objet qu'un jeton touché ou posé sur la page vient lier, selon son type. */
+  const TOKEN_FIELD: Record<TokenKind, UiField> = { color: 'tint', width: 'border.width', border: 'border', radius: 'radius', font: 'text.font', textStyle: 'text.style' };
+  /** Un jeton de la palette : touché, il va à la sélection ; lâché sur un champ, à ce champ ; sur la page, à l'objet visé. */
+  const paletteToken = (id: string, at?: { field?: UiField; x: number; y: number }) => {
+    const r = charteRes.get(id);
+    if (!r) return;
+    if (at?.field) return charteAct({ type: 'link', field: at.field, token: id });
+    let targets: Layer[] = picked;
+    let hit: Layer | undefined;
+    if (at) {
+      hit = layerAtScreen(at.x, at.y);
+      if (!hit) return;
+      const group = colorGroup(hit);
+      targets = group.length > 1 ? group : [hit];
+    }
+    if (!targets.length) return setToast(`Choisis d’abord un objet, ou glisse « ${r.token.name} » sur un objet de la page`);
+    const f = TOKEN_FIELD[r.token.kind];
+    const ids = new Set(targets.filter((l) => l.kind !== 'surface' && hasField(l, f, doc.guides)).map((l) => l.id));
+    if (!ids.size) return setToast(`« ${r.token.name} » (${KIND_NAMES[r.token.kind].toLowerCase()}) ne va pas à ${targets.length > 1 ? 'ces objets' : `« ${targets[0]!.name} »`}`);
+    update((d) => dropOnField(d, ids, f, r, charteMode));
+    if (hit && !pickedIds.has(hit.id)) setSelected(hit.id);
+    setToast(`${ids.size > 1 ? `${ids.size} objets` : `« ${targets.find((l) => ids.has(l.id))!.name} »`} : ${FIELD_NAMES[f].toLowerCase()} suit « ${r.token.name} » ${LEVEL_OF[r.level]}`);
+    setToastUndo(true);
+  };
+  /** Une couleur libre du document : touchée, elle devient la couleur courante et va à la sélection ; lâchée, comme depuis la palette d'en haut. */
+  const paletteGuide = (i: number, at?: { x: number; y: number }) => {
+    if (at) return dropGuide(i, at.x, at.y);
+    setGuide(i);
+    const ids = new Set(picked.filter((l) => l.kind !== 'photo' && l.kind !== 'surface').map((l) => l.id));
+    if (!ids.size) return setToast(`« ${doc.guides[i]?.name ?? 'Couleur'} » : c’est la couleur courante`);
+    update((d) => ({ ...d, layers: d.layers.map((l) => (ids.has(l.id) ? { ...l, guide: i } : l)) }));
+    setToast(`${ids.size > 1 ? `${ids.size} objets prennent` : 'L’objet prend'} la couleur « ${doc.guides[i]?.name ?? ''} »`);
+    setToastUndo(true);
+  };
 
   // pad Objet : la pile des couches, du premier plan au fond, pour changer l'objet visé sans quitter l'outil.
   // Par défaut un cran par ensemble (ses pièces solidaires viennent ensemble, placé à sa pièce la plus haute) ;
@@ -6414,6 +6476,7 @@ export function App() {
                         alert: doc.frozen && charteStale ? `document gelé, la charte a changé (${charteStale})` : undefined,
                         toggle: () => {
                           setPicking(false);
+                          setPalBar(false);
                           setCharteOpen((o) => !o);
                         },
                       }
@@ -6798,6 +6861,26 @@ export function App() {
                 else if (tool !== 'paint' && tool !== 'stamp') setTool(lastDeposit.current);
               }}
             />
+            {/* palette : la charte (marque, campagne, document) et les blocs de la bibliothèque, en une rangée en bas */}
+            {!space && (
+              <button
+                className={`btn small tb-fam tb-pal ${palShown ? 'on' : ''}`}
+                onClick={() => {
+                  setCharteOpen(false);
+                  setPalBar(!palShown);
+                }}
+                aria-pressed={palShown}
+                aria-label="Palette de la marque, de la campagne et de la bibliothèque"
+                title="Palette : couleurs, bords, polices de la charte (marque, campagne, document) et blocs de la bibliothèque. Touche une bulle pour la poser sur la sélection, ou glisse-la sur un objet"
+              >
+                <span className="pb-ico" aria-hidden>
+                  <i className="ch-lv-brand" />
+                  <i className="ch-lv-campaign" />
+                  <i className="ch-lv-doc" />
+                  <i className="ch-lv-lib" />
+                </span>
+              </button>
+            )}
           </aside>
 
 
@@ -6839,31 +6922,57 @@ export function App() {
             </button>
           )}
           {/* charte : tiroir du bas ; avec les attributs ouverts, une rangée de bulles posée au-dessus d'eux (on glisse de l'une aux autres) */}
-          {!space && charteOpen && (
+          {!space && (charteOpen || palBar) && (
             <div className="charte-dock" style={{ bottom: isEdit(tool) ? bandH : 0 }}>
-              <CharteDrawer
-                stack={charteLevels}
-                storedBrand={activity?.branding?.charte}
-                names={{ brand: me?.team?.name ?? activity?.name ?? 'Marque', campaign: docCampaign?.name, doc: project?.title ?? 'Document' }}
-                canEdit={{ brand: brandEdit, campaign: !!online && canEditTeam && !!docCampaign, doc: true }}
-                used={charteUsed}
-                mode={charteMode}
-                slim={isEdit(tool)}
-                advanced={charteFine}
-                setAdvanced={setCharteFine}
-                level={docCampaign || charteLevel !== 'campaign' ? charteLevel : 'doc'}
-                setLevel={setCharteLevel}
-                onSave={saveCharte}
-                onDropField={(field: UiField, token: string) => charteAct({ type: 'link', field, token })}
-                frozen={doc.frozen}
-                stale={charteStale}
-                onFreeze={(on) => update((d) => (on ? freezeDoc(d) : unfreezeDoc(d)))}
-                onUpdate={() => {
-                  update((d) => syncDoc(d, charteRes, { mode: charteMode, force: true }));
-                  setToast('Document mis à jour avec la charte (il reste gelé)');
-                }}
-                onClose={() => setCharteOpen(false)}
-              />
+              {palShown ? (
+                <PaletteBar
+                  res={charteRes}
+                  mode={charteMode}
+                  used={charteUsed}
+                  guides={doc.guides}
+                  usedGuides={usedGuides}
+                  activeGuide={guide}
+                  blocks={palBlocks}
+                  hasCampaign={!!docCampaign}
+                  onToken={paletteToken}
+                  onGuide={paletteGuide}
+                  onBlock={(e, at) => void insertBlock(e, at)}
+                  onCharte={() => {
+                    // le tiroir de la charte ne s'ouvre pas avec les attributs : ils se rangent
+                    setPalBar(false);
+                    setCharteOpen(true);
+                    if (isEdit(tool)) setTool('move');
+                  }}
+                  onClose={() => {
+                    setPalBar(false);
+                    setCharteOpen(false);
+                  }}
+                />
+              ) : (
+                <CharteDrawer
+                  stack={charteLevels}
+                  storedBrand={activity?.branding?.charte}
+                  names={{ brand: me?.team?.name ?? activity?.name ?? 'Marque', campaign: docCampaign?.name, doc: project?.title ?? 'Document' }}
+                  canEdit={{ brand: brandEdit, campaign: !!online && canEditTeam && !!docCampaign, doc: true }}
+                  used={charteUsed}
+                  mode={charteMode}
+                  slim={false}
+                  advanced={charteFine}
+                  setAdvanced={setCharteFine}
+                  level={docCampaign || charteLevel !== 'campaign' ? charteLevel : 'doc'}
+                  setLevel={setCharteLevel}
+                  onSave={saveCharte}
+                  onDropField={(field: UiField, token: string) => charteAct({ type: 'link', field, token })}
+                  frozen={doc.frozen}
+                  stale={charteStale}
+                  onFreeze={(on) => update((d) => (on ? freezeDoc(d) : unfreezeDoc(d)))}
+                  onUpdate={() => {
+                    update((d) => syncDoc(d, charteRes, { mode: charteMode, force: true }));
+                    setToast('Document mis à jour avec la charte (il reste gelé)');
+                  }}
+                  onClose={() => setCharteOpen(false)}
+                />
+              )}
             </div>
           )}
           {/* forme que le geste vient de reconnaître : rappel posé au-dessus du panneau, sans rien décaler dedans */}
