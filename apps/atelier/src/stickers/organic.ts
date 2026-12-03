@@ -157,7 +157,8 @@ function motionOf(spec: Spec, g: Progress, ctx: Context): { mo: Motion; scale: n
 }
 
 export function make(spec: Spec): Generator {
-  const keyOf = (a: Anim) => spec.params.map((p) => `${a[p.key] ?? ''}`).join('|') + `|${typeof a.outline === 'string' ? a.outline : ''}|${typeof a.path === 'string' ? a.path : ''}`;
+  // un réglage relu (ancien document) compte par sa valeur relue : deux anciens réglages différents ne partagent pas leur découpe
+  const keyOf = (a: Anim) => spec.params.map((p) => `${p.read ? p.read(a) : (a[p.key] ?? '')}`).join('|') + `|${typeof a.outline === 'string' ? a.outline : ''}|${typeof a.path === 'string' ? a.path : ''}`;
   const rest: Motion = Object.fromEntries(spec.moves.map((m) => [m.id, -1]));
   const frames = new Map<string, { x0: number; y0: number; w: number; h: number }>();
   /** Cadre : la forme au repos et à chaque avancée d'essai de ses gestes ; il ne bouge pas pendant les gestes. */

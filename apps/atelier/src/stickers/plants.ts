@@ -3,6 +3,7 @@ import type { Extent, GestureRead } from '../gesture-match';
 import type { Pt } from '../model';
 import { mix, rng } from '../scatter';
 import { numOf, type Anim, type Param } from './kit';
+import { sizeParam, choiceOf, crownParam, drawCrown, drawRound, gapParam, lineParam, revealed, roundParam, roundStyle } from './bricks';
 import { clamp, clamp01, deg, disc, encPts, fitRatio, make, minus, r2, range, ring, steps, tiltParam, uni, unit, wrapDeg, type Motion, type Spec } from './organic';
 
 /*
@@ -590,6 +591,7 @@ const cactusSpec = (): Spec => ({
 
 // --- fleur ---
 
+const FLOWER_HEART = roundParam('heart', 'Cœur', 'plain', 'Style du cœur de la fleur : plein, anneau, spirale…');
 const flowerSpec = (): Spec => ({
   kind: 'flower',
   name: 'Fleur',
@@ -602,6 +604,7 @@ const flowerSpec = (): Spec => ({
     range('width', 'Largeur', 'Pétales fins ou larges', 0.5),
     range('pointy', 'Pointe', 'Pétales ronds ou pointus', 0.2),
     { key: 'stem', name: 'Tige', title: 'Une tige et deux feuilles', type: 'check', on: 1, off: 0, def: 0, reshape: true },
+    FLOWER_HEART,
     tiltParam(),
   ],
   presets: [
@@ -658,10 +661,12 @@ const flowerSpec = (): Spec => ({
       const row = (L: number, w: number, off: number) => uni(Array.from({ length: n }, (_, i) => petal(a0 + (2 * Math.PI * (i + off)) / n, L, w)));
       const petals2 = d >= 2 ? row(len * open * 0.62, pw * 0.8, 0.5) : [];
       const petals3 = d === 3 ? row(len * open * 0.34, pw * 0.6, 0) : [];
-      const heart = oval(0, 0, hr, hr, 0, 48);
+      // le cœur est la brique commune des ronds (plein, anneau, spirale…), comme celui du soleil
+      const hs = choiceOf(FLOWER_HEART, a);
+      const heart = drawRound(hs, { r: hr, line: 0.4, detail: d, seed: 1, tilt: a0 });
       // graines du cœur en spirale, posées sur le cœur
       const seeds: MultiPolygon[] = [];
-      if (d === 3)
+      if (d === 3 && hs === 'plain')
         for (let k = 1; k <= 13; k++) {
           const rr = hr * 0.78 * Math.sqrt(k / 13);
           const t = k * 2.39996 + spin;
@@ -691,22 +696,37 @@ const flowerSpec = (): Spec => ({
 
 // --- soleil ---
 
+/** Couronne du soleil : les anciens documents réglaient « Style » 0, 1, 2 (pointes, bâtons, flammes). */
+const SUN_CROWN = crownParam('crown', 'Couronne', 'spike', (a) => (typeof a.crown === 'string' ? a.crown : (['spike', 'round', 'flame'][clamp(Math.round(numOf(a, 'style', 0)), 0, 2)] ?? 'spike')));
+const SUN_ROUND = roundParam('round', 'Cœur', 'plain', 'Style du cœur du soleil : plein, anneau, cercles, spirale, hachuré, gribouillé…');
 const sunSpec = (): Spec => ({
   kind: 'sun',
   name: 'Soleil',
-  hint: 'rayons lus dans le contour ; longueur, style des rayons et détail se règlent ensuite',
+  hint: 'rayons lus dans le contour ; couronne, cœur, écart, longueur, part visible et détail se règlent ensuite',
   size: 0.4,
   params: [
     detailParam(),
+    SUN_CROWN,
+    SUN_ROUND,
     { key: 'rays', name: 'Rayons', title: 'Nombre de rayons', type: 'steps', min: 6, max: 24, def: 12, reshape: true },
-    range('length', 'Longueur', 'Rayons courts ou longs', 0.5),
-    { key: 'style', name: 'Style', title: 'Rayons pointus, ronds ou en flammes', type: 'steps', min: 0, max: 2, def: 0, reshape: true },
+    sizeParam('core', 'Taille du cœur', 'Cœur petit ou grand'),
+    sizeParam('length', 'Taille couronne', 'Couronne courte ou longue (longueur des rayons)'),
+    range('width', 'Largeur', 'Rayons fins ou larges', 0.45),
+    gapParam('gap', 'Écart', 'Distance entre le cœur et la couronne'),
+    lineParam(),
+    { key: 'seed', name: 'Graine', title: 'Autre tirage du gribouillé', type: 'steps', min: 1, max: 30, def: 1, reshape: true },
     tiltParam(),
   ],
   presets: [
-    { id: 'classic', name: 'Classique', set: { rays: 12, length: 0.5, style: 0 } },
-    { id: 'soft', name: 'Doux', set: { rays: 10, length: 0.4, style: 1 } },
-    { id: 'flame', name: 'Flammes', set: { rays: 16, length: 0.6, style: 2 } },
+    { id: 'classic', name: 'Classique', set: { crown: 'spike', round: 'plain', rays: 12, length: 0.5, gap: 0, visible: 100 } },
+    { id: 'soft', name: 'Doux', set: { crown: 'round', round: 'plain', rays: 10, length: 0.4, gap: 0, visible: 100 } },
+    { id: 'flame', name: 'Flammes', set: { crown: 'flame', round: 'plain', rays: 16, length: 0.6, gap: 0, visible: 100 } },
+    { id: 'rising', name: 'Levant', set: { crown: 'spike', round: 'plain', rays: 16, length: 0.45, gap: 0.12, visible: 50, hide: 'bottom' } },
+    { id: 'sketch', name: 'Croquis', set: { crown: 'round', round: 'scribble', rays: 10, length: 0.45, gap: 0.25, line: 0.3, visible: 100 } },
+    { id: 'spiral', name: 'Spirale', set: { crown: 'drop', round: 'spiral', rays: 10, length: 0.4, gap: 0.2, visible: 100 } },
+    { id: 'japan', name: 'Japonais', set: { crown: 'fan', round: 'plain', rays: 16, length: 0.3, width: 0.5, gap: 0, visible: 100 } },
+    { id: 'whirl', name: 'Tourbillon', set: { crown: 'swirl', round: 'plain', rays: 14, length: 0.6, width: 0.5, gap: 0.1, visible: 100 } },
+    { id: 'halo', name: 'Halo', set: { crown: 'thin', round: 'ring', rays: 18, length: 0.55, gap: 0.15, visible: 100 } },
   ],
   moves: [
     { id: 'spin', name: 'Tourne', note: 'les rayons tournent', loop: true, cycle: 4, start: false },
@@ -720,32 +740,26 @@ const sunSpec = (): Spec => ({
   probes: [0, 0.5],
   geom: (a, mo, part) =>
     piecesOf('sun', a, mo, part, () => {
+      // deux briques communes : un rond (le cœur) et une couronne autour, à un écart réglable
       const d = detailOf(a);
       const n = clamp(Math.round(numOf(a, 'rays', 12)), 6, 24);
       let len = 0.3 + 0.6 * unit(a, 'length', 0.5);
       if (mo.shine! >= 0) len *= 0.8 + 0.2 * Math.cos(2 * Math.PI * mo.shine!);
-      const style = clamp(Math.round(numOf(a, 'style', 0)), 0, 2);
-      const R = 0.6;
-      // les rayons partent sous le disque : le disque est une pièce posée dessus
-      const r0 = R - 0.05;
+      const crown = choiceOf(SUN_CROWN, a);
+      const round = choiceOf(SUN_ROUND, a);
+      const line = unit(a, 'line', 0.4);
+      const seed = Math.max(1, Math.round(numOf(a, 'seed', 1)));
+      const R = 0.25 + 0.7 * unit(a, 'core', 0.5);
+      // écart nul : la couronne part sous un cœur plein (pas de jour) ; un cœur ajouré la laisse naître à son bord
+      const gap = unit(a, 'gap', 0);
+      const r0 = R + 0.5 * R * gap - (gap === 0 && !roundStyle(round).hollow ? 0.05 : 0);
       const spin = mo.spin! >= 0 ? (2 * Math.PI * mo.spin!) / n : 0;
-      const a0 = deg(numOf(a, 'tilt', 0)) - Math.PI / 2 + spin;
-      const half = (Math.PI / n) * 0.55;
-      const P = (ang: number, r: number) => ({ x: Math.cos(ang) * r, y: Math.sin(ang) * r });
-      const ray = (t: number, L: number, h: number): MultiPolygon =>
-        style === 0 ? [ring([P(t - h, r0), P(t, r0 + L), P(t + h, r0)])] : style === 1 ? capsule(P(t, r0 + 0.06), P(t, r0 + L), 2 * r0 * Math.sin(h) * 0.8) : blade(P(t, r0 - 0.02), P(t + 0.12, r0 + L), 2 * r0 * Math.sin(h) * 1.1, 0.18);
-      const rays: MultiPolygon[] = [];
-      for (let i = 0; i < n; i++) {
-        const t = a0 + (2 * Math.PI * i) / n;
-        rays.push(ray(t, len, half));
-        // détail 2 : un rayon court entre deux grands ; détail 3 : encore deux plus fins de part et d'autre
-        if (d >= 2) rays.push(ray(t + Math.PI / n, len * 0.5, half * 0.6));
-        if (d === 3) for (const s of [0.5, 1.5]) rays.push(ray(t + (s * Math.PI) / n, len * 0.28, half * 0.3));
-      }
-      const disc = oval(0, 0, R, R, 0, 72);
-      // détail 3 : un second disque posé sur le premier
-      const core = d === 3 ? oval(0, 0, R * 0.72, R * 0.72, 0, 72) : [];
-      return { rays: uni(rays), disc, core };
+      const tilt = deg(numOf(a, 'tilt', 0));
+      const rays = drawCrown(crown, { r0, len, n, a0: tilt - Math.PI / 2 + spin, width: unit(a, 'width', 0.45), line, detail: d, seed });
+      const disc = drawRound(round, { r: R, line, detail: d, seed, tilt });
+      // détail 3 d'un cœur plein : un second disque posé sur le premier
+      const core = d === 3 && round === 'plain' ? oval(0, 0, R * 0.72, R * 0.72, 0, 72) : [];
+      return { rays, disc, core };
     }),
   sig: { input: 'closed', extent: 'inside', rules: ['rayed'] },
   read: (_a, g) => {
@@ -851,6 +865,6 @@ export const tree = make(treeSpec());
 export const fir = make(firSpec());
 export const palm = make(palmSpec());
 export const cactus = make(cactusSpec());
-export const flower = make(flowerSpec());
-export const sun = make(sunSpec());
+export const flower = make(revealed(flowerSpec()));
+export const sun = make(revealed(sunSpec()));
 export const lotus = make(lotusSpec());
