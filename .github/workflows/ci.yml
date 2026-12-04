@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # relancé par « Verrou npm » après son commit (un commit poussé par le jeton des workflows ne déclenche pas la CI)
+  workflow_dispatch:
 jobs:
   check:
     runs-on: ubuntu-latest
