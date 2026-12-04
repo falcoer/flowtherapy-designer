@@ -678,6 +678,12 @@ export function CoupePanel({
     patch({ invert: on || undefined, ...(on ? { hollow: undefined } : {}) });
     onToast(on ? 'Surface inversée : elle couvre la page, la découpe devient une fenêtre' : 'Surface remise dans la découpe', true);
   };
+  // masque de découpe : l'objet découpe les autres pièces de son ensemble
+  const mates = l.link && l.kind !== 'surface' ? doc.layers.filter((x) => x.link === l.link && x.id !== l.id).length : 0;
+  const setClipMask = (on: boolean) => {
+    patch({ clipMask: on || undefined });
+    onToast(on ? (l.invert ? 'Masque de découpe : l’ensemble ne se voit plus que hors de la fenêtre' : 'Masque de découpe : l’ensemble ne se voit plus que dans cet objet') : 'Masque de découpe retiré', true);
+  };
   /**
    * Menu de côté des onglets Forme, Texte et Image, toujours là (à droite sur tablette) : proportions libres,
    * sans surface, et l'annulation du modelage quand l'objet a été modelé.
@@ -750,6 +756,13 @@ export function CoupePanel({
             <span>{group.act === 'fuse' ? `Réunir (${group.n})` : 'Ensemble'}</span>
             <input type="checkbox" checked={group.act === 'split'} disabled={!group.act} onChange={group.run} />
             <output>{group.act === 'split' ? 'oui' : 'non'}</output>
+          </label>
+        )}
+        {mates > 0 && (
+          <label className="cp-row" title="Masque de découpe : les autres pièces de l’ensemble ne se voient plus que dans la découpe de cet objet (hors de sa fenêtre s’il est en surface inversée). Sa surface reste dessous, son bord et sa lueur passent par-dessus.">
+            <span>Masque de découpe</span>
+            <input type="checkbox" checked={!!l.clipMask} onChange={(e) => setClipMask(e.target.checked)} />
+            <output>{l.clipMask ? 'oui' : 'non'}</output>
           </label>
         )}
         {l.molded && unmold && (

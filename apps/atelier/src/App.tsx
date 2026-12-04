@@ -138,6 +138,8 @@ import {
   maskRings,
   invertOf,
   invertMates,
+  clippersOf,
+  insideClippers,
   plateCarrier,
   plateFor,
   paintTarget,
@@ -2984,6 +2986,9 @@ export function App() {
         if (x >= 0 && y >= 0 && x <= f.width && y <= f.height && !holes.some((m) => insideRings(m === l ? rings : maskRings(m, f), x, y))) return l;
         continue;
       }
+      // pièce découpée par un masque de son ensemble : hors de la découpe du masque, le doigt passe au travers
+      const clippers = clippersOf(l, doc.layers);
+      if (clippers.length && !insideClippers(clippers, f, x, y, (m) => maskRings(m, f))) continue;
       // le bord ajouté (contour d'un titre…) fait partie de l'objet : le toucher le choisit
       const out = l.kind === 'surface' ? 0 : borderOut(l, f);
       if (insideRings(rings, x, y) || (out > 0 && nearRings(rings, x, y, out))) return l;

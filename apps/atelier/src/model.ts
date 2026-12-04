@@ -315,6 +315,11 @@ export interface Layer {
    * sur ce qui est dessous. Teinte, matière, vernis, volume, bord et lueur se posent sur cette plaque.
    */
   invert?: boolean;
+  /**
+   * Masque de découpe : l'objet découpe les autres pièces de son ensemble, qui ne se voient plus que dans sa
+   * découpe (hors de sa fenêtre pour une surface inversée). Sa surface reste dessous ; son bord et sa lueur passent par-dessus.
+   */
+  clipMask?: boolean;
   /** Peinture posée sur le cache d'une surface inversée : points dans le repère de la plaque (la page et son débord), elle reste en place quand la fenêtre bouge. */
   platePaint?: Stroke[];
   /** Place du dégradé (ou de l'image) sur le cache d'une surface inversée, dans le repère de la plaque ; absente = celle de l'objet, reportée sur la plaque. */

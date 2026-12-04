@@ -1031,6 +1031,104 @@ function drawExtrude(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Forma
   ctx.restore();
 }
 
+/** Masque de découpe (`Layer.clipMask`) : une pièce d'ensemble, hors fond, qui découpe les autres pièces de son ensemble. */
+export const clipMaskOf = (l: Layer) => !!l.clipMask && !!l.link && l.kind !== 'surface';
+/** Masques visibles qui découpent `l` (pièces de son ensemble marquées masque) ; vide quand rien ne la découpe. */
+export const clippersOf = (l: Layer, layers: Layer[]) =>
+  l.link && !clipMaskOf(l) && l.kind !== 'surface' ? layers.filter((x) => x.link === l.link && x.visible && clipMaskOf(x)) : [];
+/** Le point (x, y) de la page est-il dans la part visible d'une pièce découpée par ses masques ? */
+export const insideClippers = (masks: Layer[], f: Format, x: number, y: number, rings: (m: Layer) => Ring[]) =>
+  masks.some((m) => (invertOf(m) ? x >= 0 && y >= 0 && x <= f.width && y <= f.height && !insideRings(rings(m), x, y) : insideRings(rings(m), x, y)));
+
+/** Ensemble découpé : ses masques (dans l'ordre du dessin) et les pièces qu'ils découpent. */
+interface ClipSet {
+  masks: Layer[];
+  mates: Layer[];
+}
+const clipBuffers: HTMLCanvasElement[] = [];
+const clipMaskBuffers: HTMLCanvasElement[] = [];
+const CLIP_MARK = '\u0000clip:';
+
+/**
+ * Pièces découpées par un masque : elles sont rendues à part, toutes ensemble, juste au-dessus du dernier masque
+ * de leur ensemble, puis gardées seulement dans la découpe des masques (l'union quand il y en a plusieurs).
+ */
+function drawClipSet(ctx: CanvasRenderingContext2D, g: ClipSet, doc: Doc, f: Format, o: DrawOptions) {
+  const W = ctx.canvas.width;
+  const H = ctx.canvas.height;
+  const c = (clipBuffers[depth] ??= document.createElement('canvas'));
+  c.width = W;
+  c.height = H;
+  const bx = c.getContext('2d')!;
+  bx.setTransform(ctx.getTransform());
+  depth++;
+  try {
+    drawLayers(bx, { ...doc, layers: g.mates }, f, { ...o, focus: undefined });
+    bx.save();
+    bx.globalCompositeOperation = 'destination-in';
+    if (g.masks.length === 1) {
+      bx.fillStyle = '#000';
+      bx.fill(maskPath2D(g.masks[0]!, f), 'evenodd');
+    } else {
+      const m = (clipMaskBuffers[depth - 1] ??= document.createElement('canvas'));
+      m.width = W;
+      m.height = H;
+      const mx = m.getContext('2d')!;
+      mx.setTransform(ctx.getTransform());
+      mx.fillStyle = '#000';
+      for (const k of g.masks) mx.fill(maskPath2D(k, f), 'evenodd');
+      bx.setTransform(1, 0, 0, 1, 0, 0);
+      bx.drawImage(m, 0, 0);
+      m.width = 0;
+    }
+    bx.restore();
+    // bord et lueur des masques : par-dessus les pièces découpées, le long de la découpe
+    const edged = g.masks.filter((k) => (k.border && k.border.width > 0) || k.glow);
+    if (edged.length) drawLayers(bx, { ...doc, layers: edged.map((k) => ({ ...k, hollow: true, height: 0, extrude: 0, opacity: 1, blend: undefined })) }, f, { ...o, focus: undefined });
+  } finally {
+    depth--;
+  }
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(c, 0, 0);
+  ctx.restore();
+}
+
+/**
+ * Masques de découpe de la page : l'ordre de dessin où chaque masque perd son bord et sa lueur (reportés au-dessus
+ * des pièces découpées), suivi d'une marque qui pose son ensemble découpé ; les pièces découpées en sont retirées.
+ */
+function clipOrder(order: Layer[], layers: Layer[]): { order: Layer[]; sets: Map<string, ClipSet> } {
+  const sets = new Map<string, ClipSet>();
+  if (!order.some(clipMaskOf)) return { order, sets };
+  const byLink = new Map<string, ClipSet>();
+  for (const l of order) {
+    if (!l.link) continue;
+    const masks = clippersOf(l, layers);
+    if (!masks.length) continue;
+    let g = byLink.get(l.link);
+    if (!g) byLink.set(l.link, (g = { masks: order.filter((x) => masks.includes(x)), mates: [] }));
+    g.mates.push(l);
+  }
+  if (!byLink.size) return { order, sets };
+  const out: Layer[] = [];
+  for (const l of order) {
+    const g = l.link ? byLink.get(l.link) : undefined;
+    if (!g) {
+      out.push(l);
+      continue;
+    }
+    if (g.mates.includes(l)) continue;
+    out.push(g.masks.includes(l) ? { ...l, border: undefined, glow: undefined } : l);
+    if (l === g.masks[g.masks.length - 1]) {
+      const id = CLIP_MARK + l.link;
+      sets.set(id, g);
+      out.push({ ...l, id });
+    }
+  }
+  return { order: out, sets };
+}
+
 export function drawLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: DrawOptions) {
   // les formes qui suivent la lumière la lisent ici, le temps de ce dessin : un rendu hors de la page (vignette, export)
   // rend ensuite la main à la page ouverte (posée par l'atelier avec setLitScene)
@@ -1057,7 +1155,11 @@ function paintLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: Draw
   ctx.beginPath();
   ctx.rect(0, 0, f.width, f.height);
   ctx.clip();
-  const order = renderOrder(doc.layers).filter((l) => l.visible && opacityOf(l) > 0);
+  // masques de découpe : les pièces découpées se dessinent ensemble, au-dessus du dernier masque de leur ensemble
+  const { order, sets: clipSets } = clipOrder(
+    renderOrder(doc.layers).filter((l) => l.visible && opacityOf(l) > 0),
+    doc.layers,
+  );
   // couches déjà posées (hors fond) : les suivantes y projettent leur ombre, raccourcie de leur hauteur
   const below: Array<{ l: Layer; path: Path2D; box: Box }> = [];
   let pageShadows = false;
@@ -1081,7 +1183,12 @@ function paintLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: Draw
     // les couches plus basses les recouvrent là où elles sont
     if (!pageShadows && l.kind !== 'surface') {
       pageShadows = true;
-      for (const x of order) if (x.kind !== 'surface' && !drafting.has(x.id) && shadowLevel(x) > 0.001 && opacityOf(x) >= 1 && !(o.bones && bonesOf(x) && x.anim?.kind !== 'rig')) castShadow(ctx, x, doc, f, o, maskPath2D(x, f), shadowLevel(x));
+      for (const x of order) if (x.kind !== 'surface' && !clipSets.has(x.id) && !drafting.has(x.id) && shadowLevel(x) > 0.001 && opacityOf(x) >= 1 && !(o.bones && bonesOf(x) && x.anim?.kind !== 'rig')) castShadow(ctx, x, doc, f, o, maskPath2D(x, f), shadowLevel(x));
+    }
+    const clipSet = clipSets.get(l.id);
+    if (clipSet) {
+      drawClipSet(ctx, clipSet, doc, f, o);
+      continue;
     }
     // aperçu rapide : la couche réglée en ce moment, sans ombre ni détails (aussi dans son tampon, quand elle est translucide)
     const quick = drafting.has(l.id);
