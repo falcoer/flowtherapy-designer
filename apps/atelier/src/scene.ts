@@ -1119,6 +1119,8 @@ function drawClipSet(ctx: CanvasRenderingContext2D, g: ClipSet, doc: Doc, f: For
 function clipOrder(order: Layer[], layers: Layer[], hit = false): { order: Layer[]; sets: Map<string, ClipSet> } {
   const sets = new Map<string, ClipSet>();
   if (!order.some(clipMaskOf)) return { order, sets };
+  // un masque qui perce sans pièce à trouer ne garde que son bord et sa lueur
+  const bare = (l: Layer) => (!hit && clipMaskOf(l) && holeMaskOf(l) ? { ...l, hollow: true, height: 0, extrude: 0 } : l);
   const byLink = new Map<string, ClipSet>();
   for (const l of order) {
     if (!l.link) continue;
@@ -1128,12 +1130,12 @@ function clipOrder(order: Layer[], layers: Layer[], hit = false): { order: Layer
     if (!g) byLink.set(l.link, (g = { masks: order.filter((x) => masks.includes(x)), mates: [] }));
     g.mates.push(l);
   }
-  if (!byLink.size) return { order, sets };
+  if (!byLink.size) return { order: order.map(bare), sets };
   const out: Layer[] = [];
   for (const l of order) {
     const g = l.link ? byLink.get(l.link) : undefined;
     if (!g) {
-      out.push(l);
+      out.push(bare(l));
       continue;
     }
     if (g.mates.includes(l)) continue;
