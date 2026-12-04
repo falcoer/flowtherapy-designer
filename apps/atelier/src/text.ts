@@ -1,4 +1,4 @@
-import { contours, ringsToPath, simplifyRing, type Ring } from '@ftd/shape-kit/cut';
+import { contours, ringsToPath, simplifyRing, type Ring } from '@falcoer/shape-kit/cut';
 export { contours };
 import { loadIndex } from './library';
 import { fontAllowed, type FontUse, type FontUses } from '@ftd/core';

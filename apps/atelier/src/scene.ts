@@ -3,7 +3,7 @@ import { burnLayers, paintStroke, paintWash, type Target } from './brush';
 import type { Flames } from './fire';
 import { paintPass, passKind } from './fresh';
 import { drawBlurred, rng } from './brush';
-import { pathToRings, ringsOfGeom, ringsToPath, simplifyRing, type Ring, insideRings, unionAll } from '@ftd/shape-kit/cut';
+import { pathToRings, ringsOfGeom, ringsToPath, simplifyRing, type Ring, insideRings, unionAll } from '@falcoer/shape-kit/cut';
 import { isSilhouette, silhouetteRings } from './silhouettes';
 import { textCut, textEpoch } from './text';
 import { animCut, carved, generatorOf, posed } from './anim';

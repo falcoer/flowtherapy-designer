@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generatorOf, newAnim, type Anim } from '../src/anim';
-import { pathToRings } from '@ftd/shape-kit/cut';
+import { pathToRings } from '@falcoer/shape-kit/cut';
 import { meshOf, piecesOf, rewarp, unwarp } from '../src/warp';
 
 const bird = generatorOf('bird')!;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { newAnim, SHAPE_GENERATORS } from '../src/anim';
-import { CROWNS, drawCrown, drawRound, reveal, ROUNDS } from '@ftd/engine-surfaces/bricks';
-import { boxOf } from '@ftd/engine-surfaces/organic';
+import { CROWNS, drawCrown, drawRound, reveal, ROUNDS } from '@falcoer/engine-surfaces/bricks';
+import { boxOf } from '@falcoer/engine-surfaces/organic';
 
 const none = { each: () => [] as never[] };
 const cutOf = (k: string, a: Record<string, unknown> = {}) => {

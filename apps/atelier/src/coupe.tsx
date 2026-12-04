@@ -13,7 +13,7 @@ import { ChoiceDial, ShapeFace } from './shape-dial';
 import { Barrel, useBarrel } from './barrel';
 import { GEN_DEFAULTS, LAYER_BLENDS, ROUNDED_RADIUS, SKINS, VOLUMES, bevelLift, guideColor, bevelSoftName, bevelSoftOf, volumeName, type Doc, type Layer } from './model';
 import { ensureFont, lettersOf, fontFamily, fontsFor, fontOf, leanOf, loadFonts, WARPS, withLean, type TextStyle, type WarpKind } from './text';
-import { lettersPicked } from '@ftd/forms-textes/letters';
+import { lettersPicked } from '@falcoer/forms-textes/letters';
 import { AlignGlyph, TextContent, useLazyText, WarpGlyph, weightName } from './textbar';
 import { TiltPad } from './tilt';
 import { borderDefaults } from './targets';
