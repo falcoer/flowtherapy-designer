@@ -1,4 +1,4 @@
-import type { Generator, Param } from './kit';
+import type { Generator, Param } from '@ftd/shape-kit/kit';
 
 /*
  * Sections du panneau Forme (Param.group) pour les formes riches en réglages : une plaque par partie réglable,

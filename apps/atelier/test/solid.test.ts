@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { frameOf, render, type Scene } from '../src/solid/engine';
-import { lathe, loft, slab } from '../src/solid/mesh';
+import { frameOf, render, type Scene } from '@ftd/engine-solid/engine';
+import { lathe, loft, slab } from '@ftd/engine-solid/mesh';
 
 // le moteur seul, sans aucun objet de l'atelier : un pavé dont chaque face est une pièce, et un disque tourné
 const box = (): Scene => {

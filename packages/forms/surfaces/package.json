@@ -1,0 +1,15 @@
+{
+  "name": "@ftd/forms-surfaces",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Famille Surfaces simples : rond, ovale, polygone, tache, cœur, flèche, ruban, anneau, bulle, sceau…",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@ftd/engine-surfaces": "*",
+    "@ftd/shape-kit": "*",
+    "polygon-clipping": "^0.15.7"
+  }
+}

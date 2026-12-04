@@ -2,7 +2,7 @@ import type { ElementSheet, ElementStore, ExtraEngine } from '@ftd/core';
 import type { BrushKind, EdgeElementStyle, Stroke } from './model';
 import type { Matter } from './particles';
 import type { Ramify } from './ramify';
-import { foamModelOf } from './stickers/wave-foam';
+import { foamModelOf } from '@ftd/forms-paysages/wave-foam';
 
 /**
  * Éléments : ce que l'on peint (eau, feu, poussière, acrylique). L'utilisateur choisit un élément,

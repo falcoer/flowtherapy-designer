@@ -1,0 +1,13 @@
+{
+  "name": "@ftd/shape-kit",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Socle des formes : contrat des générateurs, services de l'hôte, géométrie de base, semis.",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "polygon-clipping": "^0.15.7"
+  }
+}

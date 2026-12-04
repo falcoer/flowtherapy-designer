@@ -1,7 +1,7 @@
 import type { BrushTip } from './tips';
 import type { LookSettings } from './looks';
 import type { Fx } from './fx';
-import type { PartBlend } from './shape-kit/types';
+import type { PartBlend } from '@ftd/shape-kit/types';
 import { DEFAULT_FORMATS, MAX_MARGIN, MAX_ZONE, anchorsFor, formatFraction, nearestAnchor, parseFraction, resolveAnchor, type AnchorFrame, type AnchorPoint, type Format } from '@ftd/core';
 
 /**
