@@ -287,7 +287,7 @@ const SECTIONS: Array<{ sec: Section; name: string; role: string; empty: string;
 ];
 
 /** Onglets du panneau des attributs : l'objet lui-même (Texte, Forme ou Image), son support, ses bords, son volume. */
-export type AttrTab = 'main' | 'support' | 'edge' | 'depth' | 'anim' | 'obj';
+export type AttrTab = 'obj' | 'main' | 'support' | 'edge' | 'depth';
 const TAB_KEY = 'ftd-atelier-attr-tab';
 /** Section d'origine (forme qu'on vient de poser, double toucher) → onglet. */
 const tabOfSec = (sec?: Section): AttrTab => (sec === 'support' || sec === 'coat' ? 'support' : sec === 'edge' ? 'edge' : sec === 'depth' ? 'depth' : 'main');
@@ -319,7 +319,6 @@ export function CoupePanel({
   targetAt,
   patchOther,
   onDoc,
-  anim,
   onImageDrop,
   onImageDrag,
   onLibHover,
@@ -333,9 +332,7 @@ export function CoupePanel({
   onLibHover?: (x: number | null, y?: number) => void;
   /** Lâchée dans la bibliothèque : le réglage y devient un bloc ; true si elle y a été prise. */
   onLibDrop?: (p: SlotPayload, from: Layer, x: number, y: number, name: string) => boolean;
-  /** Onglet Animation : la frise générale (animations propres des stickers, consignes de mouvement), reçoit les réglages du sticker choisi. */
-  anim?: React.ReactElement<{ settings?: (act: Act | null) => React.ReactNode }>;
-  /** Écran étroit : boutons de l'objet (œil, verrou, squelette) repris dans l'onglet Objet. */
+  /** Boutons de l'objet (œil, verrou, squelette), repris dans l'onglet Objet. */
   objTools?: React.ReactNode;
   /** Renomme l'objet (le nom se lit dans le pad Objet). */
   rename?: (name: string) => void;
@@ -375,9 +372,10 @@ export function CoupePanel({
   onDoc?: (fn: (d: Doc) => Doc) => void;
 }) {
   const surface = l.kind === 'surface';
-  const narrow = useNarrow();
   const mainOn = l.kind === 'text' || l.kind === 'shape' || l.kind === 'photo';
+  // l'onglet Objet en tête, sur tous les écrans : nom, œil, verrou, squelette et options de l'objet (l'animation a son propre panneau)
   const tabs: Array<[AttrTab, string]> = [
+    ...(surface ? [] : [['obj', 'Objet'] as [AttrTab, string]]),
     ...(mainOn ? [['main', secLabel('image', l)] as [AttrTab, string]] : []),
     ['support', 'Support'],
     ...(surface
@@ -385,16 +383,13 @@ export function CoupePanel({
       : ([
           ['edge', 'Bord'],
           ['depth', 'Volume'],
-          ...(anim ? [['anim', 'Animation']] : []),
         ] as Array<[AttrTab, string]>)),
-    // écran étroit : l'œil, le verrou, le squelette et les options de l'objet ont leur onglet, au lieu de se tasser à côté des réglages
-    ...(narrow && !surface ? [['obj', 'Objet'] as [AttrTab, string]] : []),
   ];
   const [tabRaw, setTabRaw] = useState<AttrTab>(() => {
     if (openOn) return tabOfSec(openOn.sec);
     try {
       const t = localStorage.getItem(TAB_KEY);
-      return t === 'support' || t === 'edge' || t === 'depth' || t === 'anim' || t === 'obj' ? t : 'main';
+      return t === 'support' || t === 'edge' || t === 'depth' || t === 'obj' ? t : 'main';
     } catch {
       return 'main';
     }
@@ -786,8 +781,6 @@ export function CoupePanel({
   const formAnim = l.anim && !l.cut && generatorOf(l.anim) && !generatorOf(l.anim)?.on ? l.anim : undefined;
   const animForm = formAnim && <AnimRows l={l} doc={doc} anim={formAnim} act={null} live={liveAnim} patch={patch} sections />;
 
-  // sur écran étroit, les options de l'objet passent dans l'onglet Objet
-  const side = narrow ? null : sidePlate;
   let body: React.ReactNode = null;
   if (tab === 'obj')
     body = (
@@ -800,7 +793,6 @@ export function CoupePanel({
     body = (
       <>
         <TextTab key={l.id} text={l.text} locked={!!l.molded} onChange={patchText} typeNow={typeNow === l.id} onTyped={() => setTypeNow(null)} />
-        {side}
         {fxCard}
         {focused && attrsOf(focused)}
         {moldBar}
@@ -813,7 +805,6 @@ export function CoupePanel({
         <div className="ap-shape-row">
           {it && (genOf(l) || l.shape === 'rounded') && <div className={`ap-shape ${l.molded ? 'ap-locked' : ''}`}>{<Attrs bare layer={l} doc={doc} item={{ ...it, locked: false }} patch={patch} />}</div>}
           {animForm}
-          {side}
         </div>
         {fxCard}
         {focused && attrsOf(focused)}
@@ -825,7 +816,6 @@ export function CoupePanel({
       <>
         <div className="ap-shape-row">
           {card('image', 'Filtre')}
-          {side}
         </div>
         {(l.kind === 'photo' || (l.kind === 'shape' && !(l.anim && !['views', 'rig'].includes(l.anim.kind)))) && <ViewRow l={l} patch={patch} onToast={(t) => onToast(t, true)} />}
         {fxCard}
@@ -833,21 +823,6 @@ export function CoupePanel({
         {moldBar}
       </>
     );
-  } else if (tab === 'anim' && anim) {
-    const mine = animOf(l);
-    // ici seulement les réglages du geste choisi : la forme se règle dans l'onglet Forme
-    // un objet habillé d'un squelette n'a pas d'onglet Forme pour ses os : son gras se règle ici, sans geste choisi
-    body = cloneElement(anim, {
-      settings: mine
-        ? (act: Act | null) =>
-            act || mine.kind === 'rig' ? (
-              <div className="cp-attrs">
-                {mine.kind === 'rig' && !act && l.kind === 'photo' && <ViewRow l={l} patch={patch} onToast={(t) => onToast(t, true)} />}
-                <AnimRows l={l} doc={doc} anim={mine} act={act} live={liveAnim} patch={patch} />
-              </div>
-            ) : null
-        : undefined,
-    });
   } else if (tab === 'support') {
     const v = varnishOf(l);
     const vi = v ? (l.fx ?? []).indexOf(v) : -1;
@@ -1114,17 +1089,79 @@ export function CoupePanel({
   );
 }
 
-/** Écran étroit (téléphone en portrait) : même seuil que le panneau compacté des styles. */
-const NARROW = '(max-width: 540px)';
-function useNarrow() {
-  const [n, setN] = useState(() => typeof matchMedia !== 'undefined' && matchMedia(NARROW).matches);
-  useEffect(() => {
-    const m = matchMedia(NARROW);
-    const on = () => setN(m.matches);
-    m.addEventListener('change', on);
-    return () => m.removeEventListener('change', on);
-  }, []);
-  return n;
+/**
+ * Panneau Animation, onglet racine à côté des Attributs : en tête la lecture et la durée de la vidéo, puis la frise
+ * (story-board) de l'objet choisi, ses gestes posés et ses consignes de mouvement ; les réglages du geste choisi
+ * s'ouvrent sous sa ligne.
+ */
+export function AnimPanel({
+  layer: l,
+  doc,
+  patch,
+  onToast,
+  onClose,
+  frise,
+  head,
+}: {
+  /** L'objet choisi (aucun : la frise attend qu'on en touche un). */
+  layer?: Layer;
+  doc: Doc;
+  patch: (p: Partial<Layer>, history?: boolean) => void;
+  onToast: (m: string, undo?: boolean) => void;
+  onClose: () => void;
+  /** La frise générale : elle reçoit ici les réglages du sticker choisi. */
+  frise: React.ReactElement<{ settings?: (act: Act | null) => React.ReactNode }>;
+  /** Commandes de lecture, montrées seules tant qu'aucun objet n'est choisi. */
+  head: React.ReactNode;
+}) {
+  const step = useRef(0);
+  // un geste de potard = un pas d'annulation
+  const live = (p: Partial<Layer>) => {
+    const now = performance.now();
+    patch(p, now - step.current > 700);
+    step.current = now;
+  };
+  const mine = l && l.kind !== 'surface' ? animOf(l) : undefined;
+  const target = l && l.kind !== 'surface' ? l : undefined;
+  // ici seulement les réglages du geste choisi : la forme se règle dans l'onglet Forme des attributs
+  // un objet habillé d'un squelette n'a pas d'onglet Forme pour ses os : son gras se règle ici, sans geste choisi
+  const body = cloneElement(frise, {
+    settings:
+      target && mine
+        ? (act: Act | null) =>
+            act || mine.kind === 'rig' ? (
+              <div className="cp-attrs">
+                {mine.kind === 'rig' && !act && target.kind === 'photo' && <ViewRow l={target} patch={patch} onToast={(t) => onToast(t, true)} />}
+                <AnimRows l={target} doc={doc} anim={mine} act={act} live={live} patch={patch} />
+              </div>
+            ) : null
+        : undefined,
+  });
+  return (
+    <aside className="coupe with-list ap ap-anim-root" aria-label="Animation">
+      <div className="ap-grid">
+        <div className="ap-right">
+          <div className="ap-tabs" role="tablist">
+            <button role="tab" aria-selected className="ap-tab on">
+              Animation{target ? ` · ${target.name}` : ''}
+            </button>
+            <button className="ap-close" onClick={onClose} aria-label="Fermer">
+              ×
+            </button>
+          </div>
+          <div className="ap-pane ap-anim" role="tabpanel">
+            {!target && (
+              <>
+                <div className="fr-head anim-head">{head}</div>
+                <p className="ap-hint ap-pick">Choisis un objet sur la page, ou avec le pad Objet, pour poser ses gestes et ses mouvements sur la frise.</p>
+              </>
+            )}
+            {body}
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
 }
 
 /** Un emplacement (vernis, matière, bord) : sa pastille à gauche, ses réglages à côté. */

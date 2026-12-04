@@ -10,7 +10,7 @@ import { steadyPath } from './steady';
 import { extentOf, rankGenerators, readGesture, type GestureRead } from './gesture-match';
 import { afterPen, fingerDrawsFor, ignoreTouch, pointerTool } from './finger';
 import { allStamps, stampOf, stampSvg, type StampDef } from './stamps';
-import { CoupePanel, Dots } from './coupe';
+import { AnimPanel, CoupePanel, Dots } from './coupe';
 import { Barrel, useBarrel } from './barrel';
 import { onPadThumb, padThumb, wantPadThumbs } from './pad-thumbs';
 import { Frise, scrub } from './frise';
@@ -1151,6 +1151,8 @@ export function App() {
   const [animPoke, setAnimPoke] = useState(0);
   /** Le panneau Animation est ouvert : ses commandes en tête remplacent la barre flottante. */
   const [friseShown, setFriseShown] = useState(false);
+  /** Onglet racine Animation ouvert (à côté des Attributs et de la Palette : un seul des trois à la fois). */
+  const [animPanel, setAnimPanel] = useState(false);
   const totalRef = useRef(4);
   const timing = timingOf(doc.timing);
   const total = totalOf(timing);
@@ -1452,7 +1454,7 @@ export function App() {
   }, [afFollow, selected]);
   // le bandeau des attributs ouvert : la roue du pinceau et le menu de gauche se posent au-dessus
   useEffect(() => {
-    if (!isEdit(tool)) return setBandH(0);
+    if (!isEdit(tool) && !(animPanel && !space)) return setBandH(0);
     let ro: ResizeObserver | null = null;
     const id = requestAnimationFrame(() => {
       const el = document.querySelector('aside.coupe.with-list');
@@ -1465,7 +1467,11 @@ export function App() {
       cancelAnimationFrame(id);
       ro?.disconnect();
     };
-  }, [tool, selected]);
+  }, [tool, selected, animPanel, space]);
+  // les attributs ouverts ferment le panneau Animation (un seul panneau du bas à la fois)
+  useEffect(() => {
+    if (isEdit(tool)) setAnimPanel(false);
+  }, [tool]);
   const [guide, setGuide] = useState(2);
   // une couleur importée que plus rien n'utilise quitte la palette (la couleur du pinceau reste) ;
   // seulement après une modification (pas au chargement, qui compterait comme une retouche non enregistrée)
@@ -5698,6 +5704,10 @@ export function App() {
   const [charteOpen, setCharteOpen] = useState(false);
   /** la palette de la barre d'outils : charte, couleurs du document et blocs de la bibliothèque dans une rangée */
   const [palBar, setPalBar] = useState(false);
+  // la charte ou la palette ouvertes (fil d'Ariane compris) ferment aussi le panneau Animation
+  useEffect(() => {
+    if (charteOpen || palBar) setAnimPanel(false);
+  }, [charteOpen, palBar]);
   const [palBlocks, setPalBlocks] = useState<ObjetEntry[]>([]);
   const [palFam, setPalFamRaw] = useState<'all' | Family>(() => readKey(FAM_KEY, ['all', ...FAMILIES], 'all'));
   const setPalFam = (f: 'all' | Family) => (setPalFamRaw(f), writeKey(FAM_KEY, f));
@@ -6144,6 +6154,11 @@ export function App() {
     importFiles([new File([blob], name, { type: blob.type })]);
   };
 
+  /**
+   * Hauteur des onglets racine (Palette, Attributs, Animation) : posés sur le panneau ouvert, ou au bas de l'écran.
+   * Posés sur un panneau, aucun ne garde la marge de la barre d'accueil de l'iPhone : ils restent alignés.
+   */
+  const pullAt = (isEdit(tool) || animPanel ? bandH : 0) + charteH;
   /** Commandes de lecture : dans la barre d'animation, ou en tête du panneau Animation (la barre s'efface alors). */
   /** Lecture / pause : dans le bouton du coin (qui dépasse toujours de la barre) et en tête du panneau Animation. */
   const animPlayBtn = (
@@ -6953,10 +6968,11 @@ export function App() {
           {/* onglet Palette, au même niveau que celui des attributs : la charte, le document et la bibliothèque ; l'un ou l'autre ouvert */}
           {!space && (
             <button
-              className={`pal-pull ${palShown ? 'open' : ''}`}
-              style={{ bottom: (isEdit(tool) ? bandH : 0) + charteH }}
+              className={`pal-pull ${palShown ? 'open' : ''} ${pullAt ? 'up' : ''}`}
+              style={{ bottom: pullAt }}
               onClick={() => {
                 setCharteOpen(false);
+                setAnimPanel(false);
                 if (palShown) return setPalBar(false);
                 if (isEdit(tool)) leaveTool();
                 setPalBar(true);
@@ -6976,8 +6992,8 @@ export function App() {
           {/* onglet du milieu du bas : tirer vers le haut montre les attributs avancés, rabattre les range (toucher aussi) */}
           {!space && (
             <button
-              className={`attr-pull ${isEdit(tool) ? 'open' : ''}`}
-              style={{ bottom: (isEdit(tool) ? bandH : 0) + charteH }}
+              className={`attr-pull ${isEdit(tool) ? 'open' : ''} ${pullAt ? 'up' : ''}`}
+              style={{ bottom: pullAt }}
               onPointerDown={(e) => {
                 (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
                 pullDrag.current = { y: e.clientY, done: false };
@@ -7008,6 +7024,28 @@ export function App() {
               <span className="attr-grip" aria-hidden="true" />
               <span className="attr-grip" aria-hidden="true" />
               <span className="attr-grip" aria-hidden="true" />
+            </button>
+          )}
+          {/* onglet racine Animation, après celui des attributs : la lecture, la frise (story-board) et les réglages des gestes */}
+          {!space && (
+            <button
+              className={`anim-pull ${animPanel ? 'open' : ''} ${pullAt ? 'up' : ''}`}
+              style={{ bottom: pullAt }}
+              onClick={() => {
+                if (animPanel) return setAnimPanel(false);
+                if (isEdit(tool)) leaveTool();
+                setPalBar(false);
+                setCharteOpen(false);
+                setAnimPanel(true);
+              }}
+              aria-expanded={animPanel}
+              aria-label="Animation"
+              title={animPanel ? 'Ranger l’animation' : 'Animation : lecture, frise (story-board) des gestes et des mouvements de l’objet choisi, et leurs réglages'}
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <rect x="3" y="5" width="18" height="14" rx="2.5" />
+                <path d="M3 9h18M3 15h18M7.5 5v4M12 5v4M16.5 5v4M7.5 15v4M12 15v4M16.5 15v4" />
+              </svg>
             </button>
           )}
           {/* charte : tiroir du bas ; avec les attributs ouverts, une rangée de bulles posée au-dessus d'eux (on glisse de l'une aux autres) */}
@@ -7108,37 +7146,27 @@ export function App() {
               }}
             />
           )}
-          {isEdit(tool) && sel && (
-            <CharteCtx.Provider value={charteApi}>
-            <CoupePanel
-              rename={(name) => patchLayer(sel.id, { name })}
-              objTools={
+          {/* onglet racine Animation : la lecture, la frise (story-board) de l'objet choisi et les réglages de ses gestes */}
+          {!space && animPanel && (
+            <AnimPanel
+              layer={sel ?? undefined}
+              doc={doc}
+              patch={(p, h) => sel && patchLayer(sel.id, p, h)}
+              onToast={(m, u) => {
+                setToast(m);
+                setToastUndo(!!u);
+              }}
+              onClose={() => setAnimPanel(false)}
+              head={
                 <>
-                  {eyeBtn}
-                  {lockBtn}
-                  {skel && boneBtn}
+                  {animPlayBtn}
+                  {animTransport}
                 </>
               }
-              patchText={(next, h) => patchText(sel, next, h)}
-              unmold={() => unmold(sel)}
-              group={{ act: groupAction(), n: picked.filter((x) => x.kind !== 'surface').length, run: toggleGroup }}
-              onMold={() => setTool('mold')}
-              simple={simple}
-              onSculpt={() => {
-                setSwash((w) => ({ ...w, mode: 'relief' }));
-                setTool('mold');
-              }}
-              layer={sel}
-              doc={doc}
-              f={f}
-              patch={(p, h) => patchPicked(p, h)}
-              targetAt={layerAtScreen}
-              patchOther={(id, p) => patchLayer(id, p)}
-              onDoc={update}
-              anim={
+              frise={
                 <Frise
                   layers={doc.layers}
-                  selected={sel.id}
+                  selected={sel?.id ?? null}
                   timing={timing}
                   t={animT % total}
                   onSeek={(t) => {
@@ -7176,6 +7204,35 @@ export function App() {
                   }}
                 />
               }
+            />
+          )}
+          {isEdit(tool) && sel && (
+            <CharteCtx.Provider value={charteApi}>
+            <CoupePanel
+              rename={(name) => patchLayer(sel.id, { name })}
+              objTools={
+                <>
+                  {eyeBtn}
+                  {lockBtn}
+                  {skel && boneBtn}
+                </>
+              }
+              patchText={(next, h) => patchText(sel, next, h)}
+              unmold={() => unmold(sel)}
+              group={{ act: groupAction(), n: picked.filter((x) => x.kind !== 'surface').length, run: toggleGroup }}
+              onMold={() => setTool('mold')}
+              simple={simple}
+              onSculpt={() => {
+                setSwash((w) => ({ ...w, mode: 'relief' }));
+                setTool('mold');
+              }}
+              layer={sel}
+              doc={doc}
+              f={f}
+              patch={(p, h) => patchPicked(p, h)}
+              targetAt={layerAtScreen}
+              patchOther={(id, p) => patchLayer(id, p)}
+              onDoc={update}
               onClose={() => setTool('move')}
               onWizard={(t) => {
                 setWizardTab((w) => ({ t, n: w.n + 1 }));
