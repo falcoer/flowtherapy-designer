@@ -2,7 +2,7 @@ import type { V3, Scene, Surface } from '../solid/engine';
 import { mirrorY, translate } from '../solid/engine';
 import { solidGenerator } from '../solid/generator';
 import { lathe, lerpAt, loft, slab, smooth } from '../solid/mesh';
-import { frac, numOf, type Anim, type Context, type Param, type Preset, type Progress } from './kit';
+import { frac, numOf, type Anim, type Context, type GenPart, type Param, type Preset, type Progress } from './kit';
 
 /*
  * Voiture paramétrique, décrite en volumes pour le moteur de vue (solid/) : une caisse en sections (profil de côté,
@@ -12,15 +12,20 @@ import { frac, numOf, type Anim, type Context, type Param, type Preset, type Pro
  * Unité : le mètre ; x vers l'avant, y vers la gauche, z vers le haut, centre au milieu de l'empattement au sol.
  */
 
-const PARTS = [
-  { id: 'shadow', name: 'Ombre', tint: 0, blend: 'multiply' as const },
-  { id: 'tires', name: 'Pneus', tint: 2 },
-  { id: 'rims', name: 'Jantes', tint: 3 },
-  { id: 'body', name: 'Carrosserie', tint: 0 },
-  { id: 'glass', name: 'Vitres', tint: 1 },
-  { id: 'trim', name: 'Calandre et portières', tint: 2 },
-  { id: 'lights', name: 'Phares', tint: 4 },
-  { id: 'rear', name: 'Feux', tint: 5 },
+// toutes à plat : la voiture pose sur le sol par son ombre, pas par l'ombre décalée d'un objet qui flotte sur la page ;
+// ombres et reflets fondus dans ce qui est dessous, sur la teinte de la carrosserie
+const PARTS: GenPart[] = [
+  { id: 'shadow', name: 'Ombre portée', tint: 0, blend: 'multiply', opacity: 0.6, blur: 0.2, flat: true },
+  { id: 'contact', name: 'Ombre de contact', tint: 0, blend: 'multiply', opacity: 0.9, blur: 0.08, flat: true },
+  { id: 'tires', name: 'Pneus', tint: 2, flat: true },
+  { id: 'rims', name: 'Jantes', tint: 3, flat: true },
+  { id: 'body', name: 'Carrosserie', tint: 0, flat: true },
+  { id: 'glass', name: 'Vitres', tint: 1, flat: true },
+  { id: 'trim', name: 'Calandre et portières', tint: 2, flat: true },
+  { id: 'lights', name: 'Phares', tint: 4, flat: true },
+  { id: 'rear', name: 'Feux', tint: 5, flat: true },
+  { id: 'shade', name: 'Ombres propres', tint: 0, blend: 'multiply', opacity: 0.55, flat: true },
+  { id: 'shine', name: 'Reflets', tint: 0, blend: 'screen', opacity: 0.7, flat: true },
 ];
 const P = Object.fromEntries(PARTS.map((p, i) => [p.id, i])) as Record<string, number>;
 
@@ -44,8 +49,13 @@ interface Morph {
   bed: number;
   spare: number;
   spoiler: number;
+  /**
+   * Place de l'ombre au sol dans le cadre (0 ou 1) : 1 sur toute nouvelle voiture, l'ombre portée y tient de tous
+   * les côtés ; absente des voitures d'avant, dont la boîte garde ses proportions (Generator.fresh).
+   */
+  room: number;
 }
-const DEF: Morph = { L: 4.7, W: 1.82, H: 1.44, hood: 0.29, trunk: 0.2, shield: 0.62, back: 0.45, belt: 0.56, wheel: 0.66, base: 0.6, clear: 0.14, round: 0.5, spokes: 5, doors: 4, shadow: 1, bed: 0, spare: 0, spoiler: 0 };
+const DEF: Morph = { L: 4.7, W: 1.82, H: 1.44, hood: 0.29, trunk: 0.2, shield: 0.62, back: 0.45, belt: 0.56, wheel: 0.66, base: 0.6, clear: 0.14, round: 0.5, spokes: 5, doors: 4, shadow: 1, bed: 0, spare: 0, spoiler: 0, room: 0 };
 const LIMITS: Record<keyof Morph, [number, number]> = {
   L: [3, 6],
   W: [1.5, 2.1],
@@ -65,6 +75,7 @@ const LIMITS: Record<keyof Morph, [number, number]> = {
   bed: [0, 1],
   spare: [0, 1],
   spoiler: [0, 1],
+  room: [0, 1],
 };
 function morphOf(a: Anim): Morph {
   const m = { ...DEF };
@@ -119,11 +130,23 @@ function bodyOf(m: Morph, NS = NS_FULL) {
   const xs = Array.from({ length: NS }, (_, i) => x0 + (L * i) / (NS - 1));
   const rs = 1 + Math.round(1 + 3 * m.round);
   const top = smooth(xs.map((x) => lerpAt(ctrl, (x - x0) / L)), rs, 2);
+  // ailes : au-dessus des roues, le dessus passe toujours plus haut que le pneu et son arrondi (un capot bas de sportive
+  // laissait le haut du pneu percer la caisse, deux taches sombres sur les épaules vues de face), en bosse douce
+  const rTop0 = 0.05 + 0.16 * m.round;
+  const zWing = 2 * R + rTop0 + 0.03;
+  xs.forEach((x, i) => {
+    for (const c of [xr, xf]) {
+      const d = Math.abs(x - c);
+      const s = d < R ? 1 : d < R + 0.35 ? Math.cos(((d - R) / 0.35) * (Math.PI / 2)) ** 2 : 0;
+      if (s > 0) top[i] = Math.max(top[i]!, top[i]! + (zWing - top[i]!) * s);
+    }
+  });
   // dessous : la garde au sol, relevée aux boucliers, et les passages de roue
   const Ra = R + 0.045;
   const bottom = xs.map((x) => {
     const e = Math.min(x - x0, x1 - x);
-    let z = m.clear + 0.05 * Math.max(0, 1 - e / 0.28) ** 2;
+    // boucliers relevés vers les bouts : de face ou de dos, le bas des pneus se voit sous la caisse
+    let z = m.clear + 0.1 * Math.max(0, 1 - e / 0.45) ** 2;
     for (const c of [xr, xf]) {
       const d = Math.abs(x - c);
       if (d < Ra) z = Math.max(z, R + Math.sqrt(Ra * Ra - d * d));
@@ -137,7 +160,7 @@ function bodyOf(m: Morph, NS = NS_FULL) {
     const t = Math.max(0, 1 - e / rc);
     return (W / 2) * (1 - 0.32 * (1 - Math.sqrt(Math.max(0, 1 - t * t))));
   };
-  const rTop = 0.05 + 0.16 * m.round;
+  const rTop = rTop0;
   const rBot = 0.03 + 0.06 * m.round;
   /** Demi-largeur à la hauteur z, à la station de dessus zt et de dessous zb. */
   const widthAt = (x: number, z: number, zt: number, zb: number) => {
@@ -201,7 +224,9 @@ function bodyOf(m: Morph, NS = NS_FULL) {
     if (!s) spans.set(q, (s = glassSpan(q / 100)));
     return s;
   };
-  return { xs, top, bottom, sections, widthAt, ztAt, zbAt, spanAt, inBed, zBelt, zNose, R, xr, xf, x0, x1 };
+    // bas du pare-brise et de la lunette : au-delà, une pente du dessus est le capot ou le coffre (la bosse des ailes)
+  const [xShield, xBack] = [x0 + L * (uShield + 0.03), x0 + L * Math.max(0, m.trunk - 0.03)];
+  return { xs, top, bottom, sections, widthAt, ztAt, zbAt, spanAt, inBed, zBelt, zNose, R, xr, xf, x0, x1, xShield, xBack };
 }
 
 type Body = ReturnType<typeof bodyOf>;
@@ -227,7 +252,7 @@ function bodySurface(m: Morph, B: Body): Surface {
       if (side) {
         const [gr, gf] = B.spanAt(z);
         if (z < zt - 0.05 && x > gr + 0.13 && x < gf - 0.07 && Math.abs(x - xB) > 0.045) return P.glass!;
-      } else if (n[2] < 0.93 && Math.abs(n[0]) > 0.22 && z < H - 0.03 && ay < w - 0.07) return P.glass!;
+      } else if (n[2] < 0.95 && Math.abs(n[0]) > 0.2 && z < H - 0.025 && ay < w - 0.055 && x < B.xShield && x > B.xBack) return P.glass!;
     }
     if (n[0] > 0.5 && x > 0) {
       // face avant : phares sous la ligne du capot, calandre au milieu, prise d'air en bas
@@ -285,14 +310,18 @@ function wheelSurface(m: Morph, roll: number, seg = 48): Surface {
 }
 
 function shadowSurface(m: Morph): Surface {
-  const [a, b] = [m.L / 2 + 0.12, m.W / 2 + 0.16];
+  // la lumière tombe à 55° au plus bas : l'ombre s'étend jusqu'à 0,7 × la hauteur autour de la voiture ; le cadre en
+  // garde les deux tiers, au-delà son bout s'efface dans le flou de ses bords (la boîte resterait sinon trop grande)
+  const e = m.room > 0.5 ? 0.45 * m.H : 0;
+  const [a, b] = [m.L / 2 + 0.12 + e, m.W / 2 + 0.16 + e];
   const pts: Array<[number, number]> = Array.from({ length: 64 }, (_, i) => {
     const t = (2 * Math.PI * i) / 64;
     const [c, s] = [Math.cos(t), Math.sin(t)];
     // super-ellipse : plus rectangle qu'une ellipse, comme l'ombre d'une caisse
     return [a * Math.sign(c) * Math.abs(c) ** 0.5, b * Math.sign(s) * Math.abs(s) ** 0.5];
   });
-  return { tris: slab(pts, 0.004), shade: () => P.shadow!, oneSided: true };
+  // la place de l'ombre dans le cadre : l'ombre elle-même, la lumière la dessine (engine, lightParts)
+  return { tris: slab(pts, 0.004), shade: () => P.shadow!, oneSided: true, frameOnly: true };
 }
 
 /** Pavé (sections le long de x), pour l'aileron et ses pieds. */
@@ -337,7 +366,7 @@ function scene(a: Anim, mo: Record<string, number>, draft = false): Scene {
   }
   if (m.spoiler > 0.5) surfaces.push(spoilerSurface(m, Bd));
   if (m.shadow > 0.5) surfaces.push(shadowSurface(m));
-  return { surfaces, parts: PARTS.length };
+  return { surfaces, parts: PARTS.length, noGround: m.shadow < 0.5 };
 }
 
 const ROLL_FRAMES = 24;
@@ -387,15 +416,17 @@ export const car = solidGenerator({
     { key: 'bed', name: 'Benne', title: 'Le coffre devient une benne ouverte (pick-up)', type: 'check', on: 1, off: 0, def: 0, reshape: true },
     { key: 'spare', name: 'Roue de secours', title: 'Une roue de secours sur la porte arrière (tout-terrain)', type: 'check', on: 1, off: 0, def: 0, reshape: true },
     { key: 'spoiler', name: 'Aileron', title: 'Un aileron au-dessus du coffre (sportive)', type: 'check', on: 1, off: 0, def: 0, reshape: true },
-    { key: 'shadow', name: 'Ombre au sol', title: 'Une ombre sous la voiture', type: 'check', on: 1, off: 0, def: 1 },
+    { key: 'shadow', name: 'Ombre au sol', title: 'L’ombre de la voiture au sol, à l’opposé de la lampe, et son ombre de contact', type: 'check', on: 1, off: 0, def: 1 },
   ],
   parts: PARTS,
-  ground: ['shadow'],
+  ground: ['shadow', 'contact'],
   // l'aperçu rapide (pendant un geste) se passe de ces pièces : le reste de la voiture garde sa silhouette
-  details: ['shadow', 'trim', 'lights', 'rear'],
+  details: ['shadow', 'contact', 'trim', 'lights', 'rear', 'shade', 'shine'],
+  light: { cast: 'shadow', contact: 'contact', shine: 'shine', shade: 'shade', on: ['body'] },
   view: { yaw: 35, pitch: 14, persp: 0.35 },
   gestures: [{ id: 'roll', name: 'Rouler', note: 'les roues tournent', loop: true, cycle: 0.25, start: false }],
   motion,
   scene,
   key: keyOf,
+  fresh: { room: 1 },
 });

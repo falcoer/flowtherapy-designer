@@ -65,7 +65,7 @@ export const generatorOf = (a: Anim | string): Generator | undefined => byKind.g
 export function newAnim(g: Generator, over: Partial<Anim> = {}): Anim {
   const a: Anim = { kind: g.kind, cycle: g.cycle };
   for (const p of g.params) if (!(p.type === 'check' && p.def === p.off)) a[p.key] = p.def;
-  return { ...a, ...over };
+  return { ...a, ...g.fresh, ...over };
 }
 
 /**

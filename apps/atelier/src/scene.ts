@@ -2217,7 +2217,7 @@ const GLOW_BEHIND = new Set<string>();
  * dans une image à part, recalculée seulement quand la forme, la lueur, la couleur ou le zoom changent.
  * Déplacer l'objet ne la recalcule pas : l'image suit sa boîte.
  */
-const glowCache = new Map<string, { c: HTMLCanvasElement; x: number; y: number; w: number; h: number }>();
+const glowCache = new Map<string, { c: HTMLCanvasElement; back?: HTMLCanvasElement; x: number; y: number; w: number; h: number }>();
 function drawGlow(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Format, o: DrawOptions, behind: boolean) {
   const gl = l.glow;
   if (!gl || GLOW_BEHIND.has(gl.style) !== behind) return;
@@ -2240,13 +2240,48 @@ function drawGlow(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Format, 
     gx.setTransform(S, 0, 0, S, -(bb.x0 - pad) * S, -(bb.y0 - pad) * S);
     paintGlow(gx, l, doc, f, { ...o, scale: S }, gl);
     if (!(gl.style in EDGE_ELEMENTS)) tintGlow(gx, l, doc.guides[gl.guide], f);
-    hit = { c, x: bb.x0 - pad, y: bb.y0 - pad, w: c.width / S, h: c.height / S };
+    hit = { c, back: gl.style === 'neon' ? neonBacking(c, w * S) : undefined, x: bb.x0 - pad, y: bb.y0 - pad, w: c.width / S, h: c.height / S };
     // une seule image par lueur et par passe : on oublie l'ancienne
     for (const k of glowCache.keys()) if (k.startsWith(JSON.stringify([l.id, behind]).slice(0, -1) + ',')) glowCache.delete(k);
     glowCache.set(key, hit);
     if (glowCache.size > 64) glowCache.delete(glowCache.keys().next().value!);
   }
+  if (hit.back) {
+    // néon : le fond s'assombrit d'abord sous la lueur, de sa propre couleur (Produit) : sur un fond vif (le rouge d'une
+    // affiche), la lueur ne s'y noie plus ; sur un fond sombre, rien ne change ; sur un fond clair, un voile de sa teinte
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.drawImage(hit.back, bb.x0 - pad, bb.y0 - pad, hit.w, hit.h);
+    ctx.restore();
+  }
   ctx.drawImage(hit.c, bb.x0 - pad, bb.y0 - pad, hit.w, hit.h);
+  if (hit.back) {
+    // et la lumière s'ajoute (Lumière) : sur un fond sombre, la lueur ressort au lieu de s'y éteindre
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = 0.45;
+    ctx.drawImage(hit.c, bb.x0 - pad, bb.y0 - pad, hit.w, hit.h);
+    ctx.restore();
+  }
+}
+
+/**
+ * Ombre d'un néon : sa lueur à demi-résolution, élargie et floutée, plus sombre et plus saturée (posée en Produit).
+ * Le cœur blanc du tube y devient la teinte du néon : le fond s'assombrit aussi sous les lettres.
+ */
+function neonBacking(c: HTMLCanvasElement, wPx: number): HTMLCanvasElement {
+  const b = document.createElement('canvas');
+  b.width = Math.max(1, Math.ceil(c.width / 2));
+  b.height = Math.max(1, Math.ceil(c.height / 2));
+  const x = b.getContext('2d')!;
+  if (typeof (x as { filter?: unknown }).filter === 'string') x.filter = `blur(${Math.max(1, wPx * 0.9)}px) saturate(1.6) brightness(0.55)`;
+  x.drawImage(c, 0, 0, b.width, b.height);
+  x.filter = 'none';
+  // l'ombre ne monte pas au noir : elle garde le fond lisible
+  x.globalCompositeOperation = 'destination-in';
+  x.fillStyle = 'rgba(0,0,0,0.75)';
+  x.fillRect(0, 0, b.width, b.height);
+  return b;
 }
 
 /**
@@ -2258,7 +2293,12 @@ function tintGlow(gx: CanvasRenderingContext2D, l: Layer, g: Guide | undefined, 
   const b = layerBox(l, f);
   const m = new DOMMatrix().translate(b.cx, b.cy).rotate(((l.rot ?? 0) * 180) / Math.PI);
   const box = { x0: -b.w / 2, y0: -b.h / 2, x1: b.w / 2, y1: b.h / 2 };
-  let paint: CanvasPattern | CanvasGradient | null = shapedFill(gx, g, box, l.grad, m);
+  // le dégradé doit couvrir toute la lueur : au-delà de sa marge, elle gardait sa couleur d'origine (le milieu du dégradé),
+  // une bavure d'une autre teinte au bout des lettres qui débordent le plus (le D et le r d'un titre en arche)
+  const T0 = gx.getTransform();
+  const reach = Math.max(gx.canvas.width, gx.canvas.height) / Math.max(1e-6, Math.hypot(T0.a, T0.b));
+  const pad = Math.min(4, reach / Math.max(1e-6, Math.min(b.w, b.h)));
+  let paint: CanvasPattern | CanvasGradient | null = shapedFill(gx, g, box, l.grad, m, pad);
   if (!paint) {
     // comme la surface : de haut en bas dans la boîte de l'objet
     const a = m.transformPoint(new DOMPoint(0, box.y0));
