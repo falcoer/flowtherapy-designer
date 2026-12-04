@@ -5664,6 +5664,10 @@ export function App() {
   const [charteOpen, setCharteOpen] = useState(false);
   /** la palette de la barre d'outils : charte, couleurs du document et blocs de la bibliothèque dans une rangée */
   const [palBar, setPalBar] = useState(false);
+  // la charte ou la palette ouvertes (fil d'Ariane compris) ferment aussi le panneau Animation
+  useEffect(() => {
+    if (charteOpen || palBar) setAnimPanel(false);
+  }, [charteOpen, palBar]);
   const [palBlocks, setPalBlocks] = useState<ObjetEntry[]>([]);
   const [palFam, setPalFamRaw] = useState<'all' | Family>(() => readKey(FAM_KEY, ['all', ...FAMILIES], 'all'));
   const setPalFam = (f: 'all' | Family) => (setPalFamRaw(f), writeKey(FAM_KEY, f));
