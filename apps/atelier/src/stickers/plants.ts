@@ -1,6 +1,6 @@
 import type { MultiPolygon } from 'polygon-clipping';
 import type { Extent, GestureRead } from '../gesture-match';
-import type { Pt } from '../model';
+import type { Pt } from '../shape-kit/types';
 import { mix, rng } from '../scatter';
 import { numOf, type Anim, type Param } from './kit';
 import { inGroup, sizeParam, choiceOf, crownParam, drawCrown, drawRound, gapParam, lineParam, revealed, roundParam, roundStyle } from './bricks';

@@ -1,5 +1,5 @@
 import polygonClipping, { type MultiPolygon, type Polygon } from 'polygon-clipping';
-import type { Pt } from './model';
+import type { Pt } from './shape-kit/types';
 
 /**
  * Découpe : un tracé SVG (attribut `d`) en coordonnées de la couche (0..1 sur

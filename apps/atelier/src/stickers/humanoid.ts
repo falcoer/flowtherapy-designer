@@ -1,6 +1,6 @@
 import polygonClipping, { type Polygon } from 'polygon-clipping';
 import { ringsToPath } from '../cut';
-import type { Pt } from '../model';
+import type { Pt } from '../shape-kit/types';
 import { cached, frac, numOf, skinWarp, type Anim, type Generator, type Param, type Preset, type Context, type Progress } from './kit';
 
 /**

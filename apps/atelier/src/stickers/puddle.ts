@@ -1,6 +1,6 @@
 import { ringsToPath } from '../cut';
-import type { Pt } from '../model';
-import { silhouetteRings } from '../silhouettes';
+import type { Pt } from '../shape-kit/types';
+import { host } from '../shape-kit/host';
 import { cached, numOf, type Anim, type Generator, type Progress, type Warp } from './kit';
 
 /**
@@ -8,6 +8,8 @@ import { cached, numOf, type Anim, type Generator, type Progress, type Warp } fr
  * plus large que la goutte (elle déborde de la boîte sur les côtés).
  * Au repos la découpe est celle de la forme, telle quelle ; le geste fini, la flaque reste.
  */
+// la goutte de départ est une silhouette fixe de l'hôte
+const silhouetteRings = (name: string) => host().silhouette(name);
 const N = 120;
 const FRAMES = 48;
 const smooth = (x: number) => {

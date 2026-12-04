@@ -1,7 +1,7 @@
 import { eyeFromGesture } from './badges';
 import polygonClipping from 'polygon-clipping';
 import { ringsToPath } from '../cut';
-import type { Pt } from '../model';
+import type { Pt } from '../shape-kit/types';
 import { cached, numOf, type Anim, type Generator, type Progress, type Warp } from './kit';
 
 // œil : les paupières (en amande, bridées ou rondes), l'iris, la pupille, la paupière du haut et les cils, en pièces solidaires ; deux gestes, le clignement et le regard

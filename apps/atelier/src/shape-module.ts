@@ -1,6 +1,6 @@
 import { assemble, flatPieces, type Pieces } from './assemble';
 import { evaluate, type Expr, type Vars } from './expr';
-import type { Pt } from './model';
+import type { Pt } from './shape-kit/types';
 import { runModule, type Drawn, type ModuleDef, type Registry } from './pattern';
 import { polyline, type LineRepere } from './scatter';
 

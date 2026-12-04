@@ -1,7 +1,7 @@
 import type { MultiPolygon } from 'polygon-clipping';
 import { ringsToPath } from '../cut';
 import { teethOf, type Extent, type GestureRead } from '../gesture-match';
-import type { Pt } from '../model';
+import type { Pt } from '../shape-kit/types';
 import { cached, numOf, type Anim, type Context, type Generator, type Guide, type Param, type Preset, type Progress } from './kit';
 import { clamp01, diff, frameOfGeom, hash01, listOf, listText, NONE, rect, ring, rings, uni } from './skyline-kit';
 

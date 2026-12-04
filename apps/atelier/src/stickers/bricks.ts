@@ -1,5 +1,5 @@
 import type { MultiPolygon } from 'polygon-clipping';
-import type { Pt } from '../model';
+import type { Pt } from '../shape-kit/types';
 import { mix, rng } from '../scatter';
 import { numOf, type Anim, type Param } from './kit';
 import { boxOf, clamp, clamp01, disc, minus, ring, uni, type Motion, type Spec } from './organic';

@@ -1,6 +1,6 @@
 import type { MultiPolygon } from 'polygon-clipping';
 import type { GestureRead } from '../gesture-match';
-import type { Pt } from '../model';
+import type { Pt } from '../shape-kit/types';
 import { numOf, type Anim } from './kit';
 import { clamp, clamp01, deg, make, minus, r2, range, ring, tiltParam, uni, unit, wrapDeg, type Spec } from './organic';
 import { fillet } from './basic';

@@ -1,4 +1,6 @@
 import type { Extent, GestureRead, GestureSig } from '../gesture-match';
+import type { HostText } from '../shape-kit/host';
+import type { PartBlend } from '../shape-kit/types';
 import { contours, intersect, ringsOfGeom, simplifyRing, union, type Ring } from '../cut';
 
 /**
@@ -151,7 +153,7 @@ export interface ActState {
 export interface Context {
   each: (gesture: string) => ActState[];
   /** L'objet qui porte l'animation : son texte, ou sa découpe au repos (une silhouette que la peau suit). */
-  host?: { text?: import('../text').TextStyle; cut?: string };
+  host?: { text?: HostText; cut?: string };
   /**
    * Lumière de la scène vue depuis l'objet (générateurs `lit`) : direction vers la lampe dans le repère de la boîte
    * (unitaire, y vers le bas). Absente hors de la page (vignettes, réglages) : la forme prend sa lumière par défaut.
@@ -205,7 +207,7 @@ export interface Generator {
    * `blend` : la pièce se fond dans celles du dessous au lieu de les couvrir. Une ombre en Produit (`multiply`) ou un reflet
    * en Lumière (`screen`), sur la teinte du fond (`tint` 0), assombrit ou éclaircit la couleur de la forme au lieu d'en poser une autre.
    */
-  parts?: { id: string; name: string; tint?: number; blend?: import('../model').LayerBlend }[];
+  parts?: { id: string; name: string; tint?: number; blend?: PartBlend }[];
   /**
    * Partie de la forme qu'un réglage change (coordonnées 0..1 de la boîte, à la pose de la vignette) :
    * les bulles de ce réglage zooment dessus au lieu de montrer toute la forme. Absent : la forme entière.

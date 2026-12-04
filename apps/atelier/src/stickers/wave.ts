@@ -1,6 +1,6 @@
 import polygonClipping, { type MultiPolygon, type Polygon } from 'polygon-clipping';
 import { ringsToPath } from '../cut';
-import type { Pt } from '../model';
+import type { Pt } from '../shape-kit/types';
 import { runModule } from '../pattern';
 import { mix, scatterAlong, type Guide as Along } from '../scatter';
 import { FOAM_MODULES, FOAM_PATTERNS } from './wave-foam';

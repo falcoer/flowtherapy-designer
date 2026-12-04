@@ -1,6 +1,6 @@
 import polygonClipping, { type MultiPolygon } from 'polygon-clipping';
 import type { GestureRead } from '../gesture-match';
-import type { Pt } from '../model';
+import type { Pt } from '../shape-kit/types';
 import { strand } from '../pattern';
 import { grow, materialize, readGesture, render, type Anchor, type Materialized, type Start } from '../shape-module';
 import { FORM_MODULES, type FormModule } from './forms';

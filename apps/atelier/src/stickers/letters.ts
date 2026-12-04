@@ -1,6 +1,10 @@
 import { ringsToPath, type Ring } from '../cut';
-import { textCut, lettersOf, type TextStyle } from '../text';
+import { host, type HostText } from '../shape-kit/host';
 import { cached, numOf, type ActState, type Anim, type Context, type Generator, type Warp } from './kit';
+
+// le texte se dessine par l'hôte (police de la bibliothèque) : le socle ne connaît pas les polices
+const textCut = (t: HostText) => host().textCut(t);
+const lettersOf = (content: string) => host().lettersOf(content);
 
 /**
  * Gestes des textes : le générateur ne dessine pas sa forme, il anime les lettres d'un objet texte (Generator.on = 'text').
@@ -110,7 +114,7 @@ let lastId = 0;
 
 /** La pose de chaque lettre à l'instant, d'après les gestes posés ; null pour un texte vide. */
 function posesOf(ctx: Context) {
-  const t: TextStyle | undefined = ctx.host?.text;
+  const t: HostText | undefined = ctx.host?.text;
   if (!t) return null;
   const tc = textCut(t);
   const n = lettersOf(t.content).length;
