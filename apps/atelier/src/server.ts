@@ -495,3 +495,19 @@ export const reindexLibrary = () => call<{ count: number }>('/api/library/reinde
 export const installFont = (body: { name?: string; url?: string; dir?: string }) =>
   call<{ font: import('./text').FontInfo }>('/api/fonts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 export const removeFont = (id: string) => call<{ ok: true }>(`/api/fonts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+/* ---------- Claude (MCP) : jetons personnels ---------- */
+
+export interface ClaudeToken {
+  id: string;
+  team: string;
+  teamName: string;
+  name: string;
+  scope: 'read';
+  created: string;
+  used?: string;
+}
+export const listClaudeTokens = () => call<{ url: string; rendering: boolean; tokens: ClaudeToken[] }>('/api/me/tokens');
+export const createClaudeToken = (name: string) =>
+  call<{ token: string; url: string; info: ClaudeToken }>('/api/me/tokens', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
+export const revokeClaudeToken = (id: string) => call<{ ok: boolean }>(`/api/me/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' });

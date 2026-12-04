@@ -222,7 +222,7 @@ export function UserMenu(p: { me: Me | null; onPrefs: () => void; onCatalog: () 
       <button className="row" onClick={p.onPrefs}>
         <Icon name="settings" />
         <span>Préférences</span>
-        <small>affichage, système</small>
+        <small>affichage, Claude, système</small>
       </button>
       {me?.admin && (
         <button className="row" onClick={p.onCatalog}>

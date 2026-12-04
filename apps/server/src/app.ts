@@ -5,13 +5,15 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { Accounts, isLogoKey, normEmail, ROLES, type ActivityProfile, type CampaignInput, type Target, type LogoVariant, type Role, type TeamOfUser } from './accounts.js';
 import { Ateliers } from './ateliers.js';
-import { cookie, readCookie, registerAuth, type AuthConfig } from './auth.js';
+import { cookie, readCookie, registerAuth, SESSION_COOKIE, sessionValue, type AuthConfig } from './auth.js';
 import { Exporter, type ExportKind } from './export.js';
 import { invitationMail, proposalMail, reviewMail, type Mail, type Mailer } from './mail.js';
 import { Library } from './library.js';
 import { fetchLink } from './link-fetch.js';
 import { FontInstaller, installedFonts } from './fonts.js';
 import { CACHE_PROFILES, type CacheProfile } from './media.js';
+import { registerMcp } from './mcp.js';
+import { AtelierRenderer } from './render.js';
 import { Postiz, PostizError, POSTIZ_PROVIDERS, postizOutcome, settlePending, type PostizConfig, type PostizMedia } from './postiz.js';
 
 export interface AppOptions {
@@ -84,7 +86,26 @@ export async function buildApp(opts: AppOptions) {
     return s;
   };
   const exporter = new Exporter(lib, { webFonts: opts.webFonts, chromiumPath: opts.chromiumPath });
+  // rendu des compositions pour Claude (MCP) : l'atelier compilé, ouvert dans le Chromium des exports
+  const selfUrl = () => {
+    const a = app.server.address();
+    if (!a || typeof a === 'string') return null;
+    const host = a.address === '::' || a.address === '0.0.0.0' ? '127.0.0.1' : a.family === 'IPv6' ? `[${a.address}]` : a.address;
+    return `http://${host}:${a.port}`;
+  };
+  const renderer = opts.atelierDist
+    ? new AtelierRenderer({
+        launch: () => exporter.launch(),
+        baseUrl: selfUrl,
+        cookies: (as) => [
+          ...(opts.auth ? [{ name: SESSION_COOKIE, value: sessionValue({ email: as.email, ...(as.name ? { name: as.name } : {}) }, opts.auth.sessionSecret) }] : []),
+          { name: TEAM_COOKIE, value: as.team },
+        ],
+        headers: !opts.auth && opts.password ? { authorization: 'Basic ' + Buffer.from(`ft:${opts.password}`).toString('base64') } : undefined,
+      })
+    : null;
   app.addHook('onClose', async () => {
+    await renderer?.close();
     await exporter.close();
     lib.index.close();
     accounts.close();
@@ -111,7 +132,7 @@ export async function buildApp(opts: AppOptions) {
   } else if (opts.password) {
     const expected = 'Basic ' + Buffer.from(`ft:${opts.password}`).toString('base64');
     app.addHook('onRequest', async (req, reply) => {
-      if (req.url === '/api/health') return;
+      if (req.url === '/api/health' || req.url.split('?')[0] === '/mcp') return;
       if (req.headers.authorization !== expected) {
         reply.header('WWW-Authenticate', 'Basic realm="FT Designer"').code(401).send('Authentification requise');
       }
@@ -206,6 +227,30 @@ export async function buildApp(opts: AppOptions) {
   app.put<{ Body: unknown }>('/api/me/presets', async (req, reply) => {
     const who = presetsOwner(req);
     return who ? { ok: true, presets: accounts.setUserPresets(who, req.body) } : reply.code(401).send({ error: 'Connexion requise' });
+  });
+  // jetons personnels de Claude (MCP) : chacun les siens, chacun lié à l'activité active à sa création
+  const mcpUrl = () => `${(opts.auth?.publicUrl ?? opts.publicUrl ?? selfUrl() ?? 'http://localhost:4310').replace(/\/$/, '')}/mcp`;
+  app.get('/api/me/tokens', async (req, reply) => {
+    const who = presetsOwner(req);
+    if (!who) return reply.code(401).send({ error: 'Connexion requise' });
+    const names = new Map(accounts.teams().map((t) => [t.id, t.name]));
+    return { url: mcpUrl(), rendering: !!renderer, tokens: accounts.tokens(who).map((t) => ({ ...t, teamName: names.get(t.team) ?? t.team })) };
+  });
+  app.post<{ Body: { name?: string } }>('/api/me/tokens', async (req, reply) => {
+    const who = presetsOwner(req);
+    if (!who) return reply.code(401).send({ error: 'Connexion requise' });
+    if (!req.team) return reply.code(403).send({ error: 'Tu ne fais partie d’aucune équipe' });
+    try {
+      const { token, info } = accounts.createToken(who, req.team.id, req.body?.name ?? 'Claude');
+      return { ok: true, token, url: mcpUrl(), info: { ...info, teamName: req.team.name } };
+    } catch (err) {
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+  });
+  app.delete<{ Params: { id: string } }>('/api/me/tokens/:id', async (req, reply) => {
+    const who = presetsOwner(req);
+    if (!who) return reply.code(401).send({ error: 'Connexion requise' });
+    return accounts.revokeToken(who, req.params.id) ? { ok: true } : reply.code(404).send({ error: 'Jeton introuvable' });
   });
   app.post<{ Body: { team?: string } }>('/api/me/team', async (req, reply) => {
     const t = teamsOfReq(req).find((x) => x.id === req.body?.team);
@@ -992,6 +1037,34 @@ export async function buildApp(opts: AppOptions) {
     } catch (err) {
       return reply.code(404).send({ error: (err as Error).message.includes('ENOENT') ? 'Composition introuvable' : (err as Error).message });
     }
+  });
+
+  // --- Claude : serveur MCP (lecture et rendu), jeton personnel ---
+  registerMcp(app, {
+    accounts,
+    lib,
+    storesOf,
+    renderer,
+    profileOf,
+    fonts: async () => {
+      let builtin: Array<{ id: string; family: string; tags?: string[] }> = [];
+      if (opts.atelierDist)
+        try {
+          builtin = (JSON.parse(await readFile(path.join(opts.atelierDist, 'library', 'index.json'), 'utf8')) as { fonts?: typeof builtin }).fonts ?? [];
+        } catch {
+          /* index absent */
+        }
+      const ids = new Set(builtin.map((f) => f.id));
+      return [
+        ...builtin.map((f) => ({ id: f.id, family: f.family, ...(f.tags?.length ? { tags: f.tags } : {}) })),
+        ...installedFonts(lib)
+          .filter((f) => !ids.has(f.id))
+          .map((f) => ({ id: f.id, family: f.family, ...(f.tags.length ? { tags: f.tags } : {}), installed: true })),
+      ];
+    },
+    isAdmin: (email) => admins.includes(email.toLowerCase()),
+    authOn: !!opts.auth,
+    version: opts.version,
   });
 
   // fichiers sources de la bibliothèque (images, polices...)

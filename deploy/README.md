@@ -53,6 +53,8 @@ node -v                                        # Node 22.13 ou plus récent requ
 
 L'atelier est servi à la racine (`https://designer.flowtherapymusic.com/`) ; l'ancien éditeur YAML reste sous `/editeur/`.
 
+**Claude (MCP)** : le serveur expose `https://designer.flowtherapymusic.com/mcp` (Streamable HTTP, lecture seule). Chacun crée son jeton dans Préférences › Claude, puis l'ajoute comme connecteur personnalisé dans claude.ai (en-tête `x-api-key`, ou `Authorization: Bearer …` ailleurs). Le rendu des compositions pour Claude ouvre l'atelier compilé dans le Chromium des exports : il faut donc ce Chromium (étape 3). Une page reste ouverte 5 minutes par personne après son dernier appel. Les jetons vivent dans `comptes.sqlite` (empreinte seulement).
+
 `deploy/Caddyfile` sert pour un serveur sans reverse proxy existant ; `deploy/nginx.conf` pour un serveur qui a déjà nginx.
 
 7. **Mise à jour** :
