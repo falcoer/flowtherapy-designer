@@ -34,4 +34,35 @@ describe('frontière du générateur de formes', () => {
     }
     expect(bad).toEqual([]);
   });
+
+  it("une famille n'importe que le socle, les moteurs et ses propres fichiers ; le moteur n'importe aucune famille", () => {
+    // famille de chaque fichier de forme : elles deviendront chacune un paquet (@ftd/forms-…)
+    const FAMILY: Record<string, string> = {
+      'basic-forms': 'surfaces', 'organic-forms': 'surfaces', paths: 'surfaces', badges: 'surfaces',
+      wave: 'paysages', 'wave-foam': 'paysages', mountain: 'paysages', cloud: 'paysages', city: 'paysages', rampart: 'paysages', forest: 'paysages', 'skyline-kit': 'paysages', arch: 'paysages',
+      plants: 'plantes',
+      car: 'vehicules',
+      bird: 'animaux', eye: 'animaux', alpaca: 'animaux',
+      humanoid: 'humanoide', rig: 'humanoide', turn: 'humanoide',
+      letters: 'textes', countdown: 'textes',
+      forms: 'estampes', generated: 'estampes',
+      propeller: 'stickers', puddle: 'stickers',
+    };
+    // le catalogue (index.ts) et la table des sections connaissent toutes les familles : ils iront dans l'atelier
+    const CATALOGUE = new Set(['index', 'sections']);
+    const famOf = (f: string) => (f.startsWith('stickers/') ? FAMILY[f.slice(9, -3)] : undefined);
+    const bad: string[] = [];
+    for (const f of files) {
+      if (f.startsWith('stickers/') && CATALOGUE.has(f.slice(9, -3))) continue;
+      const src = readFileSync(join(SRC, f), 'utf8');
+      for (const m of src.matchAll(/^(?:import|export)\b[^;]*?\bfrom\s+'([^']+)'|\bimport\('([^']+)'\)/gm)) {
+        const spec = (m[1] ?? m[2])!;
+        if (!spec.startsWith('.')) continue;
+        const target = normalize(relative(SRC, join(SRC, dirname(f), spec)) + '.ts');
+        const to = famOf(target);
+        if (to && to !== famOf(f)) bad.push(`${f} → ${spec}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
 });

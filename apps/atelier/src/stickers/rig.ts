@@ -1,6 +1,7 @@
 import { humanoid } from './humanoid';
 import { pathToRings } from '../cut';
-import { boneField, maskOf, numOf, skinWarp, type Anim, type Bone, type Context, type Generator, type Gesture, type Progress } from './kit';
+import { boneField, maskOf, skinWarp } from './bones';
+import { numOf, type Anim, type Bone, type Context, type Generator, type Gesture, type Progress } from './kit';
 import { TURN, TURN_PARAMS, turnOf } from './turn';
 
 /**

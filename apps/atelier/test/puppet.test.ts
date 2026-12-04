@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { animWarp, newRig, RIG_JOINTS, rigJoints, setAnimTiming } from '../src/anim';
 import { fitJoints } from '../src/stickers';
-import { boneAffine, boneCarry, boneFrames, boneNear, type Bone } from '../src/stickers/kit';
+import { boneAffine, boneCarry, boneFrames, boneNear } from '../src/stickers/bones';
+import type { Bone } from '../src/stickers/kit';
 import { pathToRings, ringsOfGeom, ringsToPath, unionAll, type Ring } from '../src/cut';
 import { bentCut } from '../src/warp';
 

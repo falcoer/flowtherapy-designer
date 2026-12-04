@@ -6,7 +6,8 @@ import { polyline, scatterAlong } from '../scatter';
 import { cached, frac, numOf, type Anim, type Context, type Generator, type Param, type Preset, type Progress } from './kit';
 
 /*
- * Surfaces fermées simples : rond, ovale, rectangle arrondi, losange, polygone et étoile. Un même moteur : une ellipse,
+ * Moteur des surfaces fermées simples (les formes sont dans basic-forms.ts : rond, ovale, rectangle arrondi, losange,
+ * polygone et étoile). Un même moteur : une ellipse,
  * ou un polygone régulier (une étoile quand ses sommets rentrants se creusent), étiré à ses proportions puis arrondi à
  * chaque coin d'un vrai congé (arc tangent aux deux côtés). Chaque forme n'est qu'une configuration de ce moteur
  * (ellipse ou polygone, nombre de côtés, rotation de départ) avec les réglages qu'elle montre.
@@ -30,7 +31,7 @@ interface Morph {
 }
 
 /** Ce qui distingue une forme d'une autre : ellipse ou polygone, et ses valeurs de départ. */
-interface Kind {
+export interface Kind {
   ellipse: boolean;
   n: number;
   turn: number;
@@ -392,7 +393,8 @@ function readerFor(K: Kind) {
   };
 }
 
-function make(kind: string, name: string, K: Kind, sig: GestureSig, hint: string, size: number): Generator {
+/** Une surface simple : une configuration du moteur (ellipse ou polygone, côtés, rotation) avec les réglages qu'elle montre. */
+export function makeBasic(kind: string, name: string, K: Kind, sig: GestureSig, hint: string, size: number): Generator {
   const cut = (a: Anim, _phase: number, g: Progress, ctx: Context): string => {
     const m = morphOf(a, K);
     const mo = motionOf(g, ctx);
@@ -431,11 +433,3 @@ function make(kind: string, name: string, K: Kind, sig: GestureSig, hint: string
     size,
   };
 }
-
-const STYLE_HINT = 'perles ensuite ; relief et bord dans les attributs, comme toute forme';
-
-export const circle = make('circle', 'Rond', { ellipse: true, n: 0, turn: 0, round: 0, inner: 0, stretch: 0, show: [] }, { input: 'closed', extent: 'inside', rules: ['smooth', 'even'] }, `style, ${STYLE_HINT}`, 0.4);
-export const oval = make('oval', 'Ovale', { ellipse: true, n: 0, turn: 0, round: 0, inner: 0, stretch: 0.35, show: ['stretch', 'tilt'] }, { input: 'closed', extent: 'inside', rules: ['smooth', 'long'] }, `proportions, inclinaison, ${STYLE_HINT}`, 0.45);
-export const rounded = make('rounded', 'Rectangle arrondi', { ellipse: false, n: 4, turn: 45, round: 0.25, inner: 0, stretch: 0.2, show: ['stretch', 'round'] }, { input: 'closed', extent: 'inside', rules: ['square'] }, `proportions, arrondi, ${STYLE_HINT}`, 0.45);
-export const diamond = make('diamond', 'Losange', { ellipse: false, n: 4, turn: 0, round: 0.05, inner: 0, stretch: 0, show: ['stretch', 'round'] }, { input: 'closed', extent: 'inside', rules: ['diagonal'] }, `proportions, arrondi, ${STYLE_HINT}`, 0.4);
-export const polystar = make('polystar', 'Polygone, étoile', { ellipse: false, n: 5, turn: 0, round: 0.05, inner: 0.55, stretch: 0, show: ['n', 'inner', 'turn', 'stretch', 'round'] }, { input: 'closed', extent: 'inside', rules: ['cornered'] }, `côtés, creux, rotation, arrondi, ${STYLE_HINT}`, 0.4);
