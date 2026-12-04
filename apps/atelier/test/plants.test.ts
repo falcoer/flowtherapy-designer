@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newAnim, SHAPE_GENERATORS } from '../src/anim';
-import { extentOf, readGesture, rankGenerators, type EdgeSet } from '@ftd/engine-gesture/gesture-match';
+import { extentOf, readGesture, rankGenerators, type EdgeSet } from '@falcoer/engine-gesture/gesture-match';
 import type { Pt } from '../src/model';
 
 const KINDS = ['tree', 'fir', 'palm', 'cactus', 'flower', 'sun', 'lotus'] as const;

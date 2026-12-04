@@ -1,5 +1,5 @@
 import { baseOf, BASES, keyFor, showView, viewsOf } from './views';
-import { setHost } from '@ftd/shape-kit/host';
+import { setHost } from '@falcoer/shape-kit/host';
 import { silhouetteRings, type SilhouetteKind } from './silhouettes';
 import { lettersOf, textCut, textEpoch } from './text';
 import type { Format } from '@ftd/core';

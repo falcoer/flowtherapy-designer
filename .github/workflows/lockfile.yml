@@ -1,0 +1,35 @@
+name: Verrou npm
+
+# Recalcule package-lock.json avec l'accès à GitHub Packages (paquets @falcoer/*), sur une branche claude/*
+# dont un package.json a changé, puis pousse le verrou mis à jour sur la branche.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['package.json', 'apps/*/package.json', 'packages/*/package.json']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.PACKAGES_READ_TOKEN }}
+      - name: Pousser le verrou s'il a changé
+        run: |
+          if git diff --quiet package-lock.json; then echo "verrou à jour"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Verrou npm recalculé (paquets des formes)"
+          git push
+          gh workflow run ci.yml --ref "$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}

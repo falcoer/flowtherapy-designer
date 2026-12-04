@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { animWarp, newRig, RIG_JOINTS, rigJoints, setAnimTiming } from '../src/anim';
 import { fitJoints } from '../src/stickers';
-import { boneAffine, boneCarry, boneFrames, boneNear } from '@ftd/engine-rig/bones';
-import type { Bone } from '@ftd/shape-kit/kit';
-import { pathToRings, ringsOfGeom, ringsToPath, unionAll, type Ring } from '@ftd/shape-kit/cut';
+import { boneAffine, boneCarry, boneFrames, boneNear } from '@falcoer/engine-rig/bones';
+import type { Bone } from '@falcoer/shape-kit/kit';
+import { pathToRings, ringsOfGeom, ringsToPath, unionAll, type Ring } from '@falcoer/shape-kit/cut';
 import { bentCut } from '../src/warp';
 
 const rect = (x0: number, y0: number, x1: number, y1: number): Ring => [

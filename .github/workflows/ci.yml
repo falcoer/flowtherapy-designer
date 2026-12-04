@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # relancé par « Verrou npm » après son commit (un commit poussé par le jeton des workflows ne déclenche pas la CI)
+  workflow_dispatch:
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -13,6 +15,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+        env:
+          # paquets des formes (@falcoer/*) sur GitHub Packages
+          NODE_AUTH_TOKEN: ${{ secrets.PACKAGES_READ_TOKEN }}
       # l'atelier construit sa bibliothèque (vignettes) avec Pillow et PyYAML
       - uses: actions/setup-python@v5
         with:

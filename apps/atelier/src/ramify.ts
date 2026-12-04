@@ -1,8 +1,8 @@
 import { buffer, drawBlurred, rng, type Target } from './brush';
 import { guideColor, type Guide, type Stroke } from './model';
-import { runModule } from '@ftd/engine-patterns/pattern';
-import { polyline } from '@ftd/shape-kit/scatter';
-import { FOAM_MODULES, FOAM_PATTERNS, foamModelOf } from '@ftd/forms-paysages/wave-foam';
+import { runModule } from '@falcoer/engine-patterns/pattern';
+import { polyline } from '@falcoer/shape-kit/scatter';
+import { FOAM_MODULES, FOAM_PATTERNS, foamModelOf } from '@falcoer/forms-paysages/wave-foam';
 
 /**
  * Moteur Ramification, autres rendus que les Ramures : l'Électricité (arcs brisés qui fourchent,

@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import { newAnim, SHAPE_GENERATORS } from '../../src/anim';
-import type { Anim } from '@ftd/shape-kit/kit';
+import type { Anim } from '@falcoer/shape-kit/kit';
 
 const wave = SHAPE_GENERATORS.wave!;
 export const FOAMS = ['round', 'diffuse', 'volute', 'claw', 'froth'] as const;
