@@ -2500,7 +2500,21 @@ export function App() {
       for (const m of matesOf(doc, sel)) if (m.visible && !pickedIds.has(m.id)) ctx.stroke(maskPath2D(m, f));
       ctx.restore();
       if ((tool === 'move' || isEdit(tool)) && L.kind !== 'move') {
-        const h = handlesOf(sel);
+        // pendant un geste, le cadre suit les éléments emportés ; sinon il entoure le choix
+        const h = handlesOf(sel, L.kind === 'resize' || L.kind === 'rotate' || L.kind === 'pivot' ? doc.layers.filter((x) => L.mates?.some((m) => m.id === x.id)) : frameMates(sel));
+        if (h.k.u0 < -1e-6 || h.k.v0 < -1e-6 || h.k.u1 > 1 + 1e-6 || h.k.v1 > 1 + 1e-6) {
+          // cadre de l'ensemble : un rectangle en pointillés autour de tout le choix
+          const c = [localToPage(sel, f, h.k.u0, h.k.v0), localToPage(sel, f, h.k.u1, h.k.v0), localToPage(sel, f, h.k.u1, h.k.v1), localToPage(sel, f, h.k.u0, h.k.v1)];
+          ctx.save();
+          ctx.strokeStyle = 'rgba(122,92,255,0.6)';
+          ctx.lineWidth = 1 * px;
+          ctx.setLineDash([4 * px, 4 * px]);
+          ctx.beginPath();
+          c.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+        }
         const r = sel.rot ?? 0;
         const ex = { x: Math.cos(r), y: Math.sin(r) };
         const ey = { x: -Math.sin(r), y: Math.cos(r) };
@@ -3269,9 +3283,21 @@ export function App() {
   /**
    * Poignées : un triangle à chacun des quatre coins du rectangle serré de la découpe, la rotation
    * au-dessus du bord haut. Le centre de rotation est par défaut le point d'ancrage (ramené dans le cadre).
+   * Avec les autres éléments choisis (`others`, l'ensemble) : le cadre entoure tout le choix, dans le repère de `l`,
+   * et le centre de rotation par défaut est le milieu de ce cadre.
    */
-  const handlesOf = (l: Layer) => {
-    const k = localBounds(l);
+  const handlesOf = (l: Layer, others: Layer[] = []) => {
+    const k = { ...localBounds(l) };
+    const group = others.filter((m) => m.id !== l.id && m.visible && m.kind !== 'surface');
+    for (const m of group)
+      for (const ring of maskRings(m, f))
+        for (const p of ring) {
+          const q = pageToLocal(l, f, p.x, p.y);
+          k.u0 = Math.min(k.u0, q.x);
+          k.v0 = Math.min(k.v0, q.y);
+          k.u1 = Math.max(k.u1, q.x);
+          k.v1 = Math.max(k.v1, q.y);
+        }
     const tl = localToPage(l, f, k.u0, k.v0);
     const br = localToPage(l, f, k.u1, k.v1);
     const tr = localToPage(l, f, k.u1, k.v0);
@@ -3280,6 +3306,7 @@ export function App() {
     const r = l.rot ?? 0;
     const off = 34 / scale;
     let pv = l.pivot;
+    if (!pv && group.length) pv = { u: (k.u0 + k.u1) / 2, v: (k.v0 + k.v1) / 2 };
     if (!pv) {
       const A = anchorPointOf(l, f);
       const q = pageToLocal(l, f, A.x, A.y);
@@ -3303,6 +3330,8 @@ export function App() {
     ];
     return { k, tl, br, top, pv, corners, pivot: localToPage(l, f, pv.u, pv.v), rot: { x: top.x + Math.sin(r) * off, y: top.y - Math.cos(r) * off } };
   };
+  /** Les éléments que le cadre des poignées entoure avec l'élément principal : l'ensemble choisi, sauf avec Maj (pièce seule). */
+  const frameMates = (s: Layer, eventShift = false) => (shiftHeld(shiftLatch, shiftKey, eventShift) && !shiftCarries(s.id) ? [] : pickedOf(doc).slice(1));
   /** L'objet est posé sur son point d'ancrage par son centre : il s'agrandit en restant centré. */
   const centeredOnAnchor = (l: Layer) => !l.pivot && Math.abs(l.dx) < 1e-4 && Math.abs(l.dy) < 1e-4;
 
@@ -3585,22 +3614,23 @@ export function App() {
     if (t === 'move') {
       // poignée de taille de la couche sélectionnée (verrouillée : pas de poignées)
       if (sel && sel.kind !== 'surface' && !sel.locked) {
-        const h = handlesOf(sel);
+        const fm = frameMates(sel, e.shiftKey);
+        const h = handlesOf(sel, fm);
         const near = (q: Pt) => Math.hypot(p.x - q.x, p.y - q.y) * scale < 22;
         if (Math.hypot(p.x - h.pivot.x, p.y - h.pivot.y) * scale < 14) {
           update((d) => d);
-          live.current = { kind: 'pivot', layer: sel.id, start: p, orig: structuredClone(sel) };
+          live.current = { kind: 'pivot', layer: sel.id, start: p, orig: structuredClone(sel), mates: structuredClone(fm) };
           return;
         }
         if (near(h.rot)) {
           update((d) => d);
-          live.current = { kind: 'rotate', layer: sel.id, start: p, orig: structuredClone(sel), mates: shiftHeld(shiftLatch, shiftKey, e.shiftKey) && !shiftCarries(sel.id) ? [] : structuredClone(pickedOf(doc).slice(1)) };
+          live.current = { kind: 'rotate', layer: sel.id, start: p, orig: structuredClone(sel), mates: structuredClone(fm) };
           return;
         }
         for (const c of h.corners)
           if (near(c.q)) {
             update((d) => d);
-            live.current = { kind: 'resize', layer: sel.id, start: p, orig: structuredClone(sel), opp: c.opp, centered: centeredOnAnchor(sel), mates: shiftHeld(shiftLatch, shiftKey, e.shiftKey) && !shiftCarries(sel.id) ? [] : structuredClone(pickedOf(doc).slice(1)) };
+            live.current = { kind: 'resize', layer: sel.id, start: p, orig: structuredClone(sel), opp: c.opp, centered: !fm.length && centeredOnAnchor(sel), mates: structuredClone(fm) };
             return;
           }
       }
@@ -4194,13 +4224,22 @@ export function App() {
       const b = layerBox(o, f);
       // Maj : il grandit autour du centre de sa découpe, sans se déplacer
       const fromCentre = shiftHeld(shiftLatch, shiftKey, e.shiftKey);
-      const lb = localBounds(o);
+      // le cadre des poignées : la découpe, ou tout l'ensemble emporté
+      const lb = handlesOf(o, L.mates).k;
       // posé par son centre sur son ancrage : il grandit autour de ce centre, sinon le coin opposé reste en place
       const O = fromCentre ? localToPage(o, f, (lb.u0 + lb.u1) / 2, (lb.v0 + lb.v1) / 2) : L.centered ? anchorPointOf(o, f) : localToPage(o, f, L.opp.u, L.opp.v);
       L.fixed = fromCentre ? O : undefined;
       let k = Math.max(0.05, Math.hypot(p.x - O.x, p.y - O.y) / Math.max(1e-9, Math.hypot(L.start.x - O.x, L.start.y - O.y)));
-      // aimant : un bord de la découpe qui approche un bord de page s'y pose
+      // aimant : un bord de la découpe (de l'ensemble) qui approche un bord de page s'y pose
       const bb = pageBounds(o, f);
+      for (const m of L.mates ?? []) {
+        if (!m.visible || m.kind === 'surface') continue;
+        const mb = pageBounds(m, f);
+        bb.x0 = Math.min(bb.x0, mb.x0);
+        bb.y0 = Math.min(bb.y0, mb.y0);
+        bb.x1 = Math.max(bb.x1, mb.x1);
+        bb.y1 = Math.max(bb.y1, mb.y1);
+      }
       let best: number | null = null;
       const lines = edgeLines(f);
       const targets: Array<readonly [number, number, number]> = [
@@ -4218,7 +4257,8 @@ export function App() {
         if (kk > 0.05 && Math.abs(now - page) * scale < MAGNET && (best === null || Math.abs(kk - k) < Math.abs(best - k))) best = kk;
       }
       if (best !== null) k = best;
-      if (o.free) {
+      // proportions libres : pour l'objet seul (un ensemble garde ses proportions)
+      if (o.free && !L.mates?.length) {
         // proportions libres : largeur et hauteur suivent le doigt séparément, dans le repère de l'objet
         const r = o.rot ?? 0;
         const [c, sn] = [Math.cos(r), Math.sin(r)];
@@ -4249,11 +4289,11 @@ export function App() {
     } else if (L.kind === 'pivot' && L.orig) {
       // le centre de rotation reste dans le cadre des poignées
       const o = L.orig;
-      const k = localBounds(o);
+      const k = handlesOf(o, L.mates).k;
       const q = pageToLocal(o, f, p.x, p.y);
       const pivot = { u: Math.max(k.u0, Math.min(k.u1, q.x)), v: Math.max(k.v0, Math.min(k.v1, q.y)) };
-      // près du point d'ancrage, le centre de rotation y revient et le suit ensuite
-      const home = handlesOf({ ...o, pivot: undefined }).pivot;
+      // près du point d'ancrage (milieu de l'ensemble), le centre de rotation y revient et le suit ensuite
+      const home = handlesOf({ ...o, pivot: undefined }, L.mates).pivot;
       const back = Math.hypot(p.x - home.x, p.y - home.y) * scale < 16;
       if (back !== !!L.centered) setToast(back ? 'Centre de rotation : point d’ancrage' : 'Centre de rotation libre');
       L.centered = back;
@@ -4262,7 +4302,7 @@ export function App() {
       L.now = p;
       const o = L.orig;
       const b = layerBox(o, f);
-      const P = handlesOf(o).pivot;
+      const P = handlesOf(o, L.mates).pivot;
       let r = (o.rot ?? 0) + Math.atan2(p.y - P.y, p.x - P.x) - Math.atan2(L.start.y - P.y, L.start.x - P.x);
       // aimant tous les 15°
       const step = Math.PI / 12;
@@ -6360,7 +6400,7 @@ export function App() {
         (tool === 'move' || isEdit(tool)) &&
         (() => {
           // à côté du cadre de l'objet : sa hauteur, et l'ordre quand des objets à la même hauteur se recouvrent
-          const h = handlesOf(sel);
+          const h = handlesOf(sel, frameMates(sel));
           const pts = [...h.corners.map((c) => c.q), h.rot].map((p) => matrix.transformPoint(new DOMPoint(p.x, p.y)));
           const x0 = Math.min(...pts.map((p) => p.x));
           const x1 = Math.max(...pts.map((p) => p.x));
