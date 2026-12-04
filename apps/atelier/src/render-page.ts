@@ -1,5 +1,5 @@
 import { resolveCharte } from '@ftd/core';
-import { charteStack, docMode, staleLinks } from './charte';
+import { charteStack, docMode, staleLinks, syncDoc } from './charte';
 import { docAtTarget } from './doc-views';
 import { exportSize, renderDoc } from './export';
 import { migrate } from './migrate';
@@ -7,7 +7,7 @@ import { formatOf, guideColor, hasZone, marginOf, setAnchorFrames, zoneOf, type 
 import { pageDoc, pubIndex, type PubViews } from './pubs';
 import { pageBounds } from './scene';
 import { fetchCatalog, fetchMe, fetchProfile, listCampaigns, type ActivityProfile } from './server';
-import { setCatalog } from './targets';
+import { docForTarget, setCatalog } from './targets';
 import { ensureFont, loadFonts } from './text';
 
 /*
@@ -41,8 +41,9 @@ function boot(): Promise<void> {
   return booted;
 }
 
+// comme l'atelier : une publication qui a ses objets est montrée telle quelle (format, marges, variante), sans recalage
 const views: PubViews = {
-  look: (d, i) => docAtTarget(d, i, activity),
+  look: (d, i) => ({ ...docForTarget(d, d.targets![i]!, activity), formatId: d.targets![i]!.format, target: i }),
   at: (d, i) => docAtTarget(d, i, activity),
 };
 
@@ -51,6 +52,14 @@ async function readDoc(job: Job): Promise<{ title: string; updated?: string; doc
   if (!r.ok) throw new Error(r.status === 404 ? 'Composition introuvable' : `Lecture impossible (${r.status})`);
   const m = (await r.json()) as { title: string; updated?: string; doc: Doc };
   return { ...m, doc: migrate(m.doc) };
+}
+
+/** La composition telle que l'atelier l'ouvre : ses champs liés suivent la charte actuelle (sauf document gelé). */
+async function openDoc(job: Job) {
+  const m = await readDoc(job);
+  const campaigns = await listCampaigns().catch(() => []);
+  const res = resolveCharte(charteStack(m.doc, activity, campaigns));
+  return { ...m, doc: syncDoc(m.doc, res, { mode: docMode(m.doc, activity) }) };
 }
 
 /** Les polices de tous les textes, toutes publications comprises. */
@@ -211,7 +220,7 @@ async function checksOf(x: Doc, f: ReturnType<typeof formatOf>, width: number | 
 /** Rend une publication en PNG (data URI). */
 async function render(job: Job) {
   await boot();
-  const { title, updated, doc } = await readDoc(job);
+  const { title, updated, doc } = await openDoc(job);
   await fontsOf(doc);
   const { i, t, x, f } = pubOf(doc, job.pub);
   const c = await renderDoc(x, f, Math.max(64, Math.min(4096, job.maxSide ?? 1600)), t.width);
@@ -221,7 +230,7 @@ async function render(job: Job) {
 /** Décrit une composition : ses publications, et pour l'une d'elles ses objets et ses contrôles. */
 async function inspect(job: Job) {
   await boot();
-  const { title, updated, doc } = await readDoc(job);
+  const { title, updated, doc } = await openDoc(job);
   await fontsOf(doc);
   const { i, t, x, f } = pubOf(doc, job.pub);
   const items = describe(x, f);

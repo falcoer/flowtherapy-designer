@@ -140,6 +140,11 @@ describe('MCP', () => {
       const { app, url } = await setup({ atelierDist, chromiumPath: process.env.FTD_TEST_CHROMIUM });
       const mini = JSON.parse(await readFile(path.join(here, 'fixtures/atelier-mini.json'), 'utf8'));
       await app.inject({ method: 'PUT', url: '/api/ateliers/mini', payload: mini });
+      // une couleur liée à la marque, changée depuis : le rendu suit la charte actuelle, comme l'atelier à l'ouverture
+      const linked = structuredClone(mini);
+      linked.doc.guides[2] = { ...linked.doc.guides[2], role: 'principale', token: { t: 'principale', at: 'brand', v: 1 } };
+      await app.inject({ method: 'PUT', url: '/api/ateliers/liee', payload: linked });
+      await app.inject({ method: 'PUT', url: '/api/teams/flowtherapy/profile', payload: { branding: { palettes: [{ id: 'p', name: 'Principale', colors: [{ hex: '#12ab34', role: 'principale' }] }] } } });
       const { token } = (await app.inject({ method: 'POST', url: '/api/me/tokens', payload: {} })).json();
       const c = await client(url, token);
       const img = await c.callTool({ name: 'render_composition', arguments: { id: 'mini', pub: 1, size: 400 } });
@@ -153,6 +158,7 @@ describe('MCP', () => {
       expect(d.layers.map((l: { id: string }) => l.id)).toEqual(['fond', 'r14', 'r16']);
       expect(d.layers[1]).toMatchObject({ kind: 'text', text: 'JENNI' });
       for (const k of ['x0', 'y0', 'x1', 'y1']) expect(d.layers[1].box[k]).toBeGreaterThanOrEqual(0);
+      expect(json(await c.callTool({ name: 'get_composition', arguments: { id: 'liee' } })).palette[2].hex).toBe('#12ab34');
       const checks = json(await c.callTool({ name: 'check_composition', arguments: { id: 'mini' } }));
       expect(checks.checks.some((x: { layer: string; message: string }) => x.layer === 'r14' && x.message.startsWith('Contraste faible'))).toBe(true);
       const missing = await c.callTool({ name: 'render_composition', arguments: { id: 'absente' } });
