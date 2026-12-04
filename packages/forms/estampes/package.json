@@ -1,0 +1,16 @@
+{
+  "name": "@ftd/forms-estampes",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Famille Estampes : vague d'estampe, plume (descriptions en motifs).",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@ftd/engine-patterns": "*",
+    "@ftd/engine-surfaces": "*",
+    "@ftd/shape-kit": "*",
+    "polygon-clipping": "^0.15.7"
+  }
+}

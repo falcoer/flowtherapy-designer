@@ -1,5 +1,5 @@
 import type { Format } from '@ftd/core';
-import { geomArea, pathToRings, ringsOfGeom, ringsToPath, simplifyRing, subtract, union, type Ring } from './cut';
+import { geomArea, pathToRings, ringsOfGeom, ringsToPath, simplifyRing, subtract, union, type Ring } from '@ftd/shape-kit/cut';
 import type { Layer } from './model';
 import { cutOf } from './scene';
 import { moldNodes, moldPx, type Mold } from './text';

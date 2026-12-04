@@ -5,7 +5,7 @@
  * (hauteur ajoutée, 0..1) sont lus s'ils sont présents.
  */
 import polygonClipping from 'polygon-clipping';
-import { ringsToPath, type Ring } from './cut';
+import { ringsToPath, type Ring } from '@ftd/shape-kit/cut';
 import type { Volume, VolumeKind } from './model';
 
 export interface KitPart {

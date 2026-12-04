@@ -1,6 +1,6 @@
 import type { Format } from '@ftd/core';
 import { paintStroke, type Target } from './brush';
-import type { Ring } from './cut';
+import type { Ring } from '@ftd/shape-kit/cut';
 import { layerBox, type Guide, type Layer, type Stroke } from './model';
 import { contours } from './text';
 

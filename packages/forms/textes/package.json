@@ -1,0 +1,13 @@
+{
+  "name": "@ftd/forms-textes",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Famille Textes animés : gestes des lettres, compte à rebours.",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@ftd/shape-kit": "*"
+  }
+}

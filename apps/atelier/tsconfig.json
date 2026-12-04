@@ -6,9 +6,66 @@
     "emitDeclarationOnly": true,
     "outDir": "dist-types",
     "jsx": "react-jsx",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["vite/client"]
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "vite/client"
+    ]
   },
-  "include": ["src"],
-  "references": [{ "path": "../../packages/core" }]
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../../packages/core"
+    },
+    {
+      "path": "../../packages/engines/gesture"
+    },
+    {
+      "path": "../../packages/engines/patterns"
+    },
+    {
+      "path": "../../packages/engines/rig"
+    },
+    {
+      "path": "../../packages/engines/solid"
+    },
+    {
+      "path": "../../packages/engines/surfaces"
+    },
+    {
+      "path": "../../packages/forms/animaux"
+    },
+    {
+      "path": "../../packages/forms/estampes"
+    },
+    {
+      "path": "../../packages/forms/humanoide"
+    },
+    {
+      "path": "../../packages/forms/paysages"
+    },
+    {
+      "path": "../../packages/forms/plantes"
+    },
+    {
+      "path": "../../packages/forms/stickers"
+    },
+    {
+      "path": "../../packages/forms/surfaces"
+    },
+    {
+      "path": "../../packages/forms/textes"
+    },
+    {
+      "path": "../../packages/forms/vehicules"
+    },
+    {
+      "path": "../../packages/shape-kit"
+    }
+  ]
 }

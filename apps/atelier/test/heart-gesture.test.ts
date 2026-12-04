@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newAnim, SHAPE_GENERATORS } from '../src/anim';
-import { readGesture, rankGenerators } from '../src/gesture-match';
+import { readGesture, rankGenerators } from '@ftd/engine-gesture/gesture-match';
 import { GENERATORS } from '../src/stickers';
 import type { Pt } from '../src/model';
 

@@ -1,0 +1,16 @@
+{
+  "name": "@ftd/forms-paysages",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Famille Paysages : vague et écume, montagne, nuage, ville, rempart, forêt, arche.",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@ftd/engine-gesture": "*",
+    "@ftd/engine-patterns": "*",
+    "@ftd/shape-kit": "*",
+    "polygon-clipping": "^0.15.7"
+  }
+}
