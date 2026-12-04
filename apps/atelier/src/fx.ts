@@ -112,6 +112,8 @@ export interface FxDef {
   family?: MaterialFamily;
   /** Matière qui laisse voir à travers : l'objet gagne alors un réglage d'opacité (valeur de départ). */
   transparent?: number;
+  /** Matière sans corps (brume, nuage) : son voile varie pixel par pixel, elle ne porte pas d'ombre de silhouette pleine. */
+  airy?: boolean;
   /** Calcul par pixel (matière) ; absent = effet dessiné par la scène. */
   pixel?: (d: Uint8ClampedArray, k: PixelCtx, a: number) => void;
   /** Réglages propres à la matière, en plus de l'intensité ; `def` : valeur d'une matière posée avant ce réglage, `fresh` : celle d'une matière neuve ; `angle` : affiché en degrés (0..180°). */
@@ -1089,6 +1091,7 @@ export const FX: FxDef[] = [
     group: 'materiau',
     // l'opacité reste pleine : c'est la densité qui règle combien la brume couvre
     transparent: 1,
+    airy: true,
     slots: [],
     amount: 0.45,
     amountLabel: 'Densité',
@@ -1846,6 +1849,9 @@ export const fxKnobs = (def: FxDef, e: Fx): Record<string, number> => Object.fro
 
 /** Opacité de l'objet : seule une matière transparente laisse voir à travers. */
 export const opacityOf = (l: { material?: Fx; opacity?: number; hollow?: boolean }) => (l.material && !l.material.off && !l.hollow && fxOf(l.material.id)?.transparent ? (l.opacity ?? 1) : 1);
+
+/** L'objet porte une ombre de sa silhouette : pas une matière sans corps (brume, nuage). */
+export const castsShadow = (l: { material?: Fx }) => !(l.material && !l.material.off && fxOf(l.material.id)?.airy);
 
 export const hasPixelFx = (fx: Fx[] | undefined) => !!fx?.some((x) => fxOf(x.id)?.pixel);
 

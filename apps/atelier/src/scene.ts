@@ -18,7 +18,7 @@ import { keepLinks, type LinkShapes } from './links';
 import { fillEpoch, shapedFill } from './gradient';
 export { linkShapes } from './links';
 import { applyLook, lookGuides, lookOf } from './looks';
-import { applyPixelFx, fxOn, hasPixelFx, hexRGB, opacityOf, type Fx, type FxId } from './fx';
+import { applyPixelFx, castsShadow, fxOn, hasPixelFx, hexRGB, opacityOf, type Fx, type FxId } from './fx';
 
 /**
  * Rendu de la scène sur un canevas 2D. Chaque couche est dessinée dans sa
@@ -1212,7 +1212,7 @@ function paintLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: Draw
     // les couches plus basses les recouvrent là où elles sont
     if (!pageShadows && l.kind !== 'surface') {
       pageShadows = true;
-      for (const x of order) if (x.kind !== 'surface' && !clipSets.has(x.id) && !drafting.has(x.id) && shadowLevel(x) > 0.001 && opacityOf(x) >= 1 && !(o.bones && bonesOf(x) && x.anim?.kind !== 'rig')) castShadow(ctx, x, doc, f, o, maskPath2D(x, f), shadowLevel(x));
+      for (const x of order) if (x.kind !== 'surface' && !clipSets.has(x.id) && !drafting.has(x.id) && shadowLevel(x) > 0.001 && opacityOf(x) >= 1 && castsShadow(x) && !(o.bones && bonesOf(x) && x.anim?.kind !== 'rig')) castShadow(ctx, x, doc, f, o, maskPath2D(x, f), shadowLevel(x));
     }
     const clipSet = clipSets.get(l.id);
     if (clipSet) {
@@ -1321,7 +1321,7 @@ function paintLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: Draw
     // seules les couches que l'ombre peut toucher sont visitées : chaque découpe est un masque
     // à rastériser, très coûteux sans carte graphique quand il y en a des dizaines par image
     const box = boxOf(l, f, minSide);
-    if (!quick && l.kind !== 'surface' && shadowLevel(l) > 0.001) {
+    if (!quick && l.kind !== 'surface' && shadowLevel(l) > 0.001 && castsShadow(l)) {
       below.forEach((B, i) => {
         const dh = shadowLevel(l) - Math.max(0, levelOf(B.l));
         if (dh <= 0.001) return;
