@@ -2,6 +2,15 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, normalize, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import type { Host } from '../src/shape-kit/host';
+import type { Context } from '../src/stickers/kit';
+
+// ce que l'atelier passe aux formes, champ par champ : un nouveau champ doit être ajouté ici sciemment (vérifié par tsc)
+type ContextFields = 'each' | 'host' | 'light' | 'draft';
+type HostFields = 'textCut' | 'lettersOf' | 'textEpoch' | 'silhouette';
+const contextOnly: [Exclude<keyof Context, ContextFields>] extends [never] ? true : never = true;
+const hostOnly: [Exclude<keyof Host, HostFields>] extends [never] ? true : never = true;
+const hostHolds: [Exclude<keyof NonNullable<Context['host']>, 'text' | 'cut'>] extends [never] ? true : never = true;
 
 /**
  * Frontière du générateur de formes : le moteur et les formes ne dépendent pas de l'atelier.
@@ -17,6 +26,10 @@ const files = [...ENGINE_FILES, ...DIRS.flatMap((d) => readdirSync(join(SRC, d))
 const inside = new Set(files.map((f) => normalize(f)));
 
 describe('frontière du générateur de formes', () => {
+  it('le contexte des formes ne porte que des éléments de rendu (liste fermée, vérifiée par tsc)', () => {
+    expect([contextOnly, hostOnly, hostHolds]).toEqual([true, true, true]);
+  });
+
   it("le moteur et les formes n'importent rien de l'atelier", () => {
     const bad: string[] = [];
     for (const f of files) {
@@ -62,6 +75,24 @@ describe('frontière du générateur de formes', () => {
         const to = famOf(target);
         if (to && to !== famOf(f)) bad.push(`${f} → ${spec}`);
       }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it("le moteur et les formes ne touchent ni au réseau, ni à la page, ni au stockage", () => {
+    // un module ne reçoit et ne rend que du rendu : aucun accès aux comptes, aux jetons ou à l'interface de l'atelier
+    const FORBIDDEN = /\b(fetch|XMLHttpRequest|WebSocket|EventSource|document|window|globalThis|self|navigator|localStorage|sessionStorage|indexedDB|caches|cookieStore|importScripts|eval|Function|postMessage|Worker|setTimeout|setInterval)\b/;
+    const bad: string[] = [];
+    for (const f of files) {
+      const code = readFileSync(join(SRC, f), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\/\/.*$/gm, '')
+        .replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g, "''");
+      code.split('\n').forEach((line, i) => {
+        const m = FORBIDDEN.exec(line);
+        if (m) bad.push(`${f}:${i + 1} ${m[1]}`);
+      });
+      if (/\bimport\s*\(/.test(code)) bad.push(`${f} import()`);
     }
     expect(bad).toEqual([]);
   });
