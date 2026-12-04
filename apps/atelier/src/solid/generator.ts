@@ -1,5 +1,5 @@
 import { cached, frac, numOf, type Anim, type Context, type Generator, type Gesture, type Param, type Preset, type Progress } from '../stickers/kit';
-import { frameOf, render, type Frame, type Render, type Scene, type View } from './engine';
+import { frameOf, render, type Frame, type Lighting, type Render, type Scene, type V3, type View } from './engine';
 
 /*
  * Adaptateur : un objet décrit en volumes (`SolidSpec`) devient une forme de l'atelier (Generator), vue sous l'angle choisi.
@@ -32,8 +32,15 @@ export interface SolidSpec {
   scene: (a: Anim, motion: Record<string, number>, draft?: boolean) => Scene;
   /** Pièces de détail, laissées de côté dans l'aperçu rapide (phares, ombre au sol…). */
   details?: string[];
+  /**
+   * Pièces que dessine la lumière de la page (la lampe) : ombre portée et ombre de contact au sol, reflets et ombres
+   * propres posés sur les pièces `on`. L'objet suit alors la lampe (générateur `lit`).
+   */
+  light?: { cast?: string; contact?: string; shine?: string; shade?: string; on?: string[] };
   /** Ce qui, dans les réglages, change les volumes (la clé du cache). */
   key: (a: Anim) => string;
+  /** Données de tout nouvel objet, hors des réglages (Generator.fresh). */
+  fresh?: Partial<Anim>;
 }
 
 /** Angle autour de l'objet, en degrés (0 de face, 90 de profil, 180 de dos) : la clé que règle l'anneau. */
@@ -86,13 +93,34 @@ export function solidGenerator(spec: SolidSpec): Generator {
     }
     return f;
   };
+  const idx = (id?: string) => (id ? spec.parts.findIndex((p) => p.id === id) : -1);
+  const lightIds = spec.light ? { cast: idx(spec.light.cast), contact: idx(spec.light.contact), shine: idx(spec.light.shine), shade: idx(spec.light.shade), on: (spec.light.on ?? []).map(idx).filter((i) => i >= 0) } : null;
+  const opt = (i: number) => (i >= 0 ? i : undefined);
+  /**
+   * Lumière dans le monde, depuis la direction de la lampe sur la page (vue depuis l'objet, y vers le bas) :
+   * une lampe à droite éclaire depuis la droite de l'écran ; une lampe plus haut sur la page éclaire depuis le fond
+   * (le haut de l'affiche, c'est le lointain : l'ombre vient vers nous). Hauteur fixe, à 55° au-dessus du sol.
+   * Sans lampe (vignettes) : depuis l'avant gauche de l'œil.
+   */
+  const lightOf = (v: View, l?: { x: number; y: number }): V3 => {
+    const t = (v.yaw * Math.PI) / 180;
+    // horizontales : droite de l'écran, et vers l'œil
+    const r: V3 = [Math.sin(t), Math.cos(t), 0];
+    const c: V3 = [Math.cos(t), -Math.sin(t), 0];
+    const [x, y] = l ? [l.x, l.y] : [-0.6, 0.8];
+    const h: V3 = [x * r[0] + y * c[0], x * r[1] + y * c[1], 0];
+    const n = Math.hypot(h[0], h[1]) || 1;
+    const el = (55 * Math.PI) / 180;
+    return [(h[0] / n) * Math.cos(el), (h[1] / n) * Math.cos(el), Math.sin(el)];
+  };
   const renders = new Map<string, Render>();
   // aperçu rapide : volumes allégés, deux fois moins d'échantillons de côté
-  const shot = (a: Anim, v: View, mo: Record<string, number>, draft: boolean): Render => {
-    const k = `${spec.key(a)}|${v.yaw}|${v.pitch}|${v.persp}|${Object.entries(mo).map(([x, y]) => `${x}${y}`).join(',')}|${draft ? 'd' : ''}`;
+  const shot = (a: Anim, v: View, mo: Record<string, number>, draft: boolean, lamp?: { x: number; y: number }): Render => {
+    const k = `${spec.key(a)}|${v.yaw}|${v.pitch}|${v.persp}|${Object.entries(mo).map(([x, y]) => `${x}${y}`).join(',')}|${draft ? 'd' : ''}|${lamp ? `${lamp.x},${lamp.y}` : ''}`;
     let r = renders.get(k);
     if (!r) {
-      r = render(sceneOf(a, mo, draft), v, frame(a, v), draft ? 400 : 800, ground);
+      const L: Lighting | undefined = lightIds && !draft ? { dir: lightOf(v, lamp), cast: opt(lightIds.cast), contact: opt(lightIds.contact), shine: opt(lightIds.shine), shade: opt(lightIds.shade), on: lightIds.on } : undefined;
+      r = render(sceneOf(a, mo, draft), v, frame(a, v), draft ? 400 : 800, ground, L);
       if (renders.size > 160) renders.clear();
       renders.set(k, r);
     }
@@ -109,8 +137,9 @@ export function solidGenerator(spec: SolidSpec): Generator {
     const mo = whole ? {} : (spec.motion?.(g, ctx) ?? {});
     const draft = whole || !!ctx.draft;
     if (draft && details.has(i)) return '';
-    return cached(`solid|${spec.kind}|${part}|${spec.key(a)}|${v.yaw}|${v.pitch}|${v.persp}|${JSON.stringify(mo)}|${draft ? 'd' : ''}`, () => {
-      const r = shot(a, v, mo, draft);
+    const lamp = lightIds && !whole ? (ctx.light ?? undefined) : undefined;
+    return cached(`solid|${spec.kind}|${part}|${spec.key(a)}|${v.yaw}|${v.pitch}|${v.persp}|${JSON.stringify(mo)}|${draft ? 'd' : ''}|${lamp ? `${lamp.x},${lamp.y}` : ''}`, () => {
+      const r = shot(a, v, mo, draft, lamp);
       return i >= 0 ? r.parts[i]! : r.all;
     });
   };
@@ -131,6 +160,8 @@ export function solidGenerator(spec: SolidSpec): Generator {
       return f.w / f.h;
     },
     spin: YAW,
+    lit: !!spec.light,
+    fresh: spec.fresh,
     hint: spec.hint,
     size: 0.6,
   };

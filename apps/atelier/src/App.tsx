@@ -15,7 +15,7 @@ import { Barrel, useBarrel } from './barrel';
 import { onPadThumb, padThumb, wantPadThumbs } from './pad-thumbs';
 import { Frise, scrub } from './frise';
 import { meshOf, unwarp } from './warp';
-import { animRatio, animTime, forPart, generatorOf, withActs, FORM_GENERATORS, SOLID_GENERATORS, GENERATORS, SHAPE_GENERATORS, glyphCut, hasAnim, newAnim, newRig, setAnimTime, setAnimTiming, timingOf, totalOf, type Anim, type Generator } from './anim';
+import { animRatio, animTime, forPart, generatorOf, withActs, FORM_GENERATORS, SOLID_GENERATORS, GENERATORS, SHAPE_GENERATORS, glyphCut, hasAnim, newAnim, newRig, partLayer, setAnimTime, setAnimTiming, timingOf, totalOf, type Anim, type Generator } from './anim';
 import { RigOverlay } from './rig-ui';
 import { GuideOverlay } from './guide-ui';
 import { SpinRing, ViewRing } from './views-ui';
@@ -2328,7 +2328,7 @@ export function App() {
       const group = uid();
       const n = doc.guides.length || 1;
       parts = gen.parts?.length
-        ? gen.parts.map((pt, i) => ({ ...layer, id: i ? uid() : layer.id, name: `${gen.name} · ${pt.name}`, anim: { ...anim, part: pt.id, set: group }, guide: (guide + (pt.tint ?? 0)) % n, link: group, ...(pt.blend ? { blend: pt.blend } : {}), ...(i ? { pins: undefined } : {}) }))
+        ? gen.parts.map((pt, i) => ({ ...layer, id: i ? uid() : layer.id, name: `${gen.name} · ${pt.name}`, anim: { ...anim, part: pt.id, set: group }, guide: (guide + (pt.tint ?? 0)) % n, link: group, ...partLayer(pt), ...(i ? { pins: undefined } : {}) }))
         : [layer];
     }
     const gone = new Set(M.placed);
@@ -5066,7 +5066,7 @@ export function App() {
     const group = uid();
     const n = doc.guides.length || 1;
     const parts: Layer[] = gen.parts?.length
-      ? gen.parts.map((p, i) => ({ ...layer, id: i ? uid() : layer.id, name: `${gen.name} · ${p.name}`, anim: { ...anim, part: p.id, set: group }, guide: (guide + (p.tint ?? 0)) % n, link: group, ...(p.blend ? { blend: p.blend } : {}) }))
+      ? gen.parts.map((p, i) => ({ ...layer, id: i ? uid() : layer.id, name: `${gen.name} · ${p.name}`, anim: { ...anim, part: p.id, set: group }, guide: (guide + (p.tint ?? 0)) % n, link: group, ...partLayer(p) }))
       : [layer];
     update((d) => ({ ...d, layers: [...d.layers, ...parts] }));
     setSelected(layer.id);

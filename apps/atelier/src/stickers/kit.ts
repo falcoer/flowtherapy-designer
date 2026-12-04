@@ -150,6 +150,20 @@ export interface ActState {
  * au lieu de se remplacer : deux lettres qui tombent l'une après l'autre), et l'objet animé quand le générateur
  * anime un objet existant (`Generator.on`) au lieu de dessiner sa propre forme.
  */
+/**
+ * Une pièce de sticker. `opacity` et `blur` (bords flous, 0..1) : sa couche part translucide ou adoucie (une ombre
+ * au sol, un reflet). `flat` : posée à plat sur la page, sans ombre portée de l'atelier (une ombre n'en a pas).
+ */
+export interface GenPart {
+  id: string;
+  name: string;
+  tint?: number;
+  blend?: PartBlend;
+  opacity?: number;
+  blur?: number;
+  flat?: boolean;
+}
+
 export interface Context {
   each: (gesture: string) => ActState[];
   /** L'objet qui porte l'animation : son texte, ou sa découpe au repos (une silhouette que la peau suit). */
@@ -207,7 +221,7 @@ export interface Generator {
    * `blend` : la pièce se fond dans celles du dessous au lieu de les couvrir. Une ombre en Produit (`multiply`) ou un reflet
    * en Lumière (`screen`), sur la teinte du fond (`tint` 0), assombrit ou éclaircit la couleur de la forme au lieu d'en poser une autre.
    */
-  parts?: { id: string; name: string; tint?: number; blend?: PartBlend }[];
+  parts?: GenPart[];
   /**
    * Partie de la forme qu'un réglage change (coordonnées 0..1 de la boîte, à la pose de la vignette) :
    * les bulles de ce réglage zooment dessus au lieu de montrer toute la forme. Absent : la forme entière.
@@ -262,6 +276,11 @@ export interface Generator {
   note?: (a: Anim, cycleSeconds: number) => string;
   /** L'ombre et les reflets suivent la lampe de la Scène (Context.light). */
   lit?: boolean;
+  /**
+   * Données posées sur tout nouveau sticker, hors des réglages : une version de la forme que les anciens documents
+   * n'ont pas (ils gardent leur rendu, et leur boîte ses proportions).
+   */
+  fresh?: Partial<Anim>;
   /**
    * Objet vu sous un angle choisi (solid/generator.ts) : la clé du réglage d'angle autour de l'objet, en degrés
    * (0 de face, 90 de profil, 180 de dos). L'atelier montre alors l'anneau sous l'objet pour le tourner au doigt.
