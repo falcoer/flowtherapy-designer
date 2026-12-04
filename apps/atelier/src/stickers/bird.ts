@@ -1,4 +1,5 @@
-import { birdFromGesture } from './badges';
+import type { GestureRead } from '../gesture-match';
+import { r2 } from './organic';
 import { ringsToPath } from '../cut';
 import { cached, frac, numOf, type Anim, type Generator, type Param, type Preset, type Progress, type Warp } from './kit';
 
@@ -490,3 +491,15 @@ export const bird: Generator = {
   gesture: { input: 'open', extent: 'inside', rules: ['chevron'] },
   fromGesture: (a, g) => birdFromGesture(bird.ratio)(a, g),
 };
+
+/** Un V : l'envergure couvre le trait ; plus il est creusé, plus les ailes montent (la vue passe de dessous à de face). */
+export function birdFromGesture(ratio: (a: Anim) => number) {
+  return (a: Anim, g: GestureRead) => {
+    const b = g.bounds;
+    const [w, h] = [b.x1 - b.x0, b.y1 - b.y0];
+    const set: Partial<Anim> = { view: r2(clamp01((h / Math.max(1e-9, w) - 0.15) / 0.6)) };
+    const r = ratio({ ...a, ...set });
+    const W = w * 1.05;
+    return { set, box: { x: (b.x0 + b.x1) / 2 - W / 2, y: (b.y0 + b.y1) / 2 - W / r / 2, w: W, h: W / r } };
+  };
+}

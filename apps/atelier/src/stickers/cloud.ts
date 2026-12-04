@@ -1,7 +1,7 @@
 import polygonClipping, { type MultiPolygon, type Polygon } from 'polygon-clipping';
 import { ringsToPath } from '../cut';
 import type { Extent, GestureRead } from '../gesture-match';
-import type { Pt } from '../model';
+import type { Pt } from '../shape-kit/types';
 import { scatterAlong, type Guide, type Repere } from '../scatter';
 import { cached, frac, numOf, type Anim, type Context, type Generator, type Param, type Preset, type Progress } from './kit';
 

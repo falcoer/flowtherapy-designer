@@ -1,5 +1,5 @@
 import { pathToRings, ringsToPath } from '../cut';
-import { textCut, textEpoch, type TextStyle } from '../text';
+import { host, type HostText } from '../shape-kit/host';
 import { cached, frac, numOf, type Anim, type Generator, type Progress } from './kit';
 
 // compte à rebours : chaque nouvelle valeur arrive en grossissant légèrement (10 images)
@@ -11,7 +11,10 @@ function values(a: Anim): number[] {
   for (let v = from; v >= 0; v -= step) out.push(v);
   return out;
 }
-const styleOf = (a: Anim, content: string): TextStyle => ({ content, font: typeof a.font === 'string' ? a.font : 'anton', weight: 400, italic: false, align: 'center' });
+// le texte se dessine par l'hôte (police de la bibliothèque) : le socle ne connaît pas les polices
+const textCut = (t: HostText) => host().textCut(t);
+const textEpoch = () => host().textEpoch();
+const styleOf = (a: Anim, content: string): HostText & Record<string, unknown> => ({ content, font: typeof a.font === 'string' ? a.font : 'anton', weight: 400, italic: false, align: 'center' });
 /** Boîte de référence : autant de 8 que la plus longue valeur, toutes les valeurs s'y centrent. */
 const refStyle = (a: Anim) => styleOf(a, '8'.repeat(String(values(a)[0] ?? 0).length));
 

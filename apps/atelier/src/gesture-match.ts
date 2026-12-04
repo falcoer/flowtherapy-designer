@@ -1,4 +1,4 @@
-import type { Pt } from './model';
+import type { Pt } from './shape-kit/types';
 
 /**
  * Reconnaissance d'un tracé : on lit le trait (ouvert ou fermé, son allure, ses bosses), on le compare à la

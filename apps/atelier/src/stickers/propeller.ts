@@ -1,5 +1,5 @@
 import { ringsToPath } from '../cut';
-import type { Pt } from '../model';
+import type { Pt } from '../shape-kit/types';
 import { cached, frac, numOf, type Anim, type Generator } from './kit';
 
 /** Sens de rotation : 1, ou -1 (inverse des aiguilles) ; les anciens documents le portaient dans le signe de la vitesse. */

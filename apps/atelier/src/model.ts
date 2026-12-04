@@ -1,6 +1,7 @@
 import type { BrushTip } from './tips';
 import type { LookSettings } from './looks';
 import type { Fx } from './fx';
+import type { PartBlend } from './shape-kit/types';
 import { DEFAULT_FORMATS, MAX_MARGIN, MAX_ZONE, anchorsFor, formatFraction, nearestAnchor, parseFraction, resolveAnchor, type AnchorFrame, type AnchorPoint, type Format } from '@ftd/core';
 
 /**
@@ -182,7 +183,7 @@ export type LayerKind = 'surface' | 'support' | 'photo' | 'shape' | 'text';
 export type ShapeKind = 'star' | 'circle' | 'arch' | 'blob' | 'rounded' | 'triangle' | import('./silhouettes').SilhouetteKind;
 
 export type Pin = boolean | 'margin' | 'zone';
-export type LayerBlend = 'screen' | 'lighter' | 'multiply' | 'overlay';
+export type LayerBlend = PartBlend;
 /** Fusions proposées, dans l'ordre de l'onglet Support : [mode, nom, aide]. */
 export const LAYER_BLENDS: Array<[LayerBlend | undefined, string, string]> = [
   [undefined, 'Normal', 'L’objet couvre ce qui est dessous'],

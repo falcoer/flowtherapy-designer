@@ -1,5 +1,5 @@
 import polygonClipping, { type MultiPolygon, type Polygon } from 'polygon-clipping';
-import type { Pt } from '../model';
+import type { Pt } from '../shape-kit/types';
 
 /*
  * Outils communs aux lignes d'horizon (ville, rempart, forêt lointaine) : tirage reproductible, bruit, contours par champ de

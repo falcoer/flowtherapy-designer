@@ -1,6 +1,6 @@
 import type { MultiPolygon } from 'polygon-clipping';
 import type { GestureRead } from '../gesture-match';
-import type { Pt } from '../model';
+import type { Pt } from '../shape-kit/types';
 import { numOf, type Anim } from './kit';
 import { clamp, clamp01, deg, make, minus, r2, range, ring, tiltParam, uni, unit, wrapDeg, type Spec } from './organic';
 import { fillet } from './basic';
@@ -402,27 +402,3 @@ export const speech = make(bubbleSpec());
 export const balloon = make(balloonSpec());
 export const pennant = make(pennantSpec());
 export const seal = make(sealSpec());
-
-// --- oiseau (V) et œil (amande) : les générateurs animés existants reçoivent leur geste ---
-
-/** Un V : l'envergure couvre le trait ; plus il est creusé, plus les ailes montent (la vue passe de dessous à de face). */
-export function birdFromGesture(ratio: (a: Anim) => number) {
-  return (a: Anim, g: GestureRead) => {
-    const b = g.bounds;
-    const [w, h] = [b.x1 - b.x0, b.y1 - b.y0];
-    const set: Partial<Anim> = { view: r2(clamp01((h / Math.max(1e-9, w) - 0.15) / 0.6)) };
-    const r = ratio({ ...a, ...set });
-    const W = w * 1.05;
-    return { set, box: { x: (b.x0 + b.x1) / 2 - W / 2, y: (b.y0 + b.y1) / 2 - W / r / 2, w: W, h: W / r } };
-  };
-}
-/** Une amande couchée : l'œil couvre sa largeur, et s'ouvre selon sa hauteur. */
-export function eyeFromGesture(ratio: (a: Anim) => number, eyeH: number) {
-  return (a: Anim, g: GestureRead) => {
-    const b = g.bounds;
-    const [w, h] = [b.x1 - b.x0, b.y1 - b.y0];
-    const set: Partial<Anim> = { open: r2(clamp((h / Math.max(1e-9, w)) / eyeH, 0.3, 1)) };
-    const r = ratio({ ...a, ...set });
-    return { set, box: { x: b.x0, y: (b.y0 + b.y1) / 2 - w / r / 2, w, h: w / r } };
-  };
-}

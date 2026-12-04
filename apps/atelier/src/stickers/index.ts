@@ -1,7 +1,7 @@
 import { alpaca } from './alpaca';
 import { arch } from './arch';
-import { circle, diamond, oval, polystar, rounded } from './basic';
-import { blob, drop, half, heart, leaf, moon, parallelogram } from './organic';
+import { circle, diamond, oval, polystar, rounded } from './basic-forms';
+import { blob, drop, half, heart, leaf, moon, parallelogram } from './organic-forms';
 import { arrow, banner, infinity, lightning, road, rule, spiral } from './paths';
 import { cactus, fir, flower, lotus, palm, sun, tree } from './plants';
 import { balloon, cross, pennant, ring_, seal, speech } from './badges';
@@ -27,6 +27,7 @@ import { views } from './turn';
 import { wave as waveStraight, lineOf as waveLine } from './wave';
 
 export * from './kit';
+export * from './bones';
 
 /** Le catalogue des stickers, dans l'ordre du rayon « Animées ». */
 export const GENERATORS: Generator[] = [countdown, bird, propeller, eye, humanoid, alpaca];

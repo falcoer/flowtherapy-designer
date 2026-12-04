@@ -1,5 +1,5 @@
 import { evaluate, type Draws, type Expr, type Vars } from './expr';
-import type { Pt } from './model';
+import type { Pt } from './shape-kit/types';
 import { mix, rng, scatterAlong, seedsOf, type Guide, type Seeds } from './scatter';
 
 /**

@@ -1,10 +1,26 @@
 import { baseOf, BASES, keyFor, showView, viewsOf } from './views';
+import { setHost } from './shape-kit/host';
+import { silhouetteRings, type SilhouetteKind } from './silhouettes';
+import { lettersOf, textCut, textEpoch } from './text';
 import type { Format } from '@ftd/core';
 import { layerBox, type Layer } from './model';
-import { animatorFor, boneCarry, boneFrames, generatorOf, nearestBones, newAnim, spanOf, type Act, type ActState, type Anim, type Bone, type Context, type Generator, type Gesture, type Progress, type Warp } from './stickers';
+import { animatorFor, boneCarry, boneFrames, generatorOf, nearestBones, newAnim, spanOf, type Act, type ActState, type Anim, type Bone, type Context, type GenPart, type Generator, type Gesture, type Progress, type Warp } from './stickers';
 
-export { ANIMATORS, FORM_GENERATORS, SOLID_GENERATORS, GENERATORS, SHAPE_GENERATORS, animatorFor, generatorOf, newAnim, forPart, partLayer, spanOf, valueOf, newRig, jointsText, rigJoints, RIG_BONES, RIG_JOINTS, RIG_NAMES, TEMPLATE_WIDTH, templateOf, templateJoints } from './stickers';
+export { ANIMATORS, FORM_GENERATORS, SOLID_GENERATORS, GENERATORS, SHAPE_GENERATORS, animatorFor, generatorOf, newAnim, forPart, spanOf, valueOf, newRig, jointsText, rigJoints, RIG_BONES, RIG_JOINTS, RIG_NAMES, TEMPLATE_WIDTH, templateOf, templateJoints } from './stickers';
 export type { Act, Anim, Generator, Gesture, Param, Warp } from './stickers';
+
+// l'atelier prête aux formes ce qu'elles ne savent pas faire seules : le texte dans ses polices, les silhouettes fixes
+setHost({ textCut, lettersOf, textEpoch, silhouette: (name) => silhouetteRings(name as SilhouetteKind) });
+
+/** Ce qu'une pièce de forme change sur sa couche, à la pose : fusion, opacité, bords flous, à plat. */
+export function partLayer(p: GenPart): Partial<Layer> {
+  return {
+    ...(p.blend ? { blend: p.blend } : {}),
+    ...(p.opacity !== undefined ? { opacity: p.opacity } : {}),
+    ...(p.blur ? { trim: { blur: p.blur, float: 0, zigzag: 0 } } : {}),
+    ...(p.flat ? { height: 0 } : {}),
+  };
+}
 
 /**
  * Formes animées (stickers) : un générateur reçoit l'avancée de son cycle et rend la découpe de l'objet

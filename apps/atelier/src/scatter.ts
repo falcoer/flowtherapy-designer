@@ -1,4 +1,4 @@
-import type { Pt } from './model';
+import type { Pt } from './shape-kit/types';
 
 /**
  * Répartition le long d'un contour : la brique commune aux semis de tampons, à l'écume de la vague

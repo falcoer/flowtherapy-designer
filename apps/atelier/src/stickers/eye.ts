@@ -1,7 +1,8 @@
-import { eyeFromGesture } from './badges';
+import type { GestureRead } from '../gesture-match';
+import { clamp, r2 } from './organic';
 import polygonClipping from 'polygon-clipping';
 import { ringsToPath } from '../cut';
-import type { Pt } from '../model';
+import type { Pt } from '../shape-kit/types';
 import { cached, numOf, type Anim, type Generator, type Progress, type Warp } from './kit';
 
 // œil : les paupières (en amande, bridées ou rondes), l'iris, la pupille, la paupière du haut et les cils, en pièces solidaires ; deux gestes, le clignement et le regard
@@ -250,3 +251,14 @@ export const eye: Generator = {
   gesture: { input: 'closed', extent: 'inside', rules: ['almond'] },
   fromGesture: (a, g) => eyeFromGesture(eye.ratio, EYE_H)(a, g),
 };
+
+/** Une amande couchée : l'œil couvre sa largeur, et s'ouvre selon sa hauteur. */
+export function eyeFromGesture(ratio: (a: Anim) => number, eyeH: number) {
+  return (a: Anim, g: GestureRead) => {
+    const b = g.bounds;
+    const [w, h] = [b.x1 - b.x0, b.y1 - b.y0];
+    const set: Partial<Anim> = { open: r2(clamp((h / Math.max(1e-9, w)) / eyeH, 0.3, 1)) };
+    const r = ratio({ ...a, ...set });
+    return { set, box: { x: b.x0, y: (b.y0 + b.y1) / 2 - w / r / 2, w, h: w / r } };
+  };
+}

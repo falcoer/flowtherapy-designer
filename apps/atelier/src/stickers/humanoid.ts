@@ -1,7 +1,8 @@
 import polygonClipping, { type Polygon } from 'polygon-clipping';
 import { ringsToPath } from '../cut';
-import type { Pt } from '../model';
-import { cached, frac, numOf, skinWarp, type Anim, type Generator, type Param, type Preset, type Context, type Progress } from './kit';
+import type { Pt } from '../shape-kit/types';
+import { skinWarp } from './bones';
+import { cached, frac, numOf, type Anim, type Generator, type Param, type Preset, type Context, type Progress } from './kit';
 
 /**
  * Humanoïde vu de face : un squelette (tête, épaules, coudes, mains, hanches, genoux, pieds) habillé de chair,
