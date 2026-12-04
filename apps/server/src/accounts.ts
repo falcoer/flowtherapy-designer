@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -15,6 +16,18 @@ import { cleanCatalog, cleanCharte, cleanElementStore, type Charte, cleanUserPre
  */
 
 export type Role = 'owner' | 'editor' | 'viewer';
+/** Ce qu'un jeton personnel permet : lecture seule pour l'instant (étape 1 du MCP). */
+export type TokenScope = 'read';
+export interface TokenInfo {
+  id: string;
+  team: string;
+  name: string;
+  scope: TokenScope;
+  created: string;
+  used?: string;
+}
+const MAX_TOKENS = 10;
+const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 export const ROLES: readonly Role[] = ['owner', 'editor', 'viewer'];
 
 export interface Team {
@@ -423,6 +436,10 @@ export class Accounts {
         email TEXT NOT NULL, emoji TEXT NOT NULL, at TEXT NOT NULL,
         PRIMARY KEY (message, email, emoji)
       );
+      CREATE TABLE IF NOT EXISTS tokens (
+        id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, email TEXT NOT NULL, team TEXT NOT NULL,
+        name TEXT NOT NULL, scope TEXT NOT NULL, created TEXT NOT NULL, used TEXT
+      );
     `);
     // colonnes ajoutées après coup : fiche d'activité, logo, photo de profil
     this.addColumn('teams', 'profile', 'TEXT');
@@ -481,7 +498,7 @@ export class Accounts {
   /** Supprime l'équipe et tout ce que la base en garde : membres, campagnes, votes, messages (et leurs réactions). */
   deleteTeam(id: string) {
     if (!this.team(id)) throw new Error('Équipe introuvable');
-    for (const sql of ['DELETE FROM votes WHERE team = ?', 'DELETE FROM messages WHERE team = ?', 'DELETE FROM campaigns WHERE team = ?', 'DELETE FROM members WHERE team = ?', 'DELETE FROM teams WHERE id = ?'])
+    for (const sql of ['DELETE FROM votes WHERE team = ?', 'DELETE FROM tokens WHERE team = ?', 'DELETE FROM messages WHERE team = ?', 'DELETE FROM campaigns WHERE team = ?', 'DELETE FROM members WHERE team = ?', 'DELETE FROM teams WHERE id = ?'])
       this.db.prepare(sql).run(id);
   }
 
@@ -687,6 +704,46 @@ export class Accounts {
         .prepare('SELECT t.id, t.name, t.created, m.role FROM members m JOIN teams t ON t.id = m.team WHERE m.email = ? ORDER BY m.invited, t.name')
         .all(normEmail(email)) as Row[]
     ).map((r) => ({ id: String(r.id), name: String(r.name), created: String(r.created), role: r.role as Role }));
+  }
+
+  // --- jetons personnels : Claude (MCP) agit au nom d'un membre, dans une activité ---
+
+  /** Crée un jeton ; sa valeur n'est donnée qu'une fois (seule son empreinte est gardée). */
+  createToken(email: string, team: string, name: string, scope: TokenScope = 'read'): { token: string; info: TokenInfo } {
+    const e = normEmail(email);
+    if (this.tokens(e).length >= MAX_TOKENS) throw new Error(`Au plus ${MAX_TOKENS} jetons : retire d'abord un ancien`);
+    const id = randomBytes(6).toString('hex');
+    const token = `ftd_${randomBytes(24).toString('base64url')}`;
+    const created = new Date().toISOString();
+    const label = str(name, 60) || 'Claude';
+    this.db.prepare('INSERT INTO tokens (id, hash, email, team, name, scope, created) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, tokenHash(token), e, team, label, scope, created);
+    return { token, info: { id, team, name: label, scope, created } };
+  }
+
+  /** Jetons d'une personne (sans leur valeur). */
+  tokens(email: string): TokenInfo[] {
+    return (this.db.prepare('SELECT id, team, name, scope, created, used FROM tokens WHERE email = ? ORDER BY created').all(normEmail(email)) as Row[]).map((r) => ({
+      id: String(r.id),
+      team: String(r.team),
+      name: String(r.name),
+      scope: r.scope as TokenScope,
+      created: String(r.created),
+      ...(r.used ? { used: String(r.used) } : {}),
+    }));
+  }
+
+  revokeToken(email: string, id: string): boolean {
+    return this.db.prepare('DELETE FROM tokens WHERE id = ? AND email = ?').run(id, normEmail(email)).changes > 0;
+  }
+
+  /** À qui appartient ce jeton (et note son usage, à la minute près). */
+  tokenOwner(token: string): { id: string; email: string; team: string; scope: TokenScope } | null {
+    if (!/^ftd_[\w-]{20,64}$/.test(token)) return null;
+    const r = this.db.prepare('SELECT id, email, team, scope, used FROM tokens WHERE hash = ?').get(tokenHash(token)) as Row | undefined;
+    if (!r) return null;
+    const now = new Date().toISOString();
+    if (!r.used || String(r.used).slice(0, 16) !== now.slice(0, 16)) this.db.prepare('UPDATE tokens SET used = ? WHERE id = ?').run(now, String(r.id));
+    return { id: String(r.id), email: String(r.email), team: String(r.team), scope: r.scope as TokenScope };
   }
 
   roleIn(team: string, email: string): Role | undefined {

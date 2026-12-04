@@ -58,6 +58,9 @@ declare module 'fastify' {
 }
 
 const SESSION = 'ftd_session';
+/** Cookie de session, pour une page ouverte par le serveur lui-même au nom d'une personne (rendu pour Claude). */
+export const SESSION_COOKIE = SESSION;
+export const sessionValue = (user: SessionUser, secret: string, minutes = 30) => sign({ ...user, exp: Date.now() + minutes * 60_000 }, secret);
 const PENDING = 'ftd_oidc';
 const SESSION_DAYS = 30;
 
@@ -201,7 +204,8 @@ export function registerAuth(app: FastifyInstance, cfg: AuthConfig, hooks: AuthH
     const user = verify<SessionUser>(readCookie(req, SESSION), cfg.sessionSecret);
     if (user) req.user = { email: user.email, name: user.name };
     const path = req.url.split('?')[0]!;
-    if (req.user || path.startsWith('/auth/') || path === '/api/health' || isIconPath(path)) return;
+    // /mcp : Claude entre avec un jeton personnel, vérifié par le serveur MCP lui-même
+    if (req.user || path.startsWith('/auth/') || path === '/api/health' || path === '/mcp' || isIconPath(path)) return;
     if (path.startsWith('/api/') || path.startsWith('/files/') || path.startsWith('/cache/')) {
       return reply.code(401).send({ error: 'Connexion requise', login: '/auth/login' });
     }

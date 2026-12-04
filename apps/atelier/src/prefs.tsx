@@ -5,6 +5,7 @@ import { MarkLegend } from './marks-ui';
 import { PointGrids } from './anchor-ui';
 import { FRAME_TITLES, ANCHOR_FRAMES, type AnchorFrame } from '@ftd/core';
 import { DENSITY_STEPS, type AnchorExtras } from './model';
+import { ClaudePrefs } from './claude-ui';
 import { setWarpMode, warpGPU, warpMode, type WarpMode } from './warp-gl';
 
 const MARK_GROUPS: Array<[MarkGroup, string]> = [
@@ -18,7 +19,7 @@ const MARK_GROUPS: Array<[MarkGroup, string]> = [
 export type Theme = 'auto' | 'light' | 'dark';
 /** Le doigt : automatique (dessine tant qu'aucun stylet n'est vu), dessine toujours, ou déplace toujours. */
 export type FingerMode = 'auto' | 'draw' | 'move';
-type Tab = 'display' | 'system';
+type Tab = 'display' | 'claude' | 'system';
 
 const MODES: Record<Me['mode'], string> = { compte: 'Compte Google ou Apple', 'mot-de-passe': 'Accès partagé (mot de passe du groupe)', local: 'Poste local' };
 
@@ -184,6 +185,11 @@ export function PrefsPanel(p: {
         <button role="tab" aria-selected={tab === 'display'} className={tab === 'display' ? 'on' : ''} onClick={() => setTab('display')}>
           Affichage
         </button>
+        {!!p.online && !!me && (
+          <button role="tab" aria-selected={tab === 'claude'} className={tab === 'claude' ? 'on' : ''} onClick={() => setTab('claude')}>
+            Claude
+          </button>
+        )}
         {showSystem && (
           <button role="tab" aria-selected={tab === 'system'} className={tab === 'system' ? 'on' : ''} onClick={() => setTab('system')}>
             Système
@@ -342,6 +348,8 @@ export function PrefsPanel(p: {
           </div>
         </div>
       )}
+
+      {tab === 'claude' && <ClaudePrefs />}
 
       {tab === 'system' && (
         <div className="pf-body">

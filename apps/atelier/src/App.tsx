@@ -74,6 +74,7 @@ import { campaignFields, draftFromOperation, fillFields, filledCaption, planCapt
 import { MessagesDialog } from './messages-ui';
 import { FeedButton, FeedDialog, overdueOf, unreadCount } from './feed-ui';
 import { anchorPointOf, anchorsOf, objectGrips, ungrip, compact, setAnchorExtras, cssGradient, DEFAULT_DENSITY, shapeOf, DEFAULT_SHAPE, type GradShape, imageTones, type ImageGuide, DENSITY_STEPS, edgeLines, genPath, marginOf, pinLine, setAnchorDensity, setAnchorFrames, setGuideFrame, hasZone, zoneOf, docMargins, hasMargins, type Pin, type AnchorExtras, type Target as PubTarget, type PaletteMatter, type PaletteEdge } from './model';
+import { docAtTarget } from './doc-views';
 import { isSilhouette, SHAPE_FAMILIES, silhouettePieces, silhouetteRatio, silhouetteRings } from './silhouettes';
 import { Icon } from './icons';
 import { BRUSH_TIPS, TIP_NAMES, isComposite, tipHoverSvg, type BrushTip } from './tips';
@@ -367,18 +368,6 @@ function load(): Doc {
   return blankDoc();
 }
 
-
-/** Le document affiché sur une de ses publications : format, marge du média, couleurs de la variante ; les bords tenus et les pièces solidaires suivent. */
-function docAtTarget(d: Doc, i: number, activity: ActivityProfile | null): Doc {
-  const t = d.targets?.[i];
-  if (!t) return d;
-  const next = docForTarget(d, t, activity);
-  if (d.formatId === t.format && JSON.stringify([docMargins(next), next.zone]) === JSON.stringify([docMargins(d), d.zone])) return { ...next, target: i };
-  setAnchorFrames(d);
-  const links = linkShapes(d, formatOf(d.formatId));
-  setAnchorFrames(next);
-  return { ...holdPins({ ...next, formatId: t.format }, formatOf(t.format), links), target: i };
-}
 
 export function App() {
   const [doc, setDoc] = useState<Doc>(load);

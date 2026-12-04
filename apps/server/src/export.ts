@@ -124,10 +124,15 @@ export class Exporter {
     return rules.join('');
   }
 
-  private launch(): Promise<Browser> {
-    this.browser ??= import('playwright-core').then(({ chromium }) =>
-      chromium.launch({ executablePath: this.opts.chromiumPath, args: ['--no-sandbox'] }),
-    );
+  /** Chromium sans tête, lancé une fois et partagé (exports, rendu des compositions pour Claude). */
+  launch(): Promise<Browser> {
+    this.browser ??= import('playwright-core')
+      .then(({ chromium }) => chromium.launch({ executablePath: this.opts.chromiumPath, args: ['--no-sandbox', '--enable-unsafe-swiftshader'] }))
+      .then((b) => {
+        // Chromium tombé : le prochain appel en relance un
+        b.on('disconnected', () => (this.browser = null));
+        return b;
+      });
     this.browser.catch(() => (this.browser = null));
     return this.browser;
   }
