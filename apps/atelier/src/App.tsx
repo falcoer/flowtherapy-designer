@@ -139,6 +139,7 @@ import {
   invertOf,
   invertMates,
   clippersOf,
+  clippedOrder,
   insideClippers,
   plateCarrier,
   plateFor,
@@ -2974,7 +2975,8 @@ export function App() {
 
   // --- helpers de couches ---
   const layerAt = (x: number, y: number) => {
-    const ord = renderOrder(doc.layers);
+    // les pièces découpées par un masque se dessinent au-dessus de lui : le toucher suit le même ordre
+    const ord = clippedOrder(doc.layers);
     for (let i = ord.length - 1; i >= 0; i--) {
       const l = ord[i]!;
       if (!l.visible || l.front) continue;

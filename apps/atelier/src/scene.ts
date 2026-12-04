@@ -1037,8 +1037,12 @@ export const clipMaskOf = (l: Layer) => !!l.clipMask && !!l.link && l.kind !== '
 export const clippersOf = (l: Layer, layers: Layer[]) =>
   l.link && !clipMaskOf(l) && l.kind !== 'surface' ? layers.filter((x) => x.link === l.link && x.visible && clipMaskOf(x)) : [];
 /** Le point (x, y) de la page est-il dans la part visible d'une pièce découpée par ses masques ? */
-export const insideClippers = (masks: Layer[], f: Format, x: number, y: number, rings: (m: Layer) => Ring[]) =>
-  masks.some((m) => (invertOf(m) ? x >= 0 && y >= 0 && x <= f.width && y <= f.height && !insideRings(rings(m), x, y) : insideRings(rings(m), x, y)));
+export const insideClippers = (masks: Layer[], f: Format, x: number, y: number, rings: (m: Layer) => Ring[]) => {
+  if (masks.some((m) => !invertOf(m) && insideRings(rings(m), x, y))) return true;
+  // les masques inversés d'un ensemble ne font qu'une plaque, percée de toutes leurs fenêtres
+  const inv = masks.filter(invertOf);
+  return inv.length > 0 && x >= 0 && y >= 0 && x <= f.width && y <= f.height && !inv.some((m) => insideRings(rings(m), x, y));
+};
 
 /** Ensemble découpé : ses masques (dans l'ordre du dessin) et les pièces qu'ils découpent. */
 interface ClipSet {
@@ -1098,7 +1102,7 @@ function drawClipSet(ctx: CanvasRenderingContext2D, g: ClipSet, doc: Doc, f: For
  * Masques de découpe de la page : l'ordre de dessin où chaque masque perd son bord et sa lueur (reportés au-dessus
  * des pièces découpées), suivi d'une marque qui pose son ensemble découpé ; les pièces découpées en sont retirées.
  */
-function clipOrder(order: Layer[], layers: Layer[]): { order: Layer[]; sets: Map<string, ClipSet> } {
+function clipOrder(order: Layer[], layers: Layer[], hit = false): { order: Layer[]; sets: Map<string, ClipSet> } {
   const sets = new Map<string, ClipSet>();
   if (!order.some(clipMaskOf)) return { order, sets };
   const byLink = new Map<string, ClipSet>();
@@ -1119,8 +1123,12 @@ function clipOrder(order: Layer[], layers: Layer[]): { order: Layer[]; sets: Map
       continue;
     }
     if (g.mates.includes(l)) continue;
-    out.push(g.masks.includes(l) ? { ...l, border: undefined, glow: undefined } : l);
+    out.push(g.masks.includes(l) && !hit ? { ...l, border: undefined, glow: undefined } : l);
     if (l === g.masks[g.masks.length - 1]) {
+      if (hit) {
+        out.push(...g.mates);
+        continue;
+      }
       const id = CLIP_MARK + l.link;
       sets.set(id, g);
       out.push({ ...l, id });
@@ -1128,6 +1136,9 @@ function clipOrder(order: Layer[], layers: Layer[]): { order: Layer[]; sets: Map
   }
   return { order: out, sets };
 }
+
+/** Ordre de dessin tel que la page le montre, masques de découpe compris : les pièces découpées juste au-dessus du dernier masque de leur ensemble (pour le toucher). */
+export const clippedOrder = (layers: Layer[]) => clipOrder(renderOrder(layers), layers, true).order;
 
 export function drawLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: DrawOptions) {
   // les formes qui suivent la lumière la lisent ici, le temps de ce dessin : un rendu hors de la page (vignette, export)
