@@ -120,6 +120,7 @@ const HINTS: Record<string, [string, string]> = {
   plexi: ['', 'transparent, couleur franche'],
   ice: ['', 'givrée, fêlures'],
   smoke: ['', 'volutes, on voit à travers'],
+  haze: ['', 'de la brume au nuage, volume éclairé'],
   hologram: ['', 'irisé, lignes de balayage'],
   greyboard: ['', 'carton compact gris, fibres serrées'],
   bristol: ['', 'papier blanc lisse, grain léger'],
