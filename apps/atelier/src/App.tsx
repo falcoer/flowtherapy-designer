@@ -139,6 +139,8 @@ import {
   invertOf,
   invertMates,
   clippersOf,
+  clipMaskOf,
+  holeMaskOf,
   clippedOrder,
   insideClippers,
   plateCarrier,
@@ -2993,7 +2995,8 @@ export function App() {
       if (clippers.length && !insideClippers(clippers, f, x, y, (m) => maskRings(m, f))) continue;
       // le bord ajouté (contour d'un titre…) fait partie de l'objet : le toucher le choisit
       const out = l.kind === 'surface' ? 0 : borderOut(l, f);
-      if (insideRings(rings, x, y) || (out > 0 && nearRings(rings, x, y, out))) return l;
+      // un masque qui perce n'a pas de surface : seul son bord se touche
+      if ((!(clipMaskOf(l) && holeMaskOf(l)) && insideRings(rings, x, y)) || (out > 0 && nearRings(rings, x, y, out))) return l;
     }
     return null;
   };

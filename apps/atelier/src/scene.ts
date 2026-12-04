@@ -1038,11 +1038,17 @@ export const clippersOf = (l: Layer, layers: Layer[]) =>
   l.link && !clipMaskOf(l) && l.kind !== 'surface' ? layers.filter((x) => x.link === l.link && x.visible && clipMaskOf(x)) : [];
 /** Le point (x, y) de la page est-il dans la part visible d'une pièce découpée par ses masques ? */
 export const insideClippers = (masks: Layer[], f: Format, x: number, y: number, rings: (m: Layer) => Ring[]) => {
-  if (masks.some((m) => !invertOf(m) && insideRings(rings(m), x, y))) return true;
+  // percer : la découpe troue les pièces
+  if (masks.some((m) => holeMaskOf(m) && insideRings(rings(m), x, y))) return false;
+  const keep = masks.filter((m) => !holeMaskOf(m));
+  if (!keep.length) return true;
+  if (keep.some((m) => !invertOf(m) && insideRings(rings(m), x, y))) return true;
   // les masques inversés d'un ensemble ne font qu'une plaque, percée de toutes leurs fenêtres
-  const inv = masks.filter(invertOf);
+  const inv = keep.filter(invertOf);
   return inv.length > 0 && x >= 0 && y >= 0 && x <= f.width && y <= f.height && !inv.some((m) => insideRings(rings(m), x, y));
 };
+/** Masque qui perce : sa découpe troue les autres pièces de l'ensemble, lui-même ne se dessine pas. */
+export const holeMaskOf = (l: Layer) => l.clipMask === 'hole';
 
 /** Ensemble découpé : ses masques (dans l'ordre du dessin) et les pièces qu'ils découpent. */
 interface ClipSet {
@@ -1068,23 +1074,31 @@ function drawClipSet(ctx: CanvasRenderingContext2D, g: ClipSet, doc: Doc, f: For
   depth++;
   try {
     drawLayers(bx, { ...doc, layers: g.mates }, f, { ...o, focus: undefined });
+    const keep = g.masks.filter((k) => !holeMaskOf(k));
+    const holes = g.masks.filter(holeMaskOf);
     bx.save();
-    bx.globalCompositeOperation = 'destination-in';
-    if (g.masks.length === 1) {
-      bx.fillStyle = '#000';
-      bx.fill(maskPath2D(g.masks[0]!, f), 'evenodd');
-    } else {
+    bx.fillStyle = '#000';
+    if (keep.length === 1) {
+      bx.globalCompositeOperation = 'destination-in';
+      bx.fill(maskPath2D(keep[0]!, f), 'evenodd');
+    } else if (keep.length > 1) {
       const m = (clipMaskBuffers[depth - 1] ??= document.createElement('canvas'));
       m.width = W;
       m.height = H;
       const mx = m.getContext('2d')!;
       mx.setTransform(ctx.getTransform());
       mx.fillStyle = '#000';
-      for (const k of g.masks) mx.fill(maskPath2D(k, f), 'evenodd');
+      for (const k of keep) mx.fill(maskPath2D(k, f), 'evenodd');
+      bx.save();
+      bx.globalCompositeOperation = 'destination-in';
       bx.setTransform(1, 0, 0, 1, 0, 0);
       bx.drawImage(m, 0, 0);
+      bx.restore();
       m.width = 0;
     }
+    // percer : chaque découpe troue les pièces
+    bx.globalCompositeOperation = 'destination-out';
+    for (const k of holes) bx.fill(maskPath2D(k, f), 'evenodd');
     bx.restore();
     // bord et lueur des masques : par-dessus les pièces découpées, le long de la découpe
     const edged = g.masks.filter((k) => (k.border && k.border.width > 0) || k.glow);
@@ -1105,6 +1119,8 @@ function drawClipSet(ctx: CanvasRenderingContext2D, g: ClipSet, doc: Doc, f: For
 function clipOrder(order: Layer[], layers: Layer[], hit = false): { order: Layer[]; sets: Map<string, ClipSet> } {
   const sets = new Map<string, ClipSet>();
   if (!order.some(clipMaskOf)) return { order, sets };
+  // un masque qui perce sans pièce à trouer ne garde que son bord et sa lueur
+  const bare = (l: Layer) => (!hit && clipMaskOf(l) && holeMaskOf(l) ? { ...l, hollow: true, height: 0, extrude: 0 } : l);
   const byLink = new Map<string, ClipSet>();
   for (const l of order) {
     if (!l.link) continue;
@@ -1114,16 +1130,18 @@ function clipOrder(order: Layer[], layers: Layer[], hit = false): { order: Layer
     if (!g) byLink.set(l.link, (g = { masks: order.filter((x) => masks.includes(x)), mates: [] }));
     g.mates.push(l);
   }
-  if (!byLink.size) return { order, sets };
+  if (!byLink.size) return { order: order.map(bare), sets };
   const out: Layer[] = [];
   for (const l of order) {
     const g = l.link ? byLink.get(l.link) : undefined;
     if (!g) {
-      out.push(l);
+      out.push(bare(l));
       continue;
     }
     if (g.mates.includes(l)) continue;
-    out.push(g.masks.includes(l) && !hit ? { ...l, border: undefined, glow: undefined } : l);
+    // un masque qui perce ne se dessine pas (son bord et sa lueur passent avec l'ensemble découpé)
+    if (!g.masks.includes(l) || hit) out.push(l);
+    else if (!holeMaskOf(l)) out.push({ ...l, border: undefined, glow: undefined });
     if (l === g.masks[g.masks.length - 1]) {
       if (hit) {
         out.push(...g.mates);

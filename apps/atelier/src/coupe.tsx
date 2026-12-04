@@ -675,12 +675,16 @@ export function CoupePanel({
   // surface inversée (masque) : la surface couvre la page, la découpe devient une fenêtre
   const inverted = !!l.invert && !hollow && (l.kind === 'shape' || l.kind === 'text' || l.kind === 'photo');
   const setInvert = (on: boolean) => {
-    patch({ invert: on || undefined, ...(on ? { hollow: undefined } : {}) });
+    patch({ invert: on || undefined, ...(on ? { hollow: undefined, ...(l.clipMask === 'hole' ? { clipMask: true as const } : {}) } : {}) });
     onToast(on ? 'Surface inversée : elle couvre la page, la découpe devient une fenêtre' : 'Surface remise dans la découpe', true);
   };
   // masque de découpe : l'objet découpe les autres pièces de son ensemble
   const mates = l.link && l.kind !== 'surface' ? doc.layers.filter((x) => x.link === l.link && x.id !== l.id).length : 0;
-  const setClipMask = (on: boolean) => {
+  const setClipMask = (on: boolean | 'hole') => {
+    if (on === 'hole') {
+      patch({ clipMask: 'hole', invert: undefined });
+      return onToast('Percer : la découpe troue les autres pièces de l’ensemble', true);
+    }
     patch({ clipMask: on || undefined });
     onToast(on ? (l.invert ? 'Masque de découpe : l’ensemble ne se voit plus que hors de la fenêtre' : 'Masque de découpe : l’ensemble ne se voit plus que dans cet objet') : 'Masque de découpe retiré', true);
   };
@@ -763,6 +767,13 @@ export function CoupePanel({
             <span>Masque de découpe</span>
             <input type="checkbox" checked={!!l.clipMask} onChange={(e) => setClipMask(e.target.checked)} />
             <output>{l.clipMask ? 'oui' : 'non'}</output>
+          </label>
+        )}
+        {mates > 0 && l.clipMask && (
+          <label className="cp-row" title="Percer : la découpe de cet objet troue les autres pièces de l’ensemble, qui laissent voir ce qui est dessous (le ciel, le fond). L’objet lui-même ne se dessine plus, seuls son bord et sa lueur restent.">
+            <span>Percer</span>
+            <input type="checkbox" checked={l.clipMask === 'hole'} onChange={(e) => setClipMask(e.target.checked ? 'hole' : true)} />
+            <output>{l.clipMask === 'hole' ? 'oui' : 'non'}</output>
           </label>
         )}
         {l.molded && unmold && (
