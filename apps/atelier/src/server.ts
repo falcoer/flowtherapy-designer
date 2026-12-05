@@ -423,6 +423,7 @@ export const postizSync = () => call<{ changed: number; campaigns?: Campaign[] }
 export const fetchPostizConfig = () => call<{ url: string; keySet: boolean }>('/api/postiz/config');
 export const savePostizConfig = (c: { url?: string; key?: string | null }) =>
   call<{ url: string; keySet: boolean }>('/api/postiz/config', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(c) });
+export const fetchGabarits = () => call<{ gabarits: import('@ftd/core').Gabarit[] }>('/api/gabarits').then((r) => r.gabarits);
 export const fetchElements = () => call<ElementStore>('/api/elements');
 export const saveElements = (e: ElementStore) => call<{ elements: ElementStore }>('/api/elements', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(e) });
 export const fetchMyPresets = () => call<UserPresets>('/api/me/presets');

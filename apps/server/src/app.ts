@@ -491,6 +491,13 @@ export async function buildApp(opts: AppOptions) {
     app.addHook('onClose', async () => clearInterval(timer));
   }
   // --- fiches des éléments : copies et fiches cachées, réglées par les administrateurs ---
+  // --- gabarits de mise en page : ceux du site (administrateurs), puis ceux de la marque ---
+  app.get('/api/gabarits', async (req) => ({ gabarits: accounts.gabarits(req.team?.id) }));
+  app.put<{ Params: { id: string }; Body: Record<string, unknown> }>('/api/gabarits/:id', { preHandler: adminOnly }, async (req) => ({
+    ok: true,
+    gabarit: accounts.putGabarit({ ...req.body, id: req.params.id, scope: 'global', team: undefined }, req.user?.email),
+  }));
+  app.delete<{ Params: { id: string } }>('/api/gabarits/:id', { preHandler: adminOnly }, async (req) => (accounts.deleteGabarit(req.params.id), { ok: true }));
   app.get('/api/elements', async () => accounts.elements());
   app.put<{ Body: unknown }>('/api/elements', { preHandler: adminOnly }, async (req) => ({ ok: true, elements: accounts.setElements(req.body, req.user?.email) }));
 

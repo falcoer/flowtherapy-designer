@@ -1,4 +1,6 @@
 import { ViewRow } from './views-ui';
+import type { SlotChoice } from './gabarits-ui';
+import type { ZoneRole } from '@ftd/core';
 import { CharteBadge, CharteField, charteAttrs } from './charte-ui';
 import type { Format } from '@ftd/core';
 import { cloneElement, useEffect, useRef, useState } from 'react';
@@ -302,6 +304,7 @@ const tabOfSec = (sec?: Section): AttrTab => (sec === 'support' || sec === 'coat
  */
 export function CoupePanel({
   rename,
+  slot,
   objTools,
   patchText,
   unmold,
@@ -338,6 +341,8 @@ export function CoupePanel({
   objTools?: React.ReactNode;
   /** Renomme l'objet (le nom se lit dans le pad Objet). */
   rename?: (name: string) => void;
+  /** Emplacement du gabarit de la publication (absent sans gabarit) : les choix, le rôle actuel ou deviné, le changer. */
+  slot?: { choices: SlotChoice[]; value: ZoneRole | null; set: (role: ZoneRole | null) => void };
   /** Retouche du texte (police, graisse) : les lettres gardent leur place sur la page. */
   patchText?: (next: Partial<TextStyle>, history: boolean) => void;
   /** Retire le modelage : la forme, le texte ou le cadre d'origine reviennent. */
@@ -727,6 +732,19 @@ export function CoupePanel({
                 {objTools}
               </span>
             )}
+          </label>
+        )}
+        {slot && (
+          <label className="cp-row ap-slot" title="Emplacement du gabarit">
+            <span>Emplacement</span>
+            <select value={slot.value ?? ''} onChange={(e) => slot.set((e.target.value || null) as ZoneRole | null)} aria-label="Emplacement du gabarit">
+              {slot.choices.map((c) => (
+                <option key={c.role ?? 'libre'} value={c.role ?? ''} disabled={c.off}>
+                  {c.label}
+                  {c.taken ? ` ⇄ ${c.taken}` : ''}
+                </option>
+              ))}
+            </select>
           </label>
         )}
         <label className="cp-row" title="Proportions libres : la boîte s’étire sans garder le rapport largeur / hauteur.">

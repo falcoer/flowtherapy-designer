@@ -3984,3 +3984,23 @@ body[data-charte-drag='textStyle'] [data-charte-kind='textStyle'] { box-shadow: 
 .fa-value input { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 6px; border: 1px solid #ff9419; background: transparent; color: inherit; font: inherit; }
 .fa-value button { padding: 0 10px; border-radius: 6px; border: 0; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
 .fa-value button:disabled { opacity: 0.4; }
+
+/* --- mise en page : pastille du fil d'Ariane, tiroir des gabarits, emplacement --- */
+.crumb.crumb-layout { margin-left: 6px; padding: 0 9px; border-radius: 17px; clip-path: none; flex: none; color: var(--muted); }
+.crumb.crumb-layout.set { color: var(--text, inherit); }
+.crumb.crumb-layout + .crumb-charte { margin-left: 4px; }
+.gb-crumb-icon { display: block; }
+.gb-drawer .ch-title small { font-weight: 500; margin-left: 4px; }
+.gb-sp { flex: 1; }
+.gb-help { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.35; }
+.gb-list { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: thin; padding: 2px 2px 4px; }
+.gb-item { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; border: 0; background: transparent; padding: 5px; border-radius: 10px; font-size: 11px; color: var(--muted); }
+.gb-item.on { background: var(--line); color: var(--text, inherit); font-weight: 600; box-shadow: 0 0 0 1.5px currentColor; }
+.gb-thumb { display: block; color: inherit; }
+.gb-none { width: 40px; height: 64px; display: grid; place-items: center; border: 1px dashed currentColor; border-radius: 3px; font-size: 18px; opacity: 0.6; }
+.gb-params { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gb-range { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.gb-range input { width: 110px; }
+.gb-new { color: #c2410c; }
+.ap-pane .ap-generic .ap-attrs .cp-row.ap-slot { grid-template-columns: auto minmax(110px, 1fr); gap: 8px; }
+.ap-pane .ap-generic .ap-attrs .cp-row.ap-slot select { appearance: auto; min-width: 0; width: 100%; height: 28px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--chrome-solid); color: var(--ink); font: inherit; font-size: 13px; box-shadow: none; }

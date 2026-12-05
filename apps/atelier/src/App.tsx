@@ -56,7 +56,7 @@ import { ActivityMark, ActivityMenu, UserButton, UserMenu } from './activity';
 import { CatalogPanel } from './catalog-ui';
 import { campaignPatch, fieldSource, shownStale, withShown } from './fields';
 import { FieldsCtx, type FieldsEnv } from './fields-ui';
-import { createTeam, switchTeam, fetchActivity, fetchCatalog, fetchElements, fetchMyPresets, saveMyPresets, type ActivityEvent, copyAtelier, createCampaign, retitleAtelier, fetchMe, fetchProfile, listAteliers, listCampaigns, palettesOf, updateCampaign, deleteCampaign, saveProfile, voteAtelier, type Campaign, type CampaignInput, type Operation, newAtelierId, proposeAtelier, readAtelier, removeAtelier, reviewAtelier, saveAtelier, serverOnline, addOrientedToLibrary, postizSync, type PlanItem, thumbUrl, type ActivityProfile, type AtelierMeta, type Me, type Palette } from './server';
+import { createTeam, switchTeam, fetchActivity, fetchCatalog, fetchElements, fetchGabarits, fetchMyPresets, saveMyPresets, type ActivityEvent, copyAtelier, createCampaign, retitleAtelier, fetchMe, fetchProfile, listAteliers, listCampaigns, palettesOf, updateCampaign, deleteCampaign, saveProfile, voteAtelier, type Campaign, type CampaignInput, type Operation, newAtelierId, proposeAtelier, readAtelier, removeAtelier, reviewAtelier, saveAtelier, serverOnline, addOrientedToLibrary, postizSync, type PlanItem, thumbUrl, type ActivityProfile, type AtelierMeta, type Me, type Palette } from './server';
 import { brandCharte, charteStack, docMode, freezeDoc, linkRoles, staleLinks, syncDoc, unfreezeDoc } from './charte';
 import { detachField, dropOnField, FIELD_NAMES, hasField, liftField, revertOnField, usedTokens, type UiField } from './charte-fields';
 import { FAM_KEY, FAMILIES, PaletteBar, readKey, writeKey, type Family } from './palette-bar';
@@ -153,6 +153,8 @@ import {
   tracePath,
 } from './scene';
 import { ramifyHit } from './ramify';
+import { LayoutDrawer, applyGabarit, assignSlot, drawZones, itemsOf, layoutOf, slotChoices, withLayoutRef, zoneAt } from './gabarits-ui';
+import { SEED_GABARITS, SINGLE_ROLES, guessRoles, ROLE_NAMES, type Gabarit, type GabaritParams, type ZoneRole } from '@ftd/core';
 
 /** Taille d'un choix dans le barillet du pad Objet. */
 const PAD_ITEM = 44;
@@ -526,6 +528,11 @@ export function App() {
         () => {},
       );
   }, [online]);
+  // gabarits de mise en page : en base (ceux de départ hors ligne)
+  const [gabarits, setGabarits] = useState<Gabarit[]>(SEED_GABARITS);
+  useEffect(() => {
+    if (online) fetchGabarits().then((g) => g.length && setGabarits(g), () => {});
+  }, [online]);
   // fiches des éléments : celles d'origine, plus les copies des gérants (Configuration globale › Éléments)
   const [elStore, setElStore] = useState<ElementStore | null>(null);
   useEffect(() => {
@@ -848,7 +855,10 @@ export function App() {
       setAnchorFrames(next);
       const held = d.formatId === t.format ? holdPins(next, formatOf(t.format), links) : holdPins({ ...next, formatId: t.format }, formatOf(t.format), links);
       const cur = d.targets?.length ? (d.target ?? 0) : 0;
-      const targets = d.targets?.length ? d.targets.map((x, j) => (j === cur ? { ...t } : x)) : [{ ...t }];
+      // le gabarit de la publication reste le sien (réglages, variante ou format changés)
+      const lay = t.layout ?? layoutOf(d);
+      const t2 = lay ? { ...t, layout: lay } : { ...t };
+      const targets = d.targets?.length ? d.targets.map((x, j) => (j === cur ? t2 : x)) : [t2];
       return { ...held, targets, target: cur };
     });
   };
@@ -1006,6 +1016,8 @@ export function App() {
     ...(doc.zone ? { zone: doc.zone } : {}),
     ...(activeTarget?.width && activeTarget.format === doc.formatId ? { width: activeTarget.width } : {}),
     ...(activeTarget?.name ? { name: activeTarget.name } : {}),
+    // le gabarit suit la publication quand on change sa variante ou son format (celui du document devient celui de la première)
+    ...((activeTarget?.layout ?? doc.layout) ? { layout: activeTarget?.layout ?? doc.layout } : {}),
   };
 
   // --- export ---
@@ -1929,14 +1941,19 @@ export function App() {
   // transformation page → écran (pixels CSS)
   // sous la barre, les onglets des publications (et sur téléphone la pastille annuler/rétablir) : la page se place dessous
   const top = rendu ? 0 : TOP;
-  const fit = Math.min((vp.w - (rendu ? 24 : vp.w < 560 ? 84 : 150)) / f.width, (vp.h - top - 24) / f.height);
+  // mise en page : le tiroir des gabarits du fil d'Ariane (à la place de la charte) ; ouvert, la page entière tient au-dessus de lui
+  const [layoutOpen, setLayoutOpen] = useState(false);
+  /** Hauteur du tiroir de la charte (ou de la mise en page), pour poser l'onglet des attributs au-dessus. */
+  const [charteH, setCharteH] = useState(0);
+  const below = layoutOpen ? charteH : 0;
+  const fit = Math.min((vp.w - (rendu ? 24 : vp.w < 560 ? 84 : 150)) / f.width, (vp.h - top - below - 24) / f.height);
   const viewMatrix = (v: View) =>
     new DOMMatrix()
-      .translate(vp.w / 2 + v.px, top + (vp.h - top) / 2 + v.py)
+      .translate(vp.w / 2 + v.px, top + (vp.h - top - below) / 2 + v.py)
       .rotate((v.rot * 180) / Math.PI)
       .scale(fit * v.zoom)
       .translate(-f.width / 2, -f.height / 2);
-  const matrix = useMemo(() => viewMatrix(view), [vp, view, fit, f, top]);
+  const matrix = useMemo(() => viewMatrix(view), [vp, view, fit, f, top, below]);
   /**
    * Pendant le geste à deux doigts, l'image déjà peinte est seulement déplacée (transformation CSS,
    * faite par la carte graphique) ; la page n'est repeinte qu'au lâcher, à la nouvelle vue.
@@ -2836,6 +2853,12 @@ export function App() {
     }
     // ancrages pendant un déplacement, et tant que le réglage d'ancrage est ouvert :
     // chaque point et chaque ligne a sa couleur caractéristique (marks.ts)
+    // emplacements du gabarit : tiroir de la mise en page ouvert, ou un objet déplacé (celui visé ressort)
+    if (layoutG && (layoutOpen || L.kind === 'move')) {
+      const mv = L.kind === 'move' ? doc.layers.find((x) => x.id === L.layer) : undefined;
+      const mb = mv && layerBox(mv, f);
+      drawZones(ctx, layoutG, layoutRef?.p, f, px, mv && mb ? zoneAt(layoutG, layoutRef?.p, f, mv.kind, mb.cx, mb.cy) : undefined);
+    }
     if (L.kind === 'move' || L.kind === 'resize' || bubble === 'format' || guidesOn.on) {
       ctx.save();
       ctx.globalAlpha = 0.7;
@@ -3055,7 +3078,7 @@ export function App() {
     // la copie d'un sticker en pièces est un autre sticker : ses pièces se règlent entre elles, pas avec l'original
     const sets = new Map<string, string>();
     const reset = (a: Layer['anim']) => (a && typeof a.set === 'string' ? { anim: { ...a, set: sets.get(a.set) ?? (sets.set(a.set, uid()), sets.get(a.set)!) } } : {});
-    const copies = group.map((g) => ({ ...structuredClone(g), id: ids.get(g.id)!, name: `${g.name} (copie)`, dx: g.dx + 0.03, dy: g.dy + 0.03, pins: undefined, link: g.link ? links.get(g.link) : undefined, ...reset(g.anim) }));
+    const copies = group.map((g) => ({ ...structuredClone(g), id: ids.get(g.id)!, name: `${g.name} (copie)`, dx: g.dx + 0.03, dy: g.dy + 0.03, pins: undefined, role: undefined, link: g.link ? links.get(g.link) : undefined, ...reset(g.anim) }));
     update((d) => {
       const at = Math.max(...group.map((g) => d.layers.findIndex((x) => x.id === g.id)));
       const layers = [...d.layers];
@@ -4548,7 +4571,14 @@ export function App() {
               .filter(([, v]) => v)
               .map(([k, v]) => ({ left: 'gauche', right: 'droite', top: 'haut', bottom: 'bas' })[k] + (v === 'margin' ? ' (marge)' : v === 'zone' ? ' (zone d’intérêt)' : ''))
           : [];
-        setToast(pins.length ? `Tenu au bord ${pins.join(', ')}` : L.snap ? `Ancré sur ${l.anchor.point}` : `Près de ${l.anchor.point}`);
+        // gabarit : l'objet lâché dans un emplacement en prend le rôle ; sorti de tous, il devient libre
+        const lb = layerBox(l, f);
+        const zr = layoutG ? (zoneAt(layoutG, layoutRef?.p, f, l.kind, lb.cx, lb.cy) ?? null) : undefined;
+        const busy = !!zr && SINGLE_ROLES.includes(zr) && doc.layers.some((x) => x.id !== l.id && x.role === zr);
+        if (zr !== undefined && !busy && zr !== (l.role ?? null)) {
+          setDoc((d) => ({ ...d, layers: d.layers.map((x) => (x.id === l.id ? { ...x, role: zr } : x)) }));
+          setToast(zr ? `Emplacement : ${ROLE_NAMES[zr]}` : 'Hors des emplacements : libre');
+        } else setToast(pins.length ? `Tenu au bord ${pins.join(', ')}` : L.snap ? `Ancré sur ${l.anchor.point}` : `Près de ${l.anchor.point}`);
       }
     }
     if ((L.kind === 'resize' || L.kind === 'rotate') && L.layer) {
@@ -5740,8 +5770,9 @@ export function App() {
   const [palBar, setPalBar] = useState(false);
   // la charte ou la palette ouvertes (fil d'Ariane compris) ferment aussi le panneau Animation
   useEffect(() => {
-    if (charteOpen || palBar) setAnimPanel(false);
-  }, [charteOpen, palBar]);
+    if (charteOpen || palBar || layoutOpen) setAnimPanel(false);
+    if (charteOpen || palBar) setLayoutOpen(false);
+  }, [charteOpen, palBar, layoutOpen]);
   const [palBlocks, setPalBlocks] = useState<ObjetEntry[]>([]);
   const [palFam, setPalFamRaw] = useState<'all' | Family>(() => readKey(FAM_KEY, ['all', ...FAMILIES], 'all'));
   const setPalFam = (f: 'all' | Family) => (setPalFamRaw(f), writeKey(FAM_KEY, f));
@@ -5802,11 +5833,24 @@ export function App() {
     saveCharte(to, out.charte);
     setToast(`${name} appliqué${a.field === 'tint' ? 'e' : ''} à toute la ${to === 'campaign' ? 'campagne' : 'marque'}`);
   };
+  // --- gabarit de la publication affichée : rangement, emplacements ---
+  const layoutRef = layoutOf(doc);
+  const layoutG = layoutRef ? gabarits.find((g) => g.id === layoutRef.id) : undefined;
+  const applyLayout = (g: Gabarit, params: GabaritParams | undefined) => {
+    update((d) => applyGabarit(d, g, params, f, reperes.frame));
+    setToast(`${doc.frozen ? 'Document gelé, rangé quand même' : 'Rangé'} dans « ${g.name} » (annulable)`);
+  };
+  const clearLayout = () => {
+    update((d) => withLayoutRef(d, undefined));
+    setToast('Sans gabarit : les objets restent où ils sont');
+  };
+  const setSlot = (id: string, role: ZoneRole | null) => {
+    update((d) => assignSlot(d, id, role, layoutG, layoutRef?.p, f, reperes.frame));
+    setToast(role ? `Emplacement : ${ROLE_NAMES[role]}` : 'Libre : le gabarit ne le range plus');
+  };
   const charteApi: CharteApi = { res: charteRes, mode: charteMode, guides: doc.guides, layer: sel ?? undefined, advanced: charteFine, campaign: !!docCampaign, brandEdit, act: charteAct };
-  /** Hauteur du tiroir de la charte, pour poser l'onglet des attributs au-dessus. */
-  const [charteH, setCharteH] = useState(0);
   useEffect(() => {
-    if ((!charteOpen && !palBar) || isEdit(tool)) return setCharteH(0);
+    if ((!charteOpen && !palBar && !layoutOpen) || isEdit(tool)) return setCharteH(0);
     let ro: ResizeObserver | null = null;
     const id = requestAnimationFrame(() => {
       const el = document.querySelector('aside.charte-drawer, aside.pal-bar');
@@ -5819,7 +5863,7 @@ export function App() {
       cancelAnimationFrame(id);
       ro?.disconnect();
     };
-  }, [charteOpen, palBar, tool, charteLevel]);
+  }, [charteOpen, palBar, layoutOpen, tool, charteLevel]);
   // tiroir du bas à onglets : la palette (par famille) ou les attributs, jamais les deux empilés
   const palShown = palBar && !isEdit(tool);
   const editOn = isEdit(tool);
@@ -5827,6 +5871,7 @@ export function App() {
     if (!editOn) return;
     setPalBar(false);
     setCharteOpen(false);
+    setLayoutOpen(false);
   }, [editOn]);
   // les blocs de la bibliothèque qui se donnent à un objet (pas les objets à poser)
   useEffect(() => {
@@ -6604,6 +6649,23 @@ export function App() {
                   const cur = space ? campaign : (projects.find((x) => x.id === project?.id)?.campaign ?? campaign);
                   openSpace(cur && campaigns.some((c) => c.id === cur) ? cur : undefined);
                 }}
+                layout={
+                  space
+                    ? undefined
+                    : {
+                        open: layoutOpen,
+                        name: layoutG?.name,
+                        alert: layoutG && layoutRef && layoutG.version > layoutRef.v ? `nouvelle version de « ${layoutG.name} »` : undefined,
+                        toggle: () => {
+                          setPicking(false);
+                          setPalBar(false);
+                          setCharteOpen(false);
+                          // depuis les attributs : on les ferme pour montrer la page et ses emplacements
+                          if (isEdit(tool)) return (setTool('move'), setLayoutOpen(true));
+                          setLayoutOpen((o) => !o);
+                        },
+                      }
+                }
                 charte={
                   space
                     ? undefined
@@ -7084,6 +7146,11 @@ export function App() {
             </button>
           )}
           {/* charte : tiroir du bas ; avec les attributs ouverts, une rangée de bulles posée au-dessus d'eux (on glisse de l'une aux autres) */}
+          {!space && layoutOpen && !charteOpen && !palBar && !isEdit(tool) && (
+            <div className="charte-dock" style={{ bottom: 0 }}>
+              <LayoutDrawer all={gabarits} f={f} current={layoutRef} onApply={applyLayout} onClear={clearLayout} onClose={() => setLayoutOpen(false)} />
+            </div>
+          )}
           {!space && (charteOpen || palBar) && !isEdit(tool) && (
             <div className="charte-dock" style={{ bottom: isEdit(tool) ? bandH : 0 }}>
               {palShown ? (
@@ -7245,6 +7312,11 @@ export function App() {
             <CharteCtx.Provider value={charteApi}>
             <CoupePanel
               rename={(name) => patchLayer(sel.id, { name })}
+              slot={
+                layoutG && sel.kind !== 'surface'
+                  ? { choices: slotChoices(layoutG, sel, doc.layers), value: sel.role !== undefined ? sel.role : (guessRoles(itemsOf(doc.layers, f), f).get(sel.id) ?? null), set: (r) => setSlot(sel.id, r) }
+                  : undefined
+              }
               objTools={
                 <>
                   {eyeBtn}

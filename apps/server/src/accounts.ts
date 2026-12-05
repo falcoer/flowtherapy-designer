@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { PlanPostiz, PostizConfig, PostizTeamState } from './postiz.js';
-import { cleanCatalog, cleanCharte, cleanElementStore, type Charte, cleanUserPresets, type Catalog, type ElementStore, type UserPresets } from '@ftd/core';
+import { SEED_GABARITS, cleanGabarit, type Gabarit, cleanCatalog, cleanCharte, cleanElementStore, type Charte, cleanUserPresets, type Catalog, type ElementStore, type UserPresets } from '@ftd/core';
 
 /**
  * Comptes et équipes : qui peut entrer, dans quelles équipes, avec quel rôle.
@@ -436,6 +436,11 @@ export class Accounts {
         email TEXT NOT NULL, emoji TEXT NOT NULL, at TEXT NOT NULL,
         PRIMARY KEY (message, email, emoji)
       );
+      CREATE TABLE IF NOT EXISTS gabarits (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, family TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'global',
+        team TEXT, data TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
+        created TEXT NOT NULL, updated TEXT NOT NULL, by TEXT
+      );
       CREATE TABLE IF NOT EXISTS tokens (
         id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, email TEXT NOT NULL, team TEXT NOT NULL,
         name TEXT NOT NULL, scope TEXT NOT NULL, created TEXT NOT NULL, used TEXT
@@ -449,6 +454,9 @@ export class Accounts {
     this.addColumn('users', 'picture', 'TEXT');
     // étapes de validation inscrites dans la conversation : proposed | approved | changes
     this.addColumn('messages', 'kind', 'TEXT');
+    // gabarits de départ, versés une fois dans une base qui n'en a aucun
+    const n = this.db.prepare('SELECT COUNT(*) AS n FROM gabarits').get() as Row;
+    if (!Number(n.n)) for (const g of SEED_GABARITS) this.putGabarit(g);
   }
 
   private addColumn(table: string, column: string, type: string) {
@@ -578,6 +586,41 @@ export class Accounts {
       .prepare("INSERT INTO settings (key, value, updated, by) VALUES ('catalog', ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated = excluded.updated, by = excluded.by")
       .run(JSON.stringify(c), new Date().toISOString(), by ?? null);
     return c;
+  }
+
+  /* ---------- gabarits de mise en page ---------- */
+
+  /** Gabarits proposés à une équipe : ceux du site, puis ceux de sa marque. */
+  gabarits(team?: string): Gabarit[] {
+    const rows = this.db.prepare("SELECT data, version, updated, by, scope, team FROM gabarits WHERE scope = 'global' OR team = ? ORDER BY family, scope, name").all(team ?? '') as Row[];
+    const out: Gabarit[] = [];
+    for (const r of rows) {
+      try {
+        out.push(cleanGabarit({ ...JSON.parse(String(r.data)), version: Number(r.version), updated: r.updated, by: r.by ?? undefined, scope: r.scope, team: r.team ?? undefined }));
+      } catch {
+        /* gabarit abîmé : ignoré */
+      }
+    }
+    return out;
+  }
+
+  /** Crée ou remplace un gabarit ; sa version monte à chaque changement (les publications qui l'utilisent se voient proposer la nouvelle). */
+  putGabarit(raw: unknown, by?: string): Gabarit {
+    const g = cleanGabarit(raw);
+    const now = new Date().toISOString();
+    const old = this.db.prepare('SELECT version FROM gabarits WHERE id = ?').get(g.id) as Row | undefined;
+    const version = old ? Number(old.version) + 1 : 1;
+    const { version: _v, updated: _u, by: _b, scope: _s, team: _t, ...data } = g;
+    this.db
+      .prepare(
+        'INSERT INTO gabarits (id, name, family, scope, team, data, version, created, updated, by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, family = excluded.family, scope = excluded.scope, team = excluded.team, data = excluded.data, version = excluded.version, updated = excluded.updated, by = excluded.by',
+      )
+      .run(g.id, g.name, g.family, g.scope ?? 'global', g.team ?? null, JSON.stringify(data), version, now, now, by ?? null);
+    return { ...g, version, updated: now, ...(by ? { by } : {}) };
+  }
+
+  deleteGabarit(id: string) {
+    if (!this.db.prepare('DELETE FROM gabarits WHERE id = ?').run(id).changes) throw new Error('Gabarit introuvable');
   }
 
   /** Fiches des éléments réglées par les gérants : copies des fiches d'origine et fiches cachées. */
