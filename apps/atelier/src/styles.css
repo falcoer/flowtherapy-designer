@@ -3525,7 +3525,9 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 /* onglet Objet (écran étroit) : œil, verrou, squelette, puis les options de l'objet */
 .ap-obj { display: flex; flex-direction: column; gap: 10px; }
 .ap-obj-tools { display: flex; gap: 6px; }
-.ap-obj > .ap-side { margin-left: 0; align-self: stretch; }
+/* onglet Objet : une plaque à la mesure de son contenu, pas étirée sur toute la largeur */
+.ap-obj > .ap-side { margin-left: 0; align-self: flex-start; width: min(100%, 420px); }
+.ap-obj > .ap-side > .ap-attrs { max-width: none; width: 100%; grid-template-columns: minmax(0, 1fr); }
 
 /* dialogue du ＋ : barre des onglets et des imports en haut, contenu de l'onglet en bas */
 .bubble.add-dialog { width: min(660px, calc(100vw - var(--corner, 64px) - 24px)); height: min(720px, calc(100dvh - 84px)); max-height: none; overflow: hidden; padding: 10px; gap: 8px; container-type: inline-size; }
