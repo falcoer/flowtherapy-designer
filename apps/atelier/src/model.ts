@@ -146,9 +146,10 @@ export interface Stroke {
   /**
    * Moteur Ramification : trait parti d'une ramification déjà posée (même rendu, même couche). Son
    * premier point est sur la branche touchée ; il en reprend l'épaisseur (`w`, en unités du petit
-   * côté) et la teinte (`f`, place dans le guide) au lieu de repartir d'un cœur neuf.
+   * côté) et la teinte (`f`, place dans le guide `g` de la branche touchée) au lieu de repartir d'un cœur
+   * neuf ; d'une autre couleur, il part de la sienne et la fond vers la nouvelle.
    */
-  join?: { w: number; f: number };
+  join?: { w: number; f: number; g?: number };
   /** Moteur Ramification : rendu autre que les Ramures (électricité, givre). */
   ramify?: import('./ramify').Ramify;
   /**

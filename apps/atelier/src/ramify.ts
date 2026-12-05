@@ -90,6 +90,50 @@ function strokeSegs(x: CanvasRenderingContext2D, segs: Seg[], width: (s: Seg) =>
 /** Couleur du guide quantifiée le long du trait (pour regrouper les segments). */
 const q8 = (f: number) => Math.round(clamp(f) * 8) / 8;
 
+/** Couleur CSS (#rrggbb ou rgb()) en composantes, null si illisible. */
+function rgbOf(c: string): [number, number, number] | null {
+  if (/^#[0-9a-f]{6}/i.test(c)) {
+    const n = parseInt(c.slice(1, 7), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  const m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(c);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+/** Mélange de deux couleurs (k = 0 : a, 1 : b), en #rrggbb. */
+export function mixColor(a: string, b: string, k: number) {
+  const A = rgbOf(a);
+  const B = rgbOf(b);
+  if (!A || !B) return k < 0.5 ? a : b;
+  const h = (i: number) => Math.round(A[i]! + (B[i]! - A[i]!) * k).toString(16).padStart(2, '0');
+  return `#${h(0)}${h(1)}${h(2)}`;
+}
+
+/**
+ * Teinte d'un trait de ramification à une place du guide (`f`) et un endroit (x, y en pixels). Raccordé à
+ * une branche d'une autre couleur, le trait part de la couleur de la branche touchée et la fond vers la
+ * sienne sur la distance `reach` autour du raccord ; sinon, c'est simplement la couleur de son guide.
+ */
+export function inkTint(s: Stroke, guides: Guide[], t: Target, reach: number): (f: number, x: number, y: number) => string {
+  const g = guides[s.guide];
+  const j = s.join;
+  const gj = j && j.g !== undefined && j.g !== s.guide ? guides[j.g] : undefined;
+  if (!j || !gj || !s.pts.length) return (f) => guideColor(g, f);
+  const from = guideColor(gj, clamp(j.f));
+  const x0 = s.pts[0]!.x * t.pw;
+  const y0 = s.pts[0]!.y * t.ph;
+  return (f, x, y) => {
+    const u = clamp(Math.hypot(x - x0, y - y0) / Math.max(1, reach));
+    // fondu doux (smoothstep), quantifié pour regrouper les segments
+    const k = q8(u * u * (3 - 2 * u));
+    return k >= 1 ? guideColor(g, f) : mixColor(from, guideColor(g, f), k);
+  };
+}
+/** Portée du fondu de couleur autour d'un raccord, selon le rendu (pixels). */
+export const blendReach = (s: Stroke, t: Target) => s.size * t.pxPerMin * (s.ramify === 'frost' ? 3 : 4) * 1.6;
+/** Milieu d'un segment. */
+const mx = (q: Seg) => (q.x1 + q.x2) / 2;
+const my = (q: Seg) => (q.y1 + q.y2) / 2;
+
 export function ramifyInk(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Target) {
   if (s.ramify === 'frost') return frost(dst, s, guides, t);
   if (s.ramify === 'foam') return foam(dst, s, guides, t);
@@ -260,8 +304,9 @@ function boltGeo(s: Stroke, t: Target) {
 }
 
 function bolt(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Target) {
-  const g = guides[s.guide];
   const { segs, w0 } = boltGeo(s, t);
+  const tint = inkTint(s, guides, t, blendReach(s, t));
+  const col = (q: Seg) => tint(q8(q.f), mx(q), my(q));
   if (!segs.length) return;
   const { c: buf, ctx: bx } = buffer('a', t.pw, t.ph);
   const { c: glow, ctx: gx } = buffer('b', t.pw, t.ph);
@@ -270,12 +315,12 @@ function bolt(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Targ
     x.lineJoin = 'round';
   }
   // halo : la couleur, large et floue, s'additionne
-  strokeSegs(gx, segs, (q) => q.w * 5, (q) => guideColor(g, q8(q.f)));
+  strokeSegs(gx, segs, (q) => q.w * 5, col);
   bx.globalAlpha = 0.55;
   drawBlurred(bx, glow, Math.max(2, w0 * 5));
   bx.globalAlpha = 1;
   // corps coloré puis cœur blanc
-  strokeSegs(bx, segs, (q) => q.w * 1.7, (q) => toWhite(guideColor(g, q8(q.f)), 0.25));
+  strokeSegs(bx, segs, (q) => q.w * 1.7, (q) => toWhite(col(q), 0.25));
   strokeSegs(bx, segs, (q) => q.w * 0.55, () => 'rgba(255,255,255,0.95)');
   dst.save();
   dst.globalAlpha = s.opacity;
@@ -363,8 +408,9 @@ function frostGeo(s: Stroke, t: Target) {
 }
 
 function frost(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Target) {
-  const g = guides[s.guide];
   const { segs, tips, r, w0 } = frostGeo(s, t);
+  const tint = inkTint(s, guides, t, blendReach(s, t));
+  const col = (q: Seg) => tint(q8(q.f), mx(q), my(q));
   if (!segs.length) return;
   const { c: buf, ctx: bx } = buffer('a', t.pw, t.ph);
   const { c: glow, ctx: gx } = buffer('b', t.pw, t.ph);
@@ -373,11 +419,11 @@ function frost(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Tar
     x.lineJoin = 'round';
   }
   // lueur froide autour des cristaux, puis les aiguilles, éclaircies vers la pointe
-  strokeSegs(gx, segs, (q) => q.w * 3, (q) => toWhite(guideColor(g, q8(q.f)), 0.3));
+  strokeSegs(gx, segs, (q) => q.w * 3, (q) => toWhite(col(q), 0.3));
   bx.globalAlpha = 0.35;
   drawBlurred(bx, glow, Math.max(1.5, w0 * 3));
   bx.globalAlpha = 1;
-  strokeSegs(bx, segs, (q) => q.w, (q) => toWhite(guideColor(g, q8(q.f)), 0.05 + 0.35 * q8(q.f), 0.95));
+  strokeSegs(bx, segs, (q) => q.w, (q) => toWhite(col(q), 0.05 + 0.35 * q8(q.f), 0.95));
   // éclats : petites croix de lumière au bout de quelques aiguilles
   bx.strokeStyle = 'rgba(255,255,255,0.9)';
   for (const [x, y, w] of tips) {
@@ -401,12 +447,14 @@ function frost(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Tar
  * Point d'une ramification déjà posée le plus proche de (x, y) (pixels de la cible), à moins de
  * `maxD` : un nouveau trait qui part de là s'y raccorde (prolonge l'éclair, le givre, la ramure)
  * au lieu de poser une seconde structure par-dessus. Seuls les traits du même rendu comptent.
- * Rend le point, l'épaisseur de la branche touchée (en unités du petit côté) et sa teinte.
+ * Rend le point, l'épaisseur de la branche touchée (en unités du petit côté), sa teinte et son guide.
  */
-export function ramifyHit(strokes: readonly Stroke[], like: Stroke, t: Target, x: number, y: number, maxD: number): { x: number; y: number; w: number; f: number } | null {
+export function ramifyHit(strokes: readonly Stroke[], like: Stroke, t: Target, x: number, y: number, maxD: number): { x: number; y: number; w: number; f: number; g: number } | null {
   if (like.brush !== 'branch' || like.ramify === 'foam') return null;
-  let best: { x: number; y: number; w: number; f: number } | null = null;
+  let best: { x: number; y: number; w: number; f: number; g: number } | null = null;
   let bd = maxD * maxD;
+  let gi = 0;
+  let src: { x: number; y: number; r: number; f: number; g: number } | null = null;
   const test = (sg: Seg) => {
     const dx = sg.x2 - sg.x1;
     const dy = sg.y2 - sg.y1;
@@ -417,11 +465,17 @@ export function ramifyHit(strokes: readonly Stroke[], like: Stroke, t: Target, x
     const d = (px - x) ** 2 + (py - y) ** 2;
     if (d < bd) {
       bd = d;
-      best = { x: px, y: py, w: sg.w / t.pxPerMin, f: sg.f };
+      best = { x: px, y: py, w: sg.w / t.pxPerMin, f: sg.f, g: gi };
+      // touché près du départ d'un trait raccordé d'une autre couleur : c'est encore la couleur d'origine
+      // qui domine là (avec une petite tolérance), le nouveau trait la reprend
+      if (src && Math.hypot(px - src.x, py - src.y) < src.r) best = { ...best, f: src.f, g: src.g };
     }
   };
   for (const s of strokes) {
     if (s.brush !== 'branch' || (s.ramify ?? null) !== (like.ramify ?? null) || !s.pts.length) continue;
+    gi = s.guide;
+    const j = s.join;
+    src = j && j.g !== undefined && j.g !== s.guide ? { x: s.pts[0]!.x * t.pw, y: s.pts[0]!.y * t.ph, r: blendReach(s, t) * 0.6, f: j.f, g: j.g } : null;
     if (s.ramify === 'bolt') boltGeo(s, t).segs.forEach(test);
     else if (s.ramify === 'frost') frostGeo(s, t).segs.forEach(test);
     else {
