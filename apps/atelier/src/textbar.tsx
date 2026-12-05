@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { fontFamily, type SwashEnd, type TextStyle, type WarpKind } from './text';
+import { FieldArea } from './fields-ui';
 
 /** Outil Prolonger : on dessine depuis une lettre, le trait devient une partie des lettres. */
 export interface SwashTool {
@@ -94,28 +95,15 @@ export function TextContent({ text: t, onChange }: { text: TextStyle; onChange: 
   });
   const lines = draft.split('\n').length;
   // ouvert d'un double toucher ou d'un texte neuf : on écrit tout de suite (le texte choisi se remplace)
-  const area = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    const id = setTimeout(() => {
-      const a = area.current;
-      if (!a || document.activeElement === a) return;
-      a.focus();
-      a.select();
-    }, 60);
-    return () => clearTimeout(id);
-  }, []);
   return (
-    <div className="text-bubble">
-      <textarea
-        ref={area}
+    <div className="text-bubble" onFocus={() => (first.current = true)}>
+      <FieldArea
         className="tb-area"
-        rows={Math.min(5, Math.max(2, lines))}
         value={draft}
-        spellCheck
-        placeholder="Votre texte (Entrée pour une nouvelle ligne)"
+        focusNow={1}
+        placeholder="Votre texte"
         style={{ fontFamily: `${fontFamily(t.font)}, Inter, sans-serif`, fontWeight: t.weight, fontStyle: t.italic ? 'italic' : 'normal', textAlign: t.align }}
-        onFocus={() => (first.current = true)}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={setDraft}
       />
       <div className="seg tb-align" title={lines > 1 ? undefined : 'L’alignement agit sur un texte de plusieurs lignes'}>
         {(['left', 'center', 'right'] as const).map((a) => (
