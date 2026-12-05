@@ -1,10 +1,10 @@
 import polygonClipping from 'polygon-clipping';
 import { describe, expect, it } from 'vitest';
-import { evaluate } from '../src/expr';
-import { runModule, type Registry } from '../src/pattern';
-import { polyline } from '../src/scatter';
-import { compatible, grow, materialize, readGesture, refine, render } from '../src/shape-module';
-import { FORM_MODULES, plume, vagueEstampe } from '../src/stickers/forms';
+import { evaluate } from '@falcoer/engine-patterns/expr';
+import { runModule, type Registry } from '@falcoer/engine-patterns/pattern';
+import { polyline } from '@falcoer/shape-kit/scatter';
+import { compatible, grow, materialize, readGesture, refine, render } from '@falcoer/engine-patterns/shape-module';
+import { FORM_MODULES, plume, vagueEstampe } from '@falcoer/forms-estampes/forms';
 
 const NONE = { rnd: () => 0, rw: () => 0 };
 const lames = (g: ReturnType<typeof grow>) => g.drawn.parts.filter((p) => p.depth === 0 && p.piece === 'eau' && !p.under && !p.mark);
@@ -208,8 +208,8 @@ describe("posées dans l'atelier (adaptateur vers les générateurs)", () => {
     }
   });
   it('naît d’un trait : une vague par bosse de la houle, la plume le long du trait', async () => {
-    const { readGesture: readStroke } = await import('../src/gesture-match');
-    const { vagueEstampe: vg, plume: pl } = await import('../src/stickers/generated');
+    const { readGesture: readStroke } = await import('@falcoer/engine-gesture/gesture-match');
+    const { vagueEstampe: vg, plume: pl } = await import('@falcoer/forms-estampes/generated');
     const { newAnim } = await import('../src/stickers');
     const b = (u: number, c: number, w: number) => Math.exp(-Math.pow((u - c) / w, 2));
     const houle = Array.from({ length: 90 }, (_, i) => ({ x: 40 + 6.2 * i, y: 300 - 150 * b(i / 89, 0.22, 0.09) - 105 * b(i / 89, 0.75, 0.08) }));
@@ -227,8 +227,8 @@ describe("posées dans l'atelier (adaptateur vers les générateurs)", () => {
 
 describe('plume sur un trait (retours de revue)', () => {
   it('suit un trait arqué tel quel, et ondule avec le temps', async () => {
-    const { readGesture: readStroke } = await import('../src/gesture-match');
-    const { plume: pl } = await import('../src/stickers/generated');
+    const { readGesture: readStroke } = await import('@falcoer/engine-gesture/gesture-match');
+    const { plume: pl } = await import('@falcoer/forms-estampes/generated');
     const { newAnim } = await import('../src/stickers');
     const arc = Array.from({ length: 60 }, (_, i) => ({ x: 100 + 8 * i, y: 300 - 50 * Math.sin((Math.PI * i) / 59) }));
     const q = pl.fromGesture!(newAnim(pl), readStroke(arc), { x0: 100, x1: 572, y0: 250, y1: 300, pins: {} });

@@ -7,15 +7,15 @@ import { passKind } from './fresh';
 import { presetThumb } from './element-thumb';
 import { canSpill, inkRings, inWin, spillWindow, type Win } from './spill';
 import { steadyPath } from './steady';
-import { extentOf, rankGenerators, readGesture, type GestureRead } from './gesture-match';
+import { extentOf, rankGenerators, readGesture, type GestureRead } from '@falcoer/engine-gesture/gesture-match';
 import { afterPen, fingerDrawsFor, ignoreTouch, pointerTool } from './finger';
 import { allStamps, stampOf, stampSvg, type StampDef } from './stamps';
-import { CoupePanel, Dots } from './coupe';
+import { AnimPanel, CoupePanel, Dots } from './coupe';
 import { Barrel, useBarrel } from './barrel';
 import { onPadThumb, padThumb, wantPadThumbs } from './pad-thumbs';
 import { Frise, scrub } from './frise';
 import { meshOf, unwarp } from './warp';
-import { animRatio, animTime, forPart, generatorOf, withActs, FORM_GENERATORS, SOLID_GENERATORS, GENERATORS, SHAPE_GENERATORS, glyphCut, hasAnim, newAnim, newRig, setAnimTime, setAnimTiming, timingOf, totalOf, type Anim, type Generator } from './anim';
+import { animRatio, animTime, forPart, generatorOf, withActs, FORM_GENERATORS, SOLID_GENERATORS, GENERATORS, SHAPE_GENERATORS, glyphCut, hasAnim, newAnim, newRig, partLayer, setAnimTime, setAnimTiming, timingOf, totalOf, type Anim, type Generator } from './anim';
 import { RigOverlay } from './rig-ui';
 import { GuideOverlay } from './guide-ui';
 import { SpinRing, ViewRing } from './views-ui';
@@ -74,6 +74,7 @@ import { campaignFields, draftFromOperation, fillFields, filledCaption, planCapt
 import { MessagesDialog } from './messages-ui';
 import { FeedButton, FeedDialog, overdueOf, unreadCount } from './feed-ui';
 import { anchorPointOf, anchorsOf, objectGrips, ungrip, compact, setAnchorExtras, cssGradient, DEFAULT_DENSITY, shapeOf, DEFAULT_SHAPE, type GradShape, imageTones, type ImageGuide, DENSITY_STEPS, edgeLines, genPath, marginOf, pinLine, setAnchorDensity, setAnchorFrames, setGuideFrame, hasZone, zoneOf, docMargins, hasMargins, type Pin, type AnchorExtras, type Target as PubTarget, type PaletteMatter, type PaletteEdge } from './model';
+import { docAtTarget } from './doc-views';
 import { isSilhouette, SHAPE_FAMILIES, silhouettePieces, silhouetteRatio, silhouetteRings } from './silhouettes';
 import { Icon } from './icons';
 import { BRUSH_TIPS, TIP_NAMES, isComposite, tipHoverSvg, type BrushTip } from './tips';
@@ -99,7 +100,7 @@ import {
   type ShapeKind,
   type Stroke,
 } from './model';
-import { type Ring, geomArea, insideRings, intersect, nearRings, ringsDistance, ringsOfGeom, ringsToPath, simplifyRing, splitByCut, subtract } from './cut';
+import { type Ring, geomArea, insideRings, intersect, nearRings, ringsDistance, ringsOfGeom, ringsToPath, simplifyRing, splitByCut, subtract } from '@falcoer/shape-kit/cut';
 import { applySceneLook, lookOn } from './scene-look';
 import { applyPixelFx, DRAW_FX, FX, FX_GROUPS, fxGuides, fxOf, isMaterial, MATERIALS, newFx, type Fx, type FxGroup, type FxId } from './fx';
 import { applyLook, lookGuides, lookOf, LOOKS, type LookId, type LookSettings } from './looks';
@@ -138,6 +139,11 @@ import {
   maskRings,
   invertOf,
   invertMates,
+  clippersOf,
+  clipMaskOf,
+  holeMaskOf,
+  clippedOrder,
+  insideClippers,
   plateCarrier,
   plateFor,
   paintTarget,
@@ -362,18 +368,6 @@ function load(): Doc {
   return blankDoc();
 }
 
-
-/** Le document affiché sur une de ses publications : format, marge du média, couleurs de la variante ; les bords tenus et les pièces solidaires suivent. */
-function docAtTarget(d: Doc, i: number, activity: ActivityProfile | null): Doc {
-  const t = d.targets?.[i];
-  if (!t) return d;
-  const next = docForTarget(d, t, activity);
-  if (d.formatId === t.format && JSON.stringify([docMargins(next), next.zone]) === JSON.stringify([docMargins(d), d.zone])) return { ...next, target: i };
-  setAnchorFrames(d);
-  const links = linkShapes(d, formatOf(d.formatId));
-  setAnchorFrames(next);
-  return { ...holdPins({ ...next, formatId: t.format }, formatOf(t.format), links), target: i };
-}
 
 export function App() {
   const [doc, setDoc] = useState<Doc>(load);
@@ -1151,6 +1145,8 @@ export function App() {
   const [animPoke, setAnimPoke] = useState(0);
   /** Le panneau Animation est ouvert : ses commandes en tête remplacent la barre flottante. */
   const [friseShown, setFriseShown] = useState(false);
+  /** Onglet racine Animation ouvert (à côté des Attributs et de la Palette : un seul des trois à la fois). */
+  const [animPanel, setAnimPanel] = useState(false);
   const totalRef = useRef(4);
   const timing = timingOf(doc.timing);
   const total = totalOf(timing);
@@ -1452,7 +1448,7 @@ export function App() {
   }, [afFollow, selected]);
   // le bandeau des attributs ouvert : la roue du pinceau et le menu de gauche se posent au-dessus
   useEffect(() => {
-    if (!isEdit(tool)) return setBandH(0);
+    if (!isEdit(tool) && !(animPanel && !space)) return setBandH(0);
     let ro: ResizeObserver | null = null;
     const id = requestAnimationFrame(() => {
       const el = document.querySelector('aside.coupe.with-list');
@@ -1465,7 +1461,11 @@ export function App() {
       cancelAnimationFrame(id);
       ro?.disconnect();
     };
-  }, [tool, selected]);
+  }, [tool, selected, animPanel, space]);
+  // les attributs ouverts ferment le panneau Animation (un seul panneau du bas à la fois)
+  useEffect(() => {
+    if (isEdit(tool)) setAnimPanel(false);
+  }, [tool]);
   const [guide, setGuide] = useState(2);
   // une couleur importée que plus rien n'utilise quitte la palette (la couleur du pinceau reste) ;
   // seulement après une modification (pas au chargement, qui compterait comme une retouche non enregistrée)
@@ -2317,7 +2317,7 @@ export function App() {
       const group = uid();
       const n = doc.guides.length || 1;
       parts = gen.parts?.length
-        ? gen.parts.map((pt, i) => ({ ...layer, id: i ? uid() : layer.id, name: `${gen.name} · ${pt.name}`, anim: { ...anim, part: pt.id, set: group }, guide: (guide + (pt.tint ?? 0)) % n, link: group, ...(pt.blend ? { blend: pt.blend } : {}), ...(i ? { pins: undefined } : {}) }))
+        ? gen.parts.map((pt, i) => ({ ...layer, id: i ? uid() : layer.id, name: `${gen.name} · ${pt.name}`, anim: { ...anim, part: pt.id, set: group }, guide: (guide + (pt.tint ?? 0)) % n, link: group, ...partLayer(pt), ...(i ? { pins: undefined } : {}) }))
         : [layer];
     }
     const gone = new Set(M.placed);
@@ -2500,7 +2500,21 @@ export function App() {
       for (const m of matesOf(doc, sel)) if (m.visible && !pickedIds.has(m.id)) ctx.stroke(maskPath2D(m, f));
       ctx.restore();
       if ((tool === 'move' || isEdit(tool)) && L.kind !== 'move') {
-        const h = handlesOf(sel);
+        // pendant un geste, le cadre suit les éléments emportés ; sinon il entoure le choix
+        const h = handlesOf(sel, L.kind === 'resize' || L.kind === 'rotate' || L.kind === 'pivot' ? doc.layers.filter((x) => L.mates?.some((m) => m.id === x.id)) : frameMates(sel));
+        if (h.k.u0 < -1e-6 || h.k.v0 < -1e-6 || h.k.u1 > 1 + 1e-6 || h.k.v1 > 1 + 1e-6) {
+          // cadre de l'ensemble : un rectangle en pointillés autour de tout le choix
+          const c = [localToPage(sel, f, h.k.u0, h.k.v0), localToPage(sel, f, h.k.u1, h.k.v0), localToPage(sel, f, h.k.u1, h.k.v1), localToPage(sel, f, h.k.u0, h.k.v1)];
+          ctx.save();
+          ctx.strokeStyle = 'rgba(122,92,255,0.6)';
+          ctx.lineWidth = 1 * px;
+          ctx.setLineDash([4 * px, 4 * px]);
+          ctx.beginPath();
+          c.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+        }
         const r = sel.rot ?? 0;
         const ex = { x: Math.cos(r), y: Math.sin(r) };
         const ey = { x: -Math.sin(r), y: Math.cos(r) };
@@ -2952,7 +2966,8 @@ export function App() {
 
   // --- helpers de couches ---
   const layerAt = (x: number, y: number) => {
-    const ord = renderOrder(doc.layers);
+    // les pièces découpées par un masque se dessinent au-dessus de lui : le toucher suit le même ordre
+    const ord = clippedOrder(doc.layers);
     for (let i = ord.length - 1; i >= 0; i--) {
       const l = ord[i]!;
       if (!l.visible || l.front) continue;
@@ -2964,9 +2979,13 @@ export function App() {
         if (x >= 0 && y >= 0 && x <= f.width && y <= f.height && !holes.some((m) => insideRings(m === l ? rings : maskRings(m, f), x, y))) return l;
         continue;
       }
+      // pièce découpée par un masque de son ensemble : hors de la découpe du masque, le doigt passe au travers
+      const clippers = clippersOf(l, doc.layers);
+      if (clippers.length && !insideClippers(clippers, f, x, y, (m) => maskRings(m, f))) continue;
       // le bord ajouté (contour d'un titre…) fait partie de l'objet : le toucher le choisit
       const out = l.kind === 'surface' ? 0 : borderOut(l, f);
-      if (insideRings(rings, x, y) || (out > 0 && nearRings(rings, x, y, out))) return l;
+      // un masque qui perce n'a pas de surface : seul son bord se touche
+      if ((!(clipMaskOf(l) && holeMaskOf(l)) && insideRings(rings, x, y)) || (out > 0 && nearRings(rings, x, y, out))) return l;
     }
     return null;
   };
@@ -3269,9 +3288,21 @@ export function App() {
   /**
    * Poignées : un triangle à chacun des quatre coins du rectangle serré de la découpe, la rotation
    * au-dessus du bord haut. Le centre de rotation est par défaut le point d'ancrage (ramené dans le cadre).
+   * Avec les autres éléments choisis (`others`, l'ensemble) : le cadre entoure tout le choix, dans le repère de `l`,
+   * et le centre de rotation par défaut est le milieu de ce cadre.
    */
-  const handlesOf = (l: Layer) => {
-    const k = localBounds(l);
+  const handlesOf = (l: Layer, others: Layer[] = []) => {
+    const k = { ...localBounds(l) };
+    const group = others.filter((m) => m.id !== l.id && m.visible && m.kind !== 'surface');
+    for (const m of group)
+      for (const ring of maskRings(m, f))
+        for (const p of ring) {
+          const q = pageToLocal(l, f, p.x, p.y);
+          k.u0 = Math.min(k.u0, q.x);
+          k.v0 = Math.min(k.v0, q.y);
+          k.u1 = Math.max(k.u1, q.x);
+          k.v1 = Math.max(k.v1, q.y);
+        }
     const tl = localToPage(l, f, k.u0, k.v0);
     const br = localToPage(l, f, k.u1, k.v1);
     const tr = localToPage(l, f, k.u1, k.v0);
@@ -3280,6 +3311,7 @@ export function App() {
     const r = l.rot ?? 0;
     const off = 34 / scale;
     let pv = l.pivot;
+    if (!pv && group.length) pv = { u: (k.u0 + k.u1) / 2, v: (k.v0 + k.v1) / 2 };
     if (!pv) {
       const A = anchorPointOf(l, f);
       const q = pageToLocal(l, f, A.x, A.y);
@@ -3303,6 +3335,8 @@ export function App() {
     ];
     return { k, tl, br, top, pv, corners, pivot: localToPage(l, f, pv.u, pv.v), rot: { x: top.x + Math.sin(r) * off, y: top.y - Math.cos(r) * off } };
   };
+  /** Les éléments que le cadre des poignées entoure avec l'élément principal : l'ensemble choisi, sauf avec Maj (pièce seule). */
+  const frameMates = (s: Layer, eventShift = false) => (shiftHeld(shiftLatch, shiftKey, eventShift) && !shiftCarries(s.id) ? [] : pickedOf(doc).slice(1));
   /** L'objet est posé sur son point d'ancrage par son centre : il s'agrandit en restant centré. */
   const centeredOnAnchor = (l: Layer) => !l.pivot && Math.abs(l.dx) < 1e-4 && Math.abs(l.dy) < 1e-4;
 
@@ -3585,22 +3619,23 @@ export function App() {
     if (t === 'move') {
       // poignée de taille de la couche sélectionnée (verrouillée : pas de poignées)
       if (sel && sel.kind !== 'surface' && !sel.locked) {
-        const h = handlesOf(sel);
+        const fm = frameMates(sel, e.shiftKey);
+        const h = handlesOf(sel, fm);
         const near = (q: Pt) => Math.hypot(p.x - q.x, p.y - q.y) * scale < 22;
         if (Math.hypot(p.x - h.pivot.x, p.y - h.pivot.y) * scale < 14) {
           update((d) => d);
-          live.current = { kind: 'pivot', layer: sel.id, start: p, orig: structuredClone(sel) };
+          live.current = { kind: 'pivot', layer: sel.id, start: p, orig: structuredClone(sel), mates: structuredClone(fm) };
           return;
         }
         if (near(h.rot)) {
           update((d) => d);
-          live.current = { kind: 'rotate', layer: sel.id, start: p, orig: structuredClone(sel), mates: shiftHeld(shiftLatch, shiftKey, e.shiftKey) && !shiftCarries(sel.id) ? [] : structuredClone(pickedOf(doc).slice(1)) };
+          live.current = { kind: 'rotate', layer: sel.id, start: p, orig: structuredClone(sel), mates: structuredClone(fm) };
           return;
         }
         for (const c of h.corners)
           if (near(c.q)) {
             update((d) => d);
-            live.current = { kind: 'resize', layer: sel.id, start: p, orig: structuredClone(sel), opp: c.opp, centered: centeredOnAnchor(sel), mates: shiftHeld(shiftLatch, shiftKey, e.shiftKey) && !shiftCarries(sel.id) ? [] : structuredClone(pickedOf(doc).slice(1)) };
+            live.current = { kind: 'resize', layer: sel.id, start: p, orig: structuredClone(sel), opp: c.opp, centered: !fm.length && centeredOnAnchor(sel), mates: structuredClone(fm) };
             return;
           }
       }
@@ -3724,7 +3759,7 @@ export function App() {
       const hit = ramifyHit(target.strokes, st0, ht, q.x * ht.pw, q.y * ht.ph, Math.max(st0.size * ht.pxPerMin * 0.6, 22 * dpr));
       if (hit) {
         st0.pts[0] = { ...st0.pts[0]!, x: hit.x / ht.pw, y: hit.y / ht.ph };
-        st0.join = { w: hit.w, f: hit.f };
+        st0.join = { w: hit.w, f: hit.f, g: hit.g };
       }
     }
     // ramures, particules : tant que la pointe reste posée, les ramifications poussent, les grains voyagent
@@ -4194,13 +4229,22 @@ export function App() {
       const b = layerBox(o, f);
       // Maj : il grandit autour du centre de sa découpe, sans se déplacer
       const fromCentre = shiftHeld(shiftLatch, shiftKey, e.shiftKey);
-      const lb = localBounds(o);
+      // le cadre des poignées : la découpe, ou tout l'ensemble emporté
+      const lb = handlesOf(o, L.mates).k;
       // posé par son centre sur son ancrage : il grandit autour de ce centre, sinon le coin opposé reste en place
       const O = fromCentre ? localToPage(o, f, (lb.u0 + lb.u1) / 2, (lb.v0 + lb.v1) / 2) : L.centered ? anchorPointOf(o, f) : localToPage(o, f, L.opp.u, L.opp.v);
       L.fixed = fromCentre ? O : undefined;
       let k = Math.max(0.05, Math.hypot(p.x - O.x, p.y - O.y) / Math.max(1e-9, Math.hypot(L.start.x - O.x, L.start.y - O.y)));
-      // aimant : un bord de la découpe qui approche un bord de page s'y pose
+      // aimant : un bord de la découpe (de l'ensemble) qui approche un bord de page s'y pose
       const bb = pageBounds(o, f);
+      for (const m of L.mates ?? []) {
+        if (!m.visible || m.kind === 'surface') continue;
+        const mb = pageBounds(m, f);
+        bb.x0 = Math.min(bb.x0, mb.x0);
+        bb.y0 = Math.min(bb.y0, mb.y0);
+        bb.x1 = Math.max(bb.x1, mb.x1);
+        bb.y1 = Math.max(bb.y1, mb.y1);
+      }
       let best: number | null = null;
       const lines = edgeLines(f);
       const targets: Array<readonly [number, number, number]> = [
@@ -4218,7 +4262,8 @@ export function App() {
         if (kk > 0.05 && Math.abs(now - page) * scale < MAGNET && (best === null || Math.abs(kk - k) < Math.abs(best - k))) best = kk;
       }
       if (best !== null) k = best;
-      if (o.free) {
+      // proportions libres : pour l'objet seul (un ensemble garde ses proportions)
+      if (o.free && !L.mates?.length) {
         // proportions libres : largeur et hauteur suivent le doigt séparément, dans le repère de l'objet
         const r = o.rot ?? 0;
         const [c, sn] = [Math.cos(r), Math.sin(r)];
@@ -4249,11 +4294,11 @@ export function App() {
     } else if (L.kind === 'pivot' && L.orig) {
       // le centre de rotation reste dans le cadre des poignées
       const o = L.orig;
-      const k = localBounds(o);
+      const k = handlesOf(o, L.mates).k;
       const q = pageToLocal(o, f, p.x, p.y);
       const pivot = { u: Math.max(k.u0, Math.min(k.u1, q.x)), v: Math.max(k.v0, Math.min(k.v1, q.y)) };
-      // près du point d'ancrage, le centre de rotation y revient et le suit ensuite
-      const home = handlesOf({ ...o, pivot: undefined }).pivot;
+      // près du point d'ancrage (milieu de l'ensemble), le centre de rotation y revient et le suit ensuite
+      const home = handlesOf({ ...o, pivot: undefined }, L.mates).pivot;
       const back = Math.hypot(p.x - home.x, p.y - home.y) * scale < 16;
       if (back !== !!L.centered) setToast(back ? 'Centre de rotation : point d’ancrage' : 'Centre de rotation libre');
       L.centered = back;
@@ -4262,7 +4307,7 @@ export function App() {
       L.now = p;
       const o = L.orig;
       const b = layerBox(o, f);
-      const P = handlesOf(o).pivot;
+      const P = handlesOf(o, L.mates).pivot;
       let r = (o.rot ?? 0) + Math.atan2(p.y - P.y, p.x - P.x) - Math.atan2(L.start.y - P.y, L.start.x - P.x);
       // aimant tous les 15°
       const step = Math.PI / 12;
@@ -5010,7 +5055,7 @@ export function App() {
     const group = uid();
     const n = doc.guides.length || 1;
     const parts: Layer[] = gen.parts?.length
-      ? gen.parts.map((p, i) => ({ ...layer, id: i ? uid() : layer.id, name: `${gen.name} · ${p.name}`, anim: { ...anim, part: p.id, set: group }, guide: (guide + (p.tint ?? 0)) % n, link: group, ...(p.blend ? { blend: p.blend } : {}) }))
+      ? gen.parts.map((p, i) => ({ ...layer, id: i ? uid() : layer.id, name: `${gen.name} · ${p.name}`, anim: { ...anim, part: p.id, set: group }, guide: (guide + (p.tint ?? 0)) % n, link: group, ...partLayer(p) }))
       : [layer];
     update((d) => ({ ...d, layers: [...d.layers, ...parts] }));
     setSelected(layer.id);
@@ -5658,6 +5703,10 @@ export function App() {
   const [charteOpen, setCharteOpen] = useState(false);
   /** la palette de la barre d'outils : charte, couleurs du document et blocs de la bibliothèque dans une rangée */
   const [palBar, setPalBar] = useState(false);
+  // la charte ou la palette ouvertes (fil d'Ariane compris) ferment aussi le panneau Animation
+  useEffect(() => {
+    if (charteOpen || palBar) setAnimPanel(false);
+  }, [charteOpen, palBar]);
   const [palBlocks, setPalBlocks] = useState<ObjetEntry[]>([]);
   const [palFam, setPalFamRaw] = useState<'all' | Family>(() => readKey(FAM_KEY, ['all', ...FAMILIES], 'all'));
   const setPalFam = (f: 'all' | Family) => (setPalFamRaw(f), writeKey(FAM_KEY, f));
@@ -6104,6 +6153,11 @@ export function App() {
     importFiles([new File([blob], name, { type: blob.type })]);
   };
 
+  /**
+   * Hauteur des onglets racine (Palette, Attributs, Animation) : posés sur le panneau ouvert, ou au bas de l'écran.
+   * Posés sur un panneau, aucun ne garde la marge de la barre d'accueil de l'iPhone : ils restent alignés.
+   */
+  const pullAt = (isEdit(tool) || animPanel ? bandH : 0) + charteH;
   /** Commandes de lecture : dans la barre d'animation, ou en tête du panneau Animation (la barre s'efface alors). */
   /** Lecture / pause : dans le bouton du coin (qui dépasse toujours de la barre) et en tête du panneau Animation. */
   const animPlayBtn = (
@@ -6360,7 +6414,7 @@ export function App() {
         (tool === 'move' || isEdit(tool)) &&
         (() => {
           // à côté du cadre de l'objet : sa hauteur, et l'ordre quand des objets à la même hauteur se recouvrent
-          const h = handlesOf(sel);
+          const h = handlesOf(sel, frameMates(sel));
           const pts = [...h.corners.map((c) => c.q), h.rot].map((p) => matrix.transformPoint(new DOMPoint(p.x, p.y)));
           const x0 = Math.min(...pts.map((p) => p.x));
           const x1 = Math.max(...pts.map((p) => p.x));
@@ -6913,10 +6967,11 @@ export function App() {
           {/* onglet Palette, au même niveau que celui des attributs : la charte, le document et la bibliothèque ; l'un ou l'autre ouvert */}
           {!space && (
             <button
-              className={`pal-pull ${palShown ? 'open' : ''}`}
-              style={{ bottom: (isEdit(tool) ? bandH : 0) + charteH }}
+              className={`pal-pull ${palShown ? 'open' : ''} ${pullAt ? 'up' : ''}`}
+              style={{ bottom: pullAt }}
               onClick={() => {
                 setCharteOpen(false);
+                setAnimPanel(false);
                 if (palShown) return setPalBar(false);
                 if (isEdit(tool)) leaveTool();
                 setPalBar(true);
@@ -6936,8 +6991,8 @@ export function App() {
           {/* onglet du milieu du bas : tirer vers le haut montre les attributs avancés, rabattre les range (toucher aussi) */}
           {!space && (
             <button
-              className={`attr-pull ${isEdit(tool) ? 'open' : ''}`}
-              style={{ bottom: (isEdit(tool) ? bandH : 0) + charteH }}
+              className={`attr-pull ${isEdit(tool) ? 'open' : ''} ${pullAt ? 'up' : ''}`}
+              style={{ bottom: pullAt }}
               onPointerDown={(e) => {
                 (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
                 pullDrag.current = { y: e.clientY, done: false };
@@ -6968,6 +7023,28 @@ export function App() {
               <span className="attr-grip" aria-hidden="true" />
               <span className="attr-grip" aria-hidden="true" />
               <span className="attr-grip" aria-hidden="true" />
+            </button>
+          )}
+          {/* onglet racine Animation, après celui des attributs : la lecture, la frise (story-board) et les réglages des gestes */}
+          {!space && (
+            <button
+              className={`anim-pull ${animPanel ? 'open' : ''} ${pullAt ? 'up' : ''}`}
+              style={{ bottom: pullAt }}
+              onClick={() => {
+                if (animPanel) return setAnimPanel(false);
+                if (isEdit(tool)) leaveTool();
+                setPalBar(false);
+                setCharteOpen(false);
+                setAnimPanel(true);
+              }}
+              aria-expanded={animPanel}
+              aria-label="Animation"
+              title={animPanel ? 'Ranger l’animation' : 'Animation : lecture, frise (story-board) des gestes et des mouvements de l’objet choisi, et leurs réglages'}
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <rect x="3" y="5" width="18" height="14" rx="2.5" />
+                <path d="M3 9h18M3 15h18M7.5 5v4M12 5v4M16.5 5v4M7.5 15v4M12 15v4M16.5 15v4" />
+              </svg>
             </button>
           )}
           {/* charte : tiroir du bas ; avec les attributs ouverts, une rangée de bulles posée au-dessus d'eux (on glisse de l'une aux autres) */}
@@ -7068,37 +7145,27 @@ export function App() {
               }}
             />
           )}
-          {isEdit(tool) && sel && (
-            <CharteCtx.Provider value={charteApi}>
-            <CoupePanel
-              rename={(name) => patchLayer(sel.id, { name })}
-              objTools={
+          {/* onglet racine Animation : la lecture, la frise (story-board) de l'objet choisi et les réglages de ses gestes */}
+          {!space && animPanel && (
+            <AnimPanel
+              layer={sel ?? undefined}
+              doc={doc}
+              patch={(p, h) => sel && patchLayer(sel.id, p, h)}
+              onToast={(m, u) => {
+                setToast(m);
+                setToastUndo(!!u);
+              }}
+              onClose={() => setAnimPanel(false)}
+              head={
                 <>
-                  {eyeBtn}
-                  {lockBtn}
-                  {skel && boneBtn}
+                  {animPlayBtn}
+                  {animTransport}
                 </>
               }
-              patchText={(next, h) => patchText(sel, next, h)}
-              unmold={() => unmold(sel)}
-              group={{ act: groupAction(), n: picked.filter((x) => x.kind !== 'surface').length, run: toggleGroup }}
-              onMold={() => setTool('mold')}
-              simple={simple}
-              onSculpt={() => {
-                setSwash((w) => ({ ...w, mode: 'relief' }));
-                setTool('mold');
-              }}
-              layer={sel}
-              doc={doc}
-              f={f}
-              patch={(p, h) => patchPicked(p, h)}
-              targetAt={layerAtScreen}
-              patchOther={(id, p) => patchLayer(id, p)}
-              onDoc={update}
-              anim={
+              frise={
                 <Frise
                   layers={doc.layers}
-                  selected={sel.id}
+                  selected={sel?.id ?? null}
                   timing={timing}
                   t={animT % total}
                   onSeek={(t) => {
@@ -7136,6 +7203,35 @@ export function App() {
                   }}
                 />
               }
+            />
+          )}
+          {isEdit(tool) && sel && (
+            <CharteCtx.Provider value={charteApi}>
+            <CoupePanel
+              rename={(name) => patchLayer(sel.id, { name })}
+              objTools={
+                <>
+                  {eyeBtn}
+                  {lockBtn}
+                  {skel && boneBtn}
+                </>
+              }
+              patchText={(next, h) => patchText(sel, next, h)}
+              unmold={() => unmold(sel)}
+              group={{ act: groupAction(), n: picked.filter((x) => x.kind !== 'surface').length, run: toggleGroup }}
+              onMold={() => setTool('mold')}
+              simple={simple}
+              onSculpt={() => {
+                setSwash((w) => ({ ...w, mode: 'relief' }));
+                setTool('mold');
+              }}
+              layer={sel}
+              doc={doc}
+              f={f}
+              patch={(p, h) => patchPicked(p, h)}
+              targetAt={layerAtScreen}
+              patchOther={(id, p) => patchLayer(id, p)}
+              onDoc={update}
               onClose={() => setTool('move')}
               onWizard={(t) => {
                 setWizardTab((w) => ({ t, n: w.n + 1 }));

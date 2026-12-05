@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { newAnim, SHAPE_GENERATORS } from '../src/anim';
-import { extentOf, readGesture } from '../src/gesture-match';
-import { basePoints } from '../src/stickers/along';
+import { extentOf, readGesture } from '@falcoer/engine-gesture/gesture-match';
+import { basePoints } from '@falcoer/engine-surfaces/along';
 
 const none = { each: () => [] };
 const edges = { page: { left: 0, right: 1100, top: 0, bottom: 600 }, margin: null, zone: null };

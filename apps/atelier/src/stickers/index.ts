@@ -1,32 +1,33 @@
-import { alpaca } from './alpaca';
-import { arch } from './arch';
-import { circle, diamond, oval, polystar, rounded } from './basic';
-import { blob, drop, half, heart, leaf, moon, parallelogram } from './organic';
-import { arrow, banner, infinity, lightning, road, rule, spiral } from './paths';
-import { cactus, fir, flower, lotus, palm, sun, tree } from './plants';
-import { balloon, cross, pennant, ring_, seal, speech } from './badges';
-import { bird } from './bird';
-import { car } from './car';
-import { alongPath } from './along';
-import { city, lineOf as cityLine } from './city';
-import { cloud } from './cloud';
-import { countdown } from './countdown';
-import { eye } from './eye';
-import { forest, lineOf as forestLine } from './forest';
-import { plume, vagueEstampe } from './generated';
-import { humanoid } from './humanoid';
-import type { Anim, Generator } from './kit';
-import { letters } from './letters';
-import { mountain as mountainStraight, lineOf as mountainLine } from './mountain';
-import { propeller } from './propeller';
-import { puddle } from './puddle';
-import { rampart, lineOf as rampartLine } from './rampart';
-import { rig } from './rig';
+import { alpaca } from '@falcoer/forms-animaux/alpaca';
+import { arch } from '@falcoer/forms-paysages/arch';
+import { circle, diamond, oval, polystar, rounded } from '@falcoer/forms-surfaces/basic-forms';
+import { blob, drop, half, heart, leaf, moon, parallelogram } from '@falcoer/forms-surfaces/organic-forms';
+import { arrow, banner, infinity, lightning, road, rule, spiral } from '@falcoer/forms-surfaces/paths';
+import { cactus, fir, flower, lotus, palm, sun, tree } from '@falcoer/forms-plantes/plants';
+import { balloon, cross, pennant, ring_, seal, speech } from '@falcoer/forms-surfaces/badges';
+import { bird } from '@falcoer/forms-animaux/bird';
+import { car } from '@falcoer/forms-vehicules/car';
+import { alongPath } from '@falcoer/engine-surfaces/along';
+import { city, lineOf as cityLine } from '@falcoer/forms-paysages/city';
+import { cloud } from '@falcoer/forms-paysages/cloud';
+import { countdown } from '@falcoer/forms-textes/countdown';
+import { eye } from '@falcoer/forms-animaux/eye';
+import { forest, lineOf as forestLine } from '@falcoer/forms-paysages/forest';
+import { plume, vagueEstampe } from '@falcoer/forms-estampes/generated';
+import { humanoid } from '@falcoer/forms-humanoide/humanoid';
+import type { Anim, Generator } from '@falcoer/shape-kit/kit';
+import { letters } from '@falcoer/forms-textes/letters';
+import { mountain as mountainStraight, lineOf as mountainLine } from '@falcoer/forms-paysages/mountain';
+import { propeller } from '@falcoer/forms-stickers/propeller';
+import { puddle } from '@falcoer/forms-stickers/puddle';
+import { rampart, lineOf as rampartLine } from '@falcoer/forms-paysages/rampart';
+import { rig } from '@falcoer/forms-humanoide/rig';
 import { withSections } from './sections';
-import { views } from './turn';
-import { wave as waveStraight, lineOf as waveLine } from './wave';
+import { views } from '@falcoer/forms-humanoide/turn';
+import { wave as waveStraight, lineOf as waveLine } from '@falcoer/forms-paysages/wave';
 
-export * from './kit';
+export * from '@falcoer/shape-kit/kit';
+export * from '@falcoer/engine-rig/bones';
 
 /** Le catalogue des stickers, dans l'ordre du rayon « Animées ». */
 export const GENERATORS: Generator[] = [countdown, bird, propeller, eye, humanoid, alpaca];
@@ -65,7 +66,7 @@ export const generatorOf = (a: Anim | string): Generator | undefined => byKind.g
 export function newAnim(g: Generator, over: Partial<Anim> = {}): Anim {
   const a: Anim = { kind: g.kind, cycle: g.cycle };
   for (const p of g.params) if (!(p.type === 'check' && p.def === p.off)) a[p.key] = p.def;
-  return { ...a, ...over };
+  return { ...a, ...g.fresh, ...over };
 }
 
 /**
@@ -75,4 +76,4 @@ export function newAnim(g: Generator, over: Partial<Anim> = {}): Anim {
 export function newRig(ratio: number): Anim {
   return { ...newAnim(rig, { acts: [] }), ratio: Math.round(ratio * 1e4) / 1e4, carved: 1 };
 }
-export { RIG_BONES, RIG_JOINTS, RIG_NAMES, TEMPLATE_WIDTH, defaultJoints, fitJoints, jointsText, rigJoints, templateJoints, templateOf, type RigJoint } from './rig';
+export { RIG_BONES, RIG_JOINTS, RIG_NAMES, TEMPLATE_WIDTH, defaultJoints, fitJoints, jointsText, rigJoints, templateJoints, templateOf, type RigJoint } from '@falcoer/forms-humanoide/rig';

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { Anim, Guide } from './stickers/kit';
+import type { Anim, Guide } from '@falcoer/shape-kit/kit';
 import type { BoxMap } from './gradient-ui';
 
 type Pt = { x: number; y: number };

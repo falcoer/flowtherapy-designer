@@ -1,5 +1,5 @@
 import { animSkeleton, animWarp, carved, generatorOf } from './anim';
-import { pathToRings, ringsOfGeom, ringsToPath, simplifyRing, unionAll, type Ring } from './cut';
+import { pathToRings, ringsOfGeom, ringsToPath, simplifyRing, unionAll, type Ring } from '@falcoer/shape-kit/cut';
 import type { Layer } from './model';
 import type { Warp } from './stickers';
 

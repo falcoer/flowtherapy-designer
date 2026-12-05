@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GENERATORS } from '../src/stickers';
 import { newAnim, SHAPE_GENERATORS } from '../src/anim';
-import { extentOf, rankGenerators, readGesture } from '../src/gesture-match';
+import { extentOf, rankGenerators, readGesture } from '@falcoer/engine-gesture/gesture-match';
 
 const ALL = [...GENERATORS, ...Object.values(SHAPE_GENERATORS)];
 const none = { each: () => [] };

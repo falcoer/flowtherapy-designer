@@ -2,7 +2,7 @@
   "name": "flowtherapy-designer",
   "private": true,
   "version": "0.1.0",
-  "description": "FT Designer : composition de publications multi-formats, enti\u00e8rement d\u00e9crites en YAML.",
+  "description": "FT Designer : composition de publications multi-formats, entièrement décrites en YAML.",
   "type": "module",
   "workspaces": [
     "packages/*",

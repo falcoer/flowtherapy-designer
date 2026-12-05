@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newAnim, SHAPE_GENERATORS } from '../src/anim';
-import { fillet } from '../src/stickers/basic';
+import { fillet } from '@falcoer/engine-surfaces/basic';
 
 const KINDS = ['circle', 'oval', 'rounded', 'diamond', 'polystar'] as const;
 const none = { each: () => [] as never[] };

@@ -19,6 +19,7 @@ export interface MaterialType {
 }
 
 const wood = (name: string, hint: string, size: number, knots: number, angle = 0): MaterialPreset => ({ name, hint, fx: 'wood', amount: 0.65, knobs: { angle, knots, size } });
+const haze = (name: string, hint: string, amount: number, knobs: Record<string, number>): MaterialPreset => ({ name, hint, fx: 'haze', amount, knobs });
 const m = (name: string, hint: string, fx: FxId, amount: number): MaterialPreset => ({ name, hint, fx, amount });
 
 /**
@@ -82,7 +83,16 @@ export const MATERIAL_TYPES: MaterialType[] = [
   {
     id: 'transparents',
     name: 'Transparents',
-    presets: [m('Verre', 'clair, reflets', 'glass', 0.6), m('Verre dépoli', 'laiteux', 'frosted', 0.6), m('Plexiglas', 'acrylique', 'plexi', 0.6), m('Glace', 'givrée, fissurée', 'ice', 0.6), m('Verre fumé', 'teinté sombre', 'smoke', 0.6), m('Hologramme', 'irisé', 'hologram', 0.6)],
+    presets: [
+      m('Verre', 'clair, reflets', 'glass', 0.6), m('Verre dépoli', 'laiteux', 'frosted', 0.6), m('Plexiglas', 'acrylique', 'plexi', 0.6), m('Glace', 'givrée, fissurée', 'ice', 0.6), m('Verre fumé', 'teinté sombre', 'smoke', 0.6),
+      m('Hologramme', 'irisé', 'hologram', 0.6),
+      haze('Voile léger', 'ambiance brumeuse, à peine visible', 0.2, { mass: 0.1, size: 0.6, swirl: 0.4, ground: 0.4, edge: 0.6 }),
+      haze('Brume au sol', 'nappe qui se dissipe en montant', 0.5, { mass: 0.2, size: 0.55, swirl: 0.45, ground: 0.8, edge: 0.45 }),
+      haze('Fumée de scène', 'volutes qui s’enroulent', 0.6, { mass: 0.25, size: 0.4, swirl: 0.85, ground: 0.5, edge: 0.4 }),
+      haze('Brouillard', 'voile égal, épais', 0.5, { mass: 0.5, size: 0.8, swirl: 0.25, ground: 0.25, edge: 0.6 }),
+      haze('Masse nuageuse', 'nuages en boules, éclairés par la lampe', 0.6, { mass: 0.85, size: 0.55, swirl: 0.35, ground: 0.3, edge: 0.35 }),
+      haze('Cumulus', 'nuage plein, volume marqué', 0.65, { mass: 1, size: 0.7, swirl: 0.25, ground: 0.15, edge: 0.55 }),
+    ],
   },
 ];
 

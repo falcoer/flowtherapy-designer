@@ -35,6 +35,7 @@ export type FxId =
   | 'plexi'
   | 'ice'
   | 'smoke'
+  | 'haze'
   | 'hologram'
   | 'greyboard'
   | 'bristol'
@@ -111,6 +112,8 @@ export interface FxDef {
   family?: MaterialFamily;
   /** Matière qui laisse voir à travers : l'objet gagne alors un réglage d'opacité (valeur de départ). */
   transparent?: number;
+  /** Matière sans corps (brume, nuage) : son voile varie pixel par pixel, elle ne porte pas d'ombre de silhouette pleine. */
+  airy?: boolean;
   /** Calcul par pixel (matière) ; absent = effet dessiné par la scène. */
   pixel?: (d: Uint8ClampedArray, k: PixelCtx, a: number) => void;
   /** Réglages propres à la matière, en plus de l'intensité ; `def` : valeur d'une matière posée avant ce réglage, `fresh` : celle d'une matière neuve ; `angle` : affiché en degrés (0..180°). */
@@ -171,6 +174,23 @@ function cells(x: number, y: number, s: number): number {
       if (dd < d1) d1 = dd;
     }
   return 1 - Math.min(1, d1);
+}
+
+/** Boules : hauteur de la sphère la plus haute parmi des germes voisins de rayons variés (0 hors des boules, 1 au sommet). */
+function puffs(x: number, y: number, s: number): number {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  let top = 0;
+  for (let j = -1; j <= 1; j++)
+    for (let i = -1; i <= 1; i++) {
+      const px = xi + i + hash(xi + i, yi + j, s);
+      const py = yi + j + hash(xi + i, yi + j, s + 1);
+      const r = 0.55 + 0.45 * hash(xi + i, yi + j, s + 2);
+      const q = 1 - ((px - x) ** 2 + (py - y) ** 2) / (r * r);
+      // union douce : les boules se fondent l'une dans l'autre sans pli
+      if (q > 0) top += Math.exp(10 * Math.sqrt(q) * (0.7 + 0.3 * r));
+    }
+  return top > 1 ? Math.log(top) / 10 : 0;
 }
 
 /** Relief : champ de hauteur éclairé par la lumière unique, appliqué en ombrage. */
@@ -290,6 +310,11 @@ function hatch(x: number, y: number, cell: number, angle: number, dark: number, 
 }
 
 const mixRGB = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+/** Montée douce de 0 à 1 (bornée). */
+const smooth01 = (t: number) => {
+  const u = cl(t);
+  return u * u * (3 - 2 * u);
+};
 
 export const FX: FxDef[] = [
   {
@@ -1060,6 +1085,156 @@ export const FX: FxDef[] = [
     },
   },
   {
+    id: 'haze',
+    name: 'Brume',
+    family: 'Transparents',
+    group: 'materiau',
+    // l'opacité reste pleine : c'est la densité qui règle combien la brume couvre
+    transparent: 1,
+    airy: true,
+    slots: [],
+    amount: 0.45,
+    amountLabel: 'Densité',
+    knobs: [
+      { key: 'mass', label: 'Masse', def: 0.2 },
+      { key: 'size', label: 'Volutes', def: 0.5 },
+      { key: 'swirl', label: 'Tourbillons', def: 0.5 },
+      { key: 'ground', label: 'Nappe', def: 0.6 },
+      { key: 'edge', label: 'Bords fondus', def: 0.5 },
+    ],
+    pixel: (d, k, a) => {
+      const { w, h } = k;
+      const P = k.pxPerMin;
+      // brume → brouillard → masse nuageuse, selon la Masse : un voile de fumée léger qui laisse voir
+      // l'affiche, puis un brouillard égal, puis des nuages en boules qui prennent la lumière de la lampe
+      // (côté éclairé clair, ombre propre de l'autre côté). Volutes : taille des nuages ; Tourbillons :
+      // ils s'enroulent ; Nappe : plus épaisse en bas, elle se dissipe en montant ; Bords fondus : le
+      // voile s'efface vers les bords de l'objet.
+      const mass = k.knobs.mass ?? 0.2;
+      const S = P * (0.05 + 0.5 * (k.knobs.size ?? 0.5) ** 1.5);
+      const sw = (k.knobs.swirl ?? 0.5) * 3.2 * (1 - 0.55 * mass);
+      const ground = k.knobs.ground ?? 0.6;
+      const edge = k.knobs.edge ?? 0.5;
+      const fade = Math.max(1, Math.min(w, h) * 0.5 * edge);
+      // brouillard (milieu de la course) : le voile s'égalise ; nuage (au bout) : boules franches
+      const fog = Math.max(0, 1 - Math.abs(mass - 0.5) * 2.5);
+      const cloud = smooth01((mass - 0.45) / 0.55);
+      // le champ est doux : calculé un pixel sur deux (sauf petites volutes), puis interpolé
+      const r = S > P * 0.04 ? 2 : 1;
+      const gw = Math.ceil((w - 1) / r) + 1;
+      const gh = Math.ceil((h - 1) / r) + 1;
+      const Dg = new Float32Array(gw * gh);
+      // relief des boules du nuage : leur pente donne la face éclairée
+      const Bg = new Float32Array(cloud > 0 ? gw * gh : 0);
+      for (let gy = 0; gy < gh; gy++)
+        for (let gx = 0; gx < gw; gx++) {
+          const x = Math.min(w - 1, gx * r);
+          const y = Math.min(h - 1, gy * r);
+          // champ tordu deux fois : les volutes s'étirent en largeur, comme une fumée posée
+          const qx = fbm(x / (S * 1.6), y / S, 131, 3);
+          const qy = fbm(x / (S * 1.6) + 5.2, y / S + 1.3, 132, 3);
+          const u = x / (S * 1.3) + sw * qx;
+          const v0 = y / (S * 0.8) + sw * qy;
+          const v = fbm(u, v0, 133, 4);
+          let dn = cl((v - 0.3) * 2.2);
+          dn = dn * dn * (3 - 2 * dn);
+          // brouillard : moins de contraste, un fond toujours présent
+          dn = dn + (0.35 + 0.45 * v - dn) * fog * 0.8;
+          // nappe : pleine en bas, s'éclaircit vers le haut, et les volutes s'y effilochent
+          const up = 1 - y / Math.max(1, h - 1);
+          const lift = 1 - ground * smooth01(up * (0.6 + 0.8 * v));
+          // bords fondus : un fondu par côté, multipliés (pas d'arête en biais dans les coins)
+          const soft = edge > 0.001 ? smooth01(Math.min(x, w - 1 - x) / fade) * smooth01(Math.min(y, h - 1 - y) / fade) : 1;
+          dn *= lift * soft;
+          if (cloud > 0) {
+            // nuage : des boules qui se chevauchent (deux tailles), bordées de volutes ; la nappe et les bords
+            // rapetissent les boules au lieu de les voiler. La densité règle combien le ciel se couvre.
+            // trois tailles de boules empilées, comme un chou-fleur
+            const bx = x / (S * 0.75) + 0.3 * qx;
+            const by = y / (S * 0.6) + 0.3 * qy;
+            const b = 0.7 * puffs(bx, by, 134) + 0.24 * puffs(bx * 2.1 + 3.1, by * 2.1, 135) + 0.08 * puffs(bx * 4.3 + 7.7, by * 4.3, 136) + 0.15 * (v - 0.5);
+            Bg[gy * gw + gx] = b;
+            const thr = 0.8 - 0.35 * a;
+            const cu = smooth01((b * (0.15 + 0.85 * lift * soft) - thr) * 6);
+            dn = dn + (cu - dn) * cloud;
+          }
+          Dg[gy * gw + gx] = dn;
+        }
+      const up2 = (g: Float32Array) => {
+        if (r === 1) return g;
+        const o = new Float32Array(w * h);
+        for (let y = 0; y < h; y++) {
+          const fy = y / r;
+          const y0 = Math.min(gh - 1, Math.floor(fy));
+          const y1 = Math.min(gh - 1, y0 + 1);
+          const ty = fy - y0;
+          for (let x = 0; x < w; x++) {
+            const fx = x / r;
+            const x0 = Math.min(gw - 1, Math.floor(fx));
+            const x1 = Math.min(gw - 1, x0 + 1);
+            const tx = fx - x0;
+            const a0 = g[y0 * gw + x0]! + (g[y0 * gw + x1]! - g[y0 * gw + x0]!) * tx;
+            const a1 = g[y1 * gw + x0]! + (g[y1 * gw + x1]! - g[y1 * gw + x0]!) * tx;
+            o[y * w + x] = a0 + (a1 - a0) * ty;
+          }
+        }
+        return o;
+      };
+      const D = up2(Dg);
+      const B = cloud > 0 ? up2(Bg) : Bg;
+      const o = Math.max(2, Math.round(S * 0.05));
+      const Bs = cloud > 0 ? boxBlur(B, w, h, o) : B;
+      // volume : la lumière traverse la masse ; ce qu'elle rencontre en venant de la lampe fait l'ombre
+      const step = S * 0.07;
+      const steps = 7;
+      const at = (x: number, y: number) => {
+        const xi = Math.round(x);
+        const yi = Math.round(y);
+        return xi < 0 || yi < 0 || xi >= w || yi >= h ? 0 : D[yi * w + xi]!;
+      };
+      const vol = 0.35 + 0.65 * mass;
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+          const j = y * w + x;
+          const i = j * 4;
+          const dn = D[j]!;
+          if (dn <= 0.002) {
+            d[i + 3] = 0;
+            continue;
+          }
+          let acc = 0;
+          for (let s = 1; s <= steps; s++) acc += at(x + k.lx * step * s, y + k.ly * step * s);
+          const shade = Math.exp(-acc * (0.35 + 1.1 * mass));
+          // relief des bords de la masse : la face tournée vers la lampe s'éclaire
+          const gx = at(x + o, y) - at(x - o, y);
+          const gy = at(x, y + o) - at(x, y - o);
+          let rim = cl(0.5 - 1.6 * (gx * k.lx + gy * k.ly));
+          if (cloud > 0) {
+            // chaque boule a sa face au soleil et son côté dans l'ombre
+            const bi = (xx: number, yy: number) => Bs[Math.max(0, Math.min(h - 1, yy)) * w + Math.max(0, Math.min(w - 1, xx))]!;
+            const nx = -(bi(x + o, y) - bi(x - o, y)) * (S / (2 * o)) * 2.5;
+            const ny = -(bi(x, y + o) - bi(x, y - o)) * (S / (2 * o)) * 2.5;
+            const lam = cl((nx * k.lx + ny * k.ly + 0.45) / (Math.hypot(nx, ny, 1) * 1.1));
+            rim = rim + (lam - rim) * cloud;
+          }
+          const c: RGB = [d[i]! / 255, d[i + 1]! / 255, d[i + 2]! / 255];
+          const l = lum(...c);
+          // couleur éteinte de la fumée ; l'ombre bleuit un peu, la lumière blanchit
+          const g = mixRGB(c, [l, l, l], 0.35 * (1 - 0.5 * cloud));
+          const raw = 0.55 + (0.55 - 0.2 * cloud) * shade + (0.3 + 0.45 * cloud) * (rim - 0.5);
+          // les ombres se resserrent sans s'aplatir : le côté sombre garde son modelé
+          const lit = raw > 0.62 ? raw : 0.62 - (0.62 - raw) * 0.45;
+          const bright = 1 + (lit - 1) * vol;
+          const dark = 1 - bright;
+          d[i] = cl(g[0] * bright - 0.04 * dark * vol + 0.12 * vol * Math.max(0, bright - 1)) * 255;
+          d[i + 1] = cl(g[1] * bright - 0.02 * dark * vol + 0.12 * vol * Math.max(0, bright - 1)) * 255;
+          d[i + 2] = cl(g[2] * bright + 0.05 * dark * vol + 0.12 * vol * Math.max(0, bright - 1)) * 255;
+          // couverture : voile léger pour la brume, cœurs pleins pour le nuage
+          d[i + 3] = d[i + 3]! * cl(dn * (0.15 + 1.25 * a + 1.2 * cloud));
+        }
+    },
+  },
+  {
     id: 'hologram',
     name: 'Hologramme',
     family: 'Transparents',
@@ -1674,6 +1849,9 @@ export const fxKnobs = (def: FxDef, e: Fx): Record<string, number> => Object.fro
 
 /** Opacité de l'objet : seule une matière transparente laisse voir à travers. */
 export const opacityOf = (l: { material?: Fx; opacity?: number; hollow?: boolean }) => (l.material && !l.material.off && !l.hollow && fxOf(l.material.id)?.transparent ? (l.opacity ?? 1) : 1);
+
+/** L'objet porte une ombre de sa silhouette : pas une matière sans corps (brume, nuage). */
+export const castsShadow = (l: { material?: Fx }) => !(l.material && !l.material.off && fxOf(l.material.id)?.airy);
 
 export const hasPixelFx = (fx: Fx[] | undefined) => !!fx?.some((x) => fxOf(x.id)?.pixel);
 

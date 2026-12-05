@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { animCut, animRatio, generatorOf, newAnim, setAnimTiming, SHAPE_GENERATORS } from '../src/anim';
-import type { Act, Anim } from '../src/stickers/kit';
+import type { Act, Anim } from '@falcoer/shape-kit/kit';
 
 const wave = SHAPE_GENERATORS.wave!;
 const cutOf = (a: Anim, part?: string) => wave.cut(part ? { ...a, part } : a, 0, () => 0, { each: () => [] });

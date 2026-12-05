@@ -1,7 +1,7 @@
 import { RIG_BONES, RIG_JOINTS, TEMPLATE_WIDTH, templateJoints } from './anim';
 import { fitJoints } from './stickers';
 import { BASES, VIEWS, VIEW_NAMES, type ViewKind } from './views';
-import { contours, pathToRings, ringsToPath, type Ring } from './cut';
+import { contours, pathToRings, ringsToPath, type Ring } from '@falcoer/shape-kit/cut';
 
 /**
  * Le kit pour générer un personnage en plusieurs angles avec un générateur d'images (GPT…) : les gabarits de chaque vue,
