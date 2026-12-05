@@ -143,7 +143,6 @@ import {
   invertMates,
   clippersOf,
   clipMaskOf,
-  holeMaskOf,
   clippedOrder,
   insideClippers,
   plateCarrier,
@@ -3008,8 +3007,8 @@ export function App() {
       if (clippers.length && !insideClippers(clippers, f, x, y, (m) => maskRings(m, f))) continue;
       // le bord ajouté (contour d'un titre…) fait partie de l'objet : le toucher le choisit
       const out = l.kind === 'surface' ? 0 : borderOut(l, f);
-      // un masque qui perce n'a pas de surface : seul son bord se touche
-      if ((!(clipMaskOf(l) && holeMaskOf(l)) && insideRings(rings, x, y)) || (out > 0 && nearRings(rings, x, y, out))) return l;
+      // un masque qui perce se prend par ses lettres, même vides : c'est là qu'on le voit
+      if (insideRings(rings, x, y) || (out > 0 && nearRings(rings, x, y, out))) return l;
     }
     return null;
   };
@@ -3232,8 +3231,13 @@ export function App() {
   const shiftCarries = (id: string) => !!picks && picked.length > 1 && pickedIds.has(id);
   const pickOnPress = (l: Layer, withShift: boolean, e: { pointerId: number; clientX: number; clientY: number }): Layer[] => {
     const current = pickedOf(doc).map((x) => x.id);
-    const step = pickStep({ main: selected, picks }, current, l.id, withShift);
     pressTap.current = null;
+    // un masque de découpe se prend seul : on le replace sur l'ensemble qu'il découpe (Maj garde le geste habituel)
+    if (!withShift && clipMaskOf(l)) {
+      choose([l.id], l.id);
+      return [l];
+    }
+    const step = pickStep({ main: selected, picks }, current, l.id, withShift);
     // Maj hors d'un choix de plusieurs éléments : un glisser garde le geste d'avant (la pièce part seule,
     // sans aimant, le choix ne change pas) ; seul un simple toucher change le choix
     if (withShift && !shiftCarries(l.id)) {
