@@ -1736,7 +1736,9 @@ export function App() {
   /** Couleur glissée depuis la palette (position écran). */
   const [dragGuide, setDragGuide] = useState<{ i: number; x: number; y: number } | null>(null);
   /** Objets en surbrillance pendant le glisser d'une couleur (ceux qu'elle colorera). */
-  const colorAim = useRef<{ i: number; ids: string[] } | null>(null);
+  const colorAim = useRef<{ hue: string; ids: string[] } | null>(null);
+  /** Une bulle de la palette du bas en cours de glisser : même aperçu de la cible que pour une couleur d'en haut. */
+  const [dragAim, setDragAim] = useState<{ hue: string; x: number; y: number } | null>(null);
   /** Assistant de l'outil multicouche (baguette magique). */
   const [wizard, setWizard] = useState(false);
   /** Onglet de l'assistant demandé depuis un emplacement des attributs. */
@@ -2614,7 +2616,7 @@ export function App() {
     // couleur en train d'être glissée : les objets qui la prendront au lâcher, en surbrillance
     if (colorAim.current) {
       const ids = new Set(colorAim.current.ids);
-      const hue = guideColor(doc.guides[colorAim.current.i], 0.5);
+      const hue = colorAim.current.hue;
       ctx.save();
       for (const m of doc.layers.filter((x) => ids.has(x.id) && x.visible)) {
         const path = maskPath2D(m, f);
@@ -3188,14 +3190,15 @@ export function App() {
   };
   // pendant le glisser d'une couleur : la surbrillance suit le doigt et Maj
   useEffect(() => {
-    const ids = dragGuide ? colorTargets(dragGuide.x, dragGuide.y) : null;
-    const next = ids && dragGuide ? { i: dragGuide.i, ids } : null;
+    const at = dragGuide ? { hue: guideColor(doc.guides[dragGuide.i], 0.5), x: dragGuide.x, y: dragGuide.y } : dragAim;
+    const ids = at ? colorTargets(at.x, at.y) : null;
+    const next = ids && at ? { hue: at.hue, ids } : null;
     const prev = colorAim.current;
     if (JSON.stringify(prev) === JSON.stringify(next)) return;
     colorAim.current = next;
     redraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dragGuide, shift]);
+  }, [dragGuide, dragAim, shift]);
   /** Un toucher sur un élément déjà choisi attend le lâcher : resté sur place, c'était un simple toucher. */
   const pressTap = useRef<{ id: number; x: number; y: number; t: number; then: () => void } | null>(null);
   const pressLater = useRef(0);
@@ -7063,6 +7066,7 @@ export function App() {
                   onToken={paletteToken}
                   onGuide={paletteGuide}
                   onBlock={(e, at) => void insertBlock(e, at)}
+                  onAim={(hue, x, y) => setDragAim(hue === null ? null : { hue, x, y })}
                   fam={palFam}
                   setFam={setPalFam}
                   onCharte={() => {
