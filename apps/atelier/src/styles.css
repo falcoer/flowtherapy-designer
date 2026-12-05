@@ -3962,3 +3962,8 @@ body[data-charte-drag='textStyle'] [data-charte-kind='textStyle'] { box-shadow: 
 .cl-fresh { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px; border: 1px solid var(--accent); }
 .cl-fresh b { font-size: 13px; color: var(--ink); }
 .cl-fresh small { font-size: 11.5px; color: var(--muted); }
+
+/* attributs, animation : sur tablette et ordinateur, le panneau s'arrête à 900 px, centré ; le téléphone garde toute la largeur */
+@media (min-width: 941px) {
+  .coupe.with-list.ap { left: 0; right: 0; width: min(900px, calc(100vw - 24px)); margin: 0 auto; border-radius: 18px 18px 0 0; }
+}
