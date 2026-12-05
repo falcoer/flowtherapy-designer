@@ -338,7 +338,9 @@ export function arrange(g: Gabarit, params: GabaritParams | undefined, frames: P
     const RH = Y1 - Y0;
     if (q.role === 'image' && mine.length === 1) {
       const i = mine[0]!;
-      const s = q.frame === 'page' ? Math.max(RW / i.w, RH / i.h) : Math.min(RW / i.w, RH / i.h);
+      // seule une image de fond (toute la page) la couvre en débordant ; ailleurs, rien ne la rogne : elle tient dans son emplacement
+      const full = q.frame === 'page' && q.x <= 0 && q.y <= 0 && q.w >= 1 && q.h >= 1;
+      const s = full ? Math.max(RW / i.w, RH / i.h) : Math.min(RW / i.w, RH / i.h);
       out.push({ id: i.id, cx: (X0 + X1) / 2, cy: (Y0 + Y1) / 2, w: i.w * s, h: i.h * s, role: q.role });
       continue;
     }

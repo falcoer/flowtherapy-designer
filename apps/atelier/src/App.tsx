@@ -856,7 +856,10 @@ export function App() {
       setAnchorFrames(next);
       const held = d.formatId === t.format ? holdPins(next, formatOf(t.format), links) : holdPins({ ...next, formatId: t.format }, formatOf(t.format), links);
       const cur = d.targets?.length ? (d.target ?? 0) : 0;
-      const targets = d.targets?.length ? d.targets.map((x, j) => (j === cur ? { ...t } : x)) : [{ ...t }];
+      // le gabarit de la publication reste le sien (réglages, variante ou format changés)
+      const lay = t.layout ?? layoutOf(d);
+      const t2 = lay ? { ...t, layout: lay } : { ...t };
+      const targets = d.targets?.length ? d.targets.map((x, j) => (j === cur ? t2 : x)) : [t2];
       return { ...held, targets, target: cur };
     });
   };
@@ -1014,6 +1017,8 @@ export function App() {
     ...(doc.zone ? { zone: doc.zone } : {}),
     ...(activeTarget?.width && activeTarget.format === doc.formatId ? { width: activeTarget.width } : {}),
     ...(activeTarget?.name ? { name: activeTarget.name } : {}),
+    // le gabarit suit la publication quand on change sa variante ou son format (celui du document devient celui de la première)
+    ...((activeTarget?.layout ?? doc.layout) ? { layout: activeTarget?.layout ?? doc.layout } : {}),
   };
 
   // --- export ---

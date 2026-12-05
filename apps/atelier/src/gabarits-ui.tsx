@@ -11,7 +11,7 @@ import { hasFieldTokens } from './fields';
  */
 
 /** Gabarit de la publication affichée. */
-export const layoutOf = (d: Doc): LayoutRef | undefined => (d.targets?.length ? d.targets[pubIndex(d)]?.layout : d.layout);
+export const layoutOf = (d: Doc): LayoutRef | undefined => (d.targets?.length ? (d.targets[pubIndex(d)]?.layout ?? (d.targets.length === 1 ? d.layout : undefined)) : d.layout);
 
 /** Le document avec un autre gabarit (ou aucun) sur la publication affichée. */
 export function withLayoutRef(d: Doc, ref: LayoutRef | undefined): Doc {
@@ -139,7 +139,9 @@ export function LayoutDrawer(p: LayoutDrawerProps) {
   const cur = p.current ? p.all.find((g) => g.id === p.current!.id) : undefined;
   const [params, setParams] = useState<GabaritParams>(p.current?.p ?? {});
   const [help, setHelp] = useState(false);
-  useEffect(() => setParams(p.current?.p ?? {}), [p.current?.id, p.current?.v]);
+  // annuler, rétablir ou changer de publication : les réglages suivent ceux rangés dans le document
+  const stored = JSON.stringify(p.current?.p ?? {});
+  useEffect(() => setParams(p.current?.p ?? {}), [p.current?.id, p.current?.v, stored]);
   const frames = framesOf(p.f);
   const fam = RATIO_FAMILIES.find((x) => x.id === familyOf(p.f))!;
   const eff = { ...cur?.params, ...params };

@@ -49,6 +49,10 @@ describe('gabarits de mise en page', () => {
     expect(t.w / t.h).toBeCloseTo(3);
     expect(t.cx - t.w / 2).toBeCloseTo(108);
     const p = boxes.find((b) => b.id === 'p')!;
-    expect(p.w).toBeGreaterThanOrEqual(1080 - 1e-6);
+    expect(p.w).toBeLessThanOrEqual(1080 + 1e-6);
+    expect(p.cy + p.h / 2).toBeLessThanOrEqual(1920 * 0.5 + 1e-6);
+    // image de fond : elle couvre toute la page
+    const fond = arrange(SEED_GABARITS.find((x) => x.id === 'colonne-image-fond')!, undefined, frames, story, items).find((b) => b.id === 'p')!;
+    expect(fond.h).toBeGreaterThanOrEqual(1920 - 1e-6);
   });
 });
