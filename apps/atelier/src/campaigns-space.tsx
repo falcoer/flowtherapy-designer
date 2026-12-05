@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { FieldArea, FieldsCtx, type FieldsEnv, type TextSelection } from './fields-ui';
+import { campaignPatch, fieldSource } from './fields';
 import { CaptionTools } from './caption-tools';
 import { CampaignForm, VoteButton } from './campaigns-ui';
 import { HistoryPanel, PubFan, campaignHistory, pubsOf } from './compositions-menu';
@@ -1054,7 +1056,7 @@ function usePlanBoard(p: {
         {x ? (
           <button className="sp-zone-quote" onClick={() => p.onWrite(x.id)} title="Ouvrir ce texte dans la Rédaction">
             <b>{x.name}</b>
-            <small>{x.text.trim() || 'pas encore rédigé'}</small>
+            <small>{(c ? fillFields(x.text, campaignFields(c, p.activity?.name)) : x.text).trim() || 'pas encore rédigé'}</small>
           </button>
         ) : (
           <div className="sp-zone-empty">
@@ -1199,7 +1201,7 @@ function usePlanBoard(p: {
                   {tx ? (
                     <>
                       <b>{tx.name}</b>
-                      <small>{tx.text.trim() || 'pas encore rédigé'}</small>
+                      <small>{(c ? fillFields(tx.text, campaignFields(c, p.activity?.name)) : tx.text).trim() || 'pas encore rédigé'}</small>
                     </>
                   ) : (
                     <span className="tl-hole">＋ texte</span>
@@ -1366,7 +1368,7 @@ function WritingTab(p: { c: Campaign; campaigns: Campaign[]; operation?: Operati
   const [link, setLink] = useState(p.c.link ?? '');
   // les textes nommés, à déposer sur les étapes du plan (« Rappel »…) ; le texte principal sert aux autres
   const [texts, setTexts] = useState<CampaignText[]>(p.c.texts ?? []);
-  const area = useRef<HTMLTextAreaElement>(null);
+  const area = useRef<TextSelection | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   useEffect(() => setMsg(''), [caption, hashtags, link, texts]);
@@ -1399,14 +1401,18 @@ function WritingTab(p: { c: Campaign; campaigns: Campaign[]; operation?: Operati
   const fields = campaignFields(p.c, p.activity?.name, steps.find((s) => s.text === (cur?.id ?? MAIN_TEXT))?.date);
   const post = campaignCaption({ hashtags, link }, fillFields(body, fields));
   const missing = missingFields(body, fields);
-  const insert = (s: string) => {
-    const el = area.current;
-    const [a, b] = el ? [el.selectionStart, el.selectionEnd] : [body.length, body.length];
-    setBody(body.slice(0, a) + s + body.slice(b));
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(a + s.length, a + s.length);
-    });
+  // les pastilles de la zone d'écriture : valeurs de la campagne au jour de l'étape ; une valeur manquante se saisit sur place
+  const fieldsEnv: FieldsEnv = {
+    src: fields.src ?? fieldSource(p.c, p.activity?.name),
+    campaign: p.c.id,
+    ...(p.canEdit
+      ? {
+          setValue: async (key: string, value: string) => {
+            const patch = campaignPatch(key, value, p.c);
+            if (patch) await p.onSave(patch);
+          },
+        }
+      : {}),
   };
   // l'aperçu de l'envoi : les médias à texte du plan (Facebook, Instagram…), sur la ligne où ce texte est déposé
   const wordy = (p.c.plan ?? []).filter((it) => ['feed', 'instagram'].includes(mediaLook(p.look(it).channel, it.format, it.channel)));
@@ -1458,7 +1464,7 @@ function WritingTab(p: { c: Campaign; campaigns: Campaign[]; operation?: Operati
             >
               <span className="sp-text-txt">
                 <b>{x.name}</b>
-                <small>{x.text.trim() || 'pas encore rédigé'}</small>
+                <small>{fillFields(x.text, fields).trim() || 'pas encore rédigé'}</small>
                 <em className={at.length ? 'on' : ''}>{at.length ? `sur ${at.join(', ')}` : x.id === MAIN_TEXT ? 'étapes sans texte à elles' : x.ok ? 'pas encore sur la frise' : 'à enregistrer'}</em>
               </span>
               {p.canEdit && <PlanGrip drag={p.drag} item={{ kind: 'text', id: x.id }} label={x.name} disabled={!x.ok} title={x.ok ? undefined : 'Enregistre d’abord ce texte'} />}
@@ -1511,27 +1517,17 @@ function WritingTab(p: { c: Campaign; campaigns: Campaign[]; operation?: Operati
               </button>
             )}
           </div>
-          <textarea
-            ref={area}
-            className="sp-editor-area"
-            rows={8}
-            value={body}
-            maxLength={2200}
-            disabled={!p.canEdit}
-            aria-label={cur ? `Texte « ${cur.name} »` : 'Texte principal'}
-            placeholder={cur ? 'Ce que dit cette étape : le rappel, les dernières places…' : 'L’annonce commune aux publications : la date, le lieu, ce qui attend le public…'}
-            onChange={(e) => setBody(e.target.value)}
-          />
-          {p.canEdit && (
-            <div className="sp-editor-fields">
-              <span title="Remplacés par les réglages de la campagne dans l’aperçu et à l’envoi">Champs</span>
-              {fields.map((f) => (
-                <button key={f.key} className={`sp-field-chip ${f.value ? '' : 'empty'}`} title={`${f.label} : ${f.value || 'sans valeur pour l’instant'}`} onMouseDown={(e) => e.preventDefault()} onClick={() => insert(`{${f.key}}`)}>
-                  {`{${f.key}}`}
-                </button>
-              ))}
-            </div>
-          )}
+          <FieldsCtx.Provider value={fieldsEnv}>
+            <FieldArea
+              handle={area}
+              className="sp-editor-area"
+              value={body}
+              disabled={!p.canEdit}
+              label={cur ? `Texte « ${cur.name} »` : 'Texte principal'}
+              placeholder={cur ? 'Ce que dit cette étape : le rappel, les dernières places…' : 'L’annonce commune aux publications : la date, le lieu, ce qui attend le public…'}
+              onChange={(v) => setBody(v.slice(0, 2200))}
+            />
+          </FieldsCtx.Provider>
           <div className="sp-editor-foot">
             {p.canEdit && <CaptionTools area={area} value={body} onChange={setBody} />}
             {p.canEdit &&

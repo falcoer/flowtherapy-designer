@@ -3,7 +3,7 @@
  * les boutons du bas (ou en tapant {date} / [date]) ; toucher une pastille ouvre sa forme et sa casse,
  * et la valeur quand la campagne ne la connaît pas encore.
  */
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { CASES, EXAMPLE_SOURCE, FIELD_DEFS, FIELD_RE, MAIN_FIELDS, fieldDef, fieldValue, normalizeTyped, parseToken, tokenText, type FieldSource, type FieldToken } from './fields';
 
@@ -15,7 +15,9 @@ export interface FieldsEnv {
 }
 export const FieldsCtx = createContext<FieldsEnv>({ src: EXAMPLE_SOURCE });
 
-const chipLabel = (t: FieldToken) => fieldDef(t.key)?.label ?? t.key;
+// une forme autre que celle d'origine se lit sur la pastille : « Date · semaine », « Heure · 20:30 »
+const FORM_SHORT: Record<string, string> = { court: 'courte', num: 'chiffres', jour: 'jour', mois: 'mois', semaine: 'semaine', quand: 'échéance', jours: 'jours restants', hm: '20:30', intl: '+33' };
+const chipLabel = (t: FieldToken) => (fieldDef(t.key)?.label ?? t.key) + (t.form ? ` · ${FORM_SHORT[t.form] ?? t.form}` : '');
 
 /** Construit le contenu éditable : texte, pastilles (non éditables) et retours à la ligne. */
 function fill(el: HTMLElement, raw: string, src: FieldSource) {
@@ -76,6 +78,8 @@ export function FieldArea({
   disabled,
   placeholder,
   focusNow,
+  handle,
+  label,
 }: {
   value: string;
   onChange: (raw: string) => void;
@@ -85,6 +89,9 @@ export function FieldArea({
   placeholder?: string;
   /** Prendre le clavier et tout choisir (texte qu'on vient de poser, double toucher). */
   focusNow?: number;
+  /** Sélection lue et posée en positions du texte écrit (gras, italique, émojis de la rédaction). */
+  handle?: MutableRefObject<TextSelection | null>;
+  label?: string;
 }) {
   const env = useContext(FieldsCtx);
   const box = useRef<HTMLDivElement>(null);
@@ -93,6 +100,28 @@ export function FieldArea({
   const [menu, setMenu] = useState<{ el: HTMLElement; tok: FieldToken } | null>(null);
   const [more, setMore] = useState(false);
   const [empty, setEmpty] = useState(!value);
+  useEffect(() => {
+    if (!handle) return;
+    handle.current = {
+      get selectionStart() {
+        return box.current ? rangeOffsets(box.current)[0] : value.length;
+      },
+      get selectionEnd() {
+        return box.current ? rangeOffsets(box.current)[1] : value.length;
+      },
+      focus: () => box.current?.focus(),
+      setSelectionRange: (a: number, b: number) => {
+        const el = box.current;
+        if (!el) return;
+        // le texte vient de changer : on le refait avant d'y poser la sélection
+        if (last.current !== read(el)) fill(el, last.current ?? '', env.src);
+        selectRange(el, a, b);
+      },
+    };
+    return () => {
+      handle.current = null;
+    };
+  });
 
   // valeur venue d'ailleurs (annuler, autre texte, champs remplis) : on reconstruit
   useLayoutEffect(() => {
@@ -201,7 +230,7 @@ export function FieldArea({
         suppressContentEditableWarning
         role="textbox"
         aria-multiline="true"
-        aria-label="Texte"
+        aria-label={label ?? 'Texte'}
         spellCheck
         data-empty={empty || undefined}
         data-placeholder={placeholder}
@@ -246,6 +275,52 @@ export function FieldArea({
   );
 }
 
+/** Ce qu'une zone d'écriture laisse lire et poser de sa sélection (comme un textarea). */
+export interface TextSelection {
+  readonly selectionStart: number;
+  readonly selectionEnd: number;
+  focus(): void;
+  setSelectionRange(a: number, b: number): void;
+}
+/** Début et fin de la sélection, en positions du texte écrit (une pastille compte pour son champ entier). */
+function rangeOffsets(el: HTMLElement): [number, number] {
+  const sel = getSelection();
+  if (!sel?.rangeCount || !el.contains(sel.anchorNode)) {
+    const n = read(el).length;
+    return [n, n];
+  }
+  const at = (node: Node, off: number) => {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    r.setEnd(node, off);
+    const tmp = document.createElement('div');
+    tmp.appendChild(r.cloneContents());
+    return read(tmp).length;
+  };
+  const r = sel.getRangeAt(0);
+  return [at(r.startContainer, r.startOffset), at(r.endContainer, r.endOffset)];
+}
+/** Point du contenu éditable à une position du texte écrit. */
+function pointAt(el: HTMLElement, offset: number): [Node, number] {
+  let left = offset;
+  const kids = Array.from(el.childNodes);
+  for (let i = 0; i < kids.length; i++) {
+    const c = kids[i]!;
+    const len = c.nodeType === Node.TEXT_NODE ? (c.textContent ?? '').length : c instanceof HTMLElement && c.dataset.tok ? c.dataset.tok.length : c instanceof HTMLElement && c.tagName === 'BR' ? 1 : 0;
+    if (left <= len) return c.nodeType === Node.TEXT_NODE ? [c, left] : [el, left ? i + 1 : i];
+    left -= len;
+  }
+  return [el, kids.length];
+}
+function selectRange(el: HTMLElement, a: number, b: number) {
+  el.focus();
+  const r = document.createRange();
+  r.setStart(...pointAt(el, a));
+  r.setEnd(...pointAt(el, b));
+  const sel = getSelection();
+  sel?.removeAllRanges();
+  sel?.addRange(r);
+}
 function caretOffset(el: HTMLElement): number {
   const sel = getSelection();
   if (!sel?.rangeCount) return read(el).length;

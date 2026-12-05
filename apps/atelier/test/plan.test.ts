@@ -129,3 +129,14 @@ describe('plan de publication', () => {
     expect([hourLabel('18:30'), hourLabel('09:00'), hourLabel(undefined)]).toEqual(['18h30', '9h', '']);
   });
 });
+
+describe('champs écrits comme dans l’atelier', () => {
+  it('remplit les formes et la casse, et garde les anciens noms', async () => {
+    const { campaignFields, fillFields, missingFields } = await import('../src/plan');
+    const c = { id: 'c', name: 'Concert', date: '2027-02-12', time: '20:30', place: 'Fos', kind: 'concert', created: '' } as never;
+    const f = campaignFields(c, 'Flow', '2027-02-03');
+    expect(fillFields('{jour} {date:court} · {lieu::AA} · {quand}', f)).toBe('vendredi ven. 12 févr. · FOS · dans 9 jours');
+    expect(fillFields('{téléphone}', f)).toBe('{téléphone}');
+    expect(missingFields('{téléphone} {contact}', f)).toEqual(['{telephone}', '{contact}']);
+  });
+});
