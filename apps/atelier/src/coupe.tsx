@@ -1087,15 +1087,6 @@ export function CoupePanel({
       </div>
     );
   }
-  // onglet principal : la plaque de l'objet (nom, Proportions libres, Sans surface…) reste en haut à droite du panneau,
-  // les réglages occupent la colonne de gauche quelle que soit leur hauteur
-  if (tab === 'main' && side && body)
-    body = (
-      <div className="ap-with-side">
-        <div className="ap-main-l">{body}</div>
-        {side}
-      </div>
-    );
 
   return (
     <aside className="coupe with-list ap" aria-label={`Attributs de « ${l.name} »`}>
