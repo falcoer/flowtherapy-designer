@@ -54,6 +54,8 @@ import { PostizPlanActions, usePostizAccounts } from './postiz-ui';
 import { listObjets, mergeGuides, newObjetId, objetLayers, packObjet, readObjet, reguide, saveObjet, unpackObjet, type ObjetEntry } from './objets';
 import { ActivityMark, ActivityMenu, UserButton, UserMenu } from './activity';
 import { CatalogPanel } from './catalog-ui';
+import { campaignPatch, fieldSource, shownStale, withShown } from './fields';
+import { FieldsCtx, type FieldsEnv } from './fields-ui';
 import { createTeam, switchTeam, fetchActivity, fetchCatalog, fetchElements, fetchMyPresets, saveMyPresets, type ActivityEvent, copyAtelier, createCampaign, retitleAtelier, fetchMe, fetchProfile, listAteliers, listCampaigns, palettesOf, updateCampaign, deleteCampaign, saveProfile, voteAtelier, type Campaign, type CampaignInput, type Operation, newAtelierId, proposeAtelier, readAtelier, removeAtelier, reviewAtelier, saveAtelier, serverOnline, addOrientedToLibrary, postizSync, type PlanItem, thumbUrl, type ActivityProfile, type AtelierMeta, type Me, type Palette } from './server';
 import { brandCharte, charteStack, docMode, freezeDoc, linkRoles, staleLinks, syncDoc, unfreezeDoc } from './charte';
 import { detachField, dropOnField, FIELD_NAMES, hasField, liftField, revertOnField, usedTokens, type UiField } from './charte-fields';
@@ -141,7 +143,6 @@ import {
   invertMates,
   clippersOf,
   clipMaskOf,
-  holeMaskOf,
   clippedOrder,
   insideClippers,
   plateCarrier,
@@ -1014,6 +1015,28 @@ export function App() {
   const [exportTargets, setExportTargets] = useState<number[]>([]);
   // --- publier : le plan de la campagne du document, les mentions de l'activité ---
   const pubCampaign = campaigns.find((c) => c.id === doc.campaign);
+  // champs de publipostage des textes : valeurs de la campagne de la composition (exemple hors campagne)
+  const fieldSrc = useMemo(() => fieldSource(pubCampaign, activity?.name), [pubCampaign, activity?.name]);
+  const fieldsEnv = useMemo<FieldsEnv>(
+    () => ({
+      src: fieldSrc,
+      campaign: pubCampaign?.id,
+      setValue: async (key, value) => {
+        if (!pubCampaign) return;
+        const patch = campaignPatch(key, value, pubCampaign);
+        if (!patch) return setToast('Valeur non reconnue');
+        try {
+          const x = await updateCampaign(pubCampaign.id, patch);
+          setCampaigns((l) => l.map((y) => (y.id === x.id ? x : y)));
+          setToast(`Enregistré dans la campagne « ${x.name} » : toutes ses publications le reçoivent`);
+        } catch {
+          setToast('La campagne n’a pas pu être enregistrée');
+        }
+      },
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [fieldSrc, pubCampaign],
+  );
   const pubTargets = (doc.targets ?? []).filter((_, i) => exportTargets.includes(i));
   const pubPlan = (pubCampaign?.plan ?? []).filter((it) => pubTargets.some((t) => (t.channel ?? '') === (it.channel ?? '') && t.format === it.format));
   const pubChannels = channels.filter((c) => pubTargets.some((t) => t.channel === c.id));
@@ -2984,8 +3007,8 @@ export function App() {
       if (clippers.length && !insideClippers(clippers, f, x, y, (m) => maskRings(m, f))) continue;
       // le bord ajouté (contour d'un titre…) fait partie de l'objet : le toucher le choisit
       const out = l.kind === 'surface' ? 0 : borderOut(l, f);
-      // un masque qui perce n'a pas de surface : seul son bord se touche
-      if ((!(clipMaskOf(l) && holeMaskOf(l)) && insideRings(rings, x, y)) || (out > 0 && nearRings(rings, x, y, out))) return l;
+      // un masque qui perce se prend par ses lettres, même vides : c'est là qu'on le voit
+      if (insideRings(rings, x, y) || (out > 0 && nearRings(rings, x, y, out))) return l;
     }
     return null;
   };
@@ -3208,8 +3231,13 @@ export function App() {
   const shiftCarries = (id: string) => !!picks && picked.length > 1 && pickedIds.has(id);
   const pickOnPress = (l: Layer, withShift: boolean, e: { pointerId: number; clientX: number; clientY: number }): Layer[] => {
     const current = pickedOf(doc).map((x) => x.id);
-    const step = pickStep({ main: selected, picks }, current, l.id, withShift);
     pressTap.current = null;
+    // un masque de découpe se prend seul : on le replace sur l'ensemble qu'il découpe (Maj garde le geste habituel)
+    if (!withShift && clipMaskOf(l)) {
+      choose([l.id], l.id);
+      return [l];
+    }
+    const step = pickStep({ main: selected, picks }, current, l.id, withShift);
     // Maj hors d'un choix de plusieurs éléments : un glisser garde le geste d'avant (la pièce part seule,
     // sans aimant, le choix ne change pas) ; seul un simple toucher change le choix
     if (withShift && !shiftCarries(l.id)) {
@@ -5131,7 +5159,7 @@ export function App() {
     patchMany([[l.id, textPatch(l, next)], ...others.map((o) => [o.id, textPatch(o, style)] as [string, Partial<Layer>])], history);
   };
   const textPatch = (l: Layer, next: Partial<TextStyle>): Partial<Layer> => {
-    const t = { ...l.text!, ...next };
+    const t = withShown({ ...l.text!, ...next }, fieldSrc);
     // enveloppe et prolongements : les lettres restent où elles sont, la boîte s'adapte autour
     if ('warp' in next || 'swashes' in next || 'molds' in next) return placeText(l, t);
     const [a, b] = [textCut(l.text!), textCut(t)];
@@ -5150,6 +5178,13 @@ export function App() {
     const [c, sn] = [Math.cos(r), Math.sin(r)];
     return { text: t, cut: undefined, grip: undefined, w: Math.max(0.01, b.bw * k), h: Math.max(0.01, b.bh * k), dx: l.dx + (ux * c - uy * sn) / f.width, dy: l.dy + (ux * sn + uy * c) / f.height };
   };
+  // les champs des textes suivent la campagne (sa date, son lieu…) ; un document gelé garde ses valeurs
+  useEffect(() => {
+    if (doc.frozen) return;
+    const stale = doc.layers.filter((l) => l.text && !l.molded && !l.locked && shownStale(l.text, fieldSrc));
+    if (stale.length) patchMany(stale.map((l) => [l.id, textPatch(l, {})] as [string, Partial<Layer>]), false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fieldSrc, doc.layers, doc.frozen]);
   const swashFrame = useRef(0);
   // Prolonger se range quand on change de texte ou d'outil
   useEffect(() => setSwash((s) => (s.on ? { ...s, on: false } : s)), [selected, tool]);
@@ -6298,6 +6333,7 @@ export function App() {
     patchMany(list, commit);
   };
   return (
+    <FieldsCtx.Provider value={fieldsEnv}>
     <div className={`atelier ${space ? 'in-space' : ''} ${rendu ? 'rendu' : ''} ${tips ? '' : 'no-tips'} ${lefty ? 'hand-left' : 'hand-right'}`} style={bubbleLeft ? ({ '--bubble-left': `${bubbleLeft + 8}px` } as React.CSSProperties) : undefined}>
       <canvas
         ref={canvasRef}
@@ -8558,6 +8594,7 @@ export function App() {
         </div>
       )}
     </div>
+    </FieldsCtx.Provider>
   );
 }
 

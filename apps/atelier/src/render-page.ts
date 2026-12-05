@@ -8,7 +8,8 @@ import { pageDoc, pubIndex, type PubViews } from './pubs';
 import { pageBounds } from './scene';
 import { fetchCatalog, fetchMe, fetchProfile, listCampaigns, type ActivityProfile } from './server';
 import { docForTarget, setCatalog } from './targets';
-import { ensureFont, loadFonts } from './text';
+import { ensureFont, loadFonts, shownOf } from './text';
+import { EXAMPLE_SOURCE, fieldDef, fieldSource, missingIn, resolveText, type FieldSource } from './fields';
 
 /*
  * Page « rendu seul » (/?rendu=1) : ouverte par le serveur dans un Chromium sans tête, avec les droits
@@ -30,6 +31,8 @@ interface Job {
 
 let activity: ActivityProfile | null = null;
 let booted: Promise<void> | null = null;
+// valeurs des champs des textes : la campagne de la composition lue (exemple hors campagne)
+let fieldSrc: FieldSource = EXAMPLE_SOURCE;
 
 function boot(): Promise<void> {
   booted ??= (async () => {
@@ -59,6 +62,7 @@ async function openDoc(job: Job) {
   const m = await readDoc(job);
   const campaigns = await listCampaigns().catch(() => []);
   const res = resolveCharte(charteStack(m.doc, activity, campaigns));
+  fieldSrc = fieldSource(campaigns.find((c) => c.id === m.doc.campaign), activity?.name);
   return { ...m, doc: syncDoc(m.doc, res, { mode: docMode(m.doc, activity) }) };
 }
 
@@ -117,7 +121,7 @@ function describe(x: Doc, f: ReturnType<typeof formatOf>) {
       name: l.name,
       kind: l.kind,
       ...(l.shape ? { shape: l.shape } : {}),
-      ...(l.text ? { text: l.text.content, font: l.text.font, weight: l.text.weight, italic: l.text.italic || undefined, align: l.text.align } : {}),
+      ...(l.text ? { text: shownOf(l.text), ...(l.text.shown !== undefined && l.text.shown !== l.text.content ? { fields: l.text.content } : {}), font: l.text.font, weight: l.text.weight, italic: l.text.italic || undefined, align: l.text.align } : {}),
       ...(l.src ? { image: l.src.startsWith('data:') ? 'importée' : l.src } : {}),
       visible: l.visible,
       ...(l.front ? { front: true } : {}),
@@ -169,6 +173,14 @@ async function checksOf(x: Doc, f: ReturnType<typeof formatOf>, width: number | 
     // la marge d'abord ; la zone d'intérêt seulement pour un texte qui tient dans la marge
     if (area(inter(l.box, inner)) / a < 0.98) out.push({ level: 'warn', layer: l.id, message: `Le texte « ${l.name} » déborde de la marge` });
     else if (hasZone() && area(inter(l.box, zone)) / a < 0.9) out.push({ level: 'info', layer: l.id, message: `Le texte « ${l.name} » sort de la zone d'intérêt (l'interface du réseau peut le couvrir)` });
+  }
+  // champs de publipostage : valeur absente de la campagne, ou valeurs montrées plus anciennes que la campagne
+  for (const l of texts) {
+    const raw = (l as { fields?: string }).fields;
+    if (!raw) continue;
+    const missing = [...new Set(missingIn(raw, fieldSrc).map((t) => fieldDef(t.key)?.label ?? t.key))];
+    if (missing.length) out.push({ level: 'warn', layer: l.id, message: `Le texte « ${l.name} » a des champs sans valeur dans la campagne : ${missing.join(', ')}` });
+    else if (resolveText(raw, fieldSrc) !== l.text) out.push({ level: 'info', layer: l.id, message: `Le texte « ${l.name} » montre d'anciennes valeurs de la campagne : rouvrir la composition dans l'atelier les met à jour` });
   }
   for (const l of texts) {
     const lines = Math.max(1, (l.text ?? '').split('\n').length);
