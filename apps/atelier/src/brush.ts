@@ -2,7 +2,7 @@ import { guideColor, type Guide, type Pt, type Stroke } from './model';
 import { stampOf, stampPaths, type StampDef } from './stamps';
 import { sowPrints, type Print } from './sow';
 import { particles } from './particles';
-import { ramifyInk } from './ramify';
+import { inkTint, ramifyInk } from './ramify';
 import { flames } from './fire';
 import { earPrints, isComposite, partLanes, partPolygon, tipParts, type TipPart } from './tips';
 
@@ -699,13 +699,26 @@ function branchInk(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t:
   const gw = Math.ceil(t.pw / cell) + 1;
   const occ = new Int32Array(gw * (Math.ceil(t.ph / cell) + 1));
   const pts = s.pts.map((p) => ({ x: p.x * t.pw, y: p.y * t.ph, p: p.p ?? 0.7 }));
+  // raccordé à une ramure d'une autre couleur : sa couleur se fond dans la nouvelle autour du raccord
+  const tint = inkTint(s, guides, t, R * 1.6);
+  const blend = !!s.join && s.join.g !== undefined && s.join.g !== s.guide;
   // tronc : le geste lui-même
   if (pts.length > 2) {
-    bx.strokeStyle = guideColor(g, 0);
     bx.lineWidth = w0 * 1.3;
-    bx.beginPath();
-    pts.forEach((q, i) => (i ? bx.lineTo(q.x, q.y) : bx.moveTo(q.x, q.y)));
-    bx.stroke();
+    if (blend) {
+      for (let i = 1; i < pts.length; i++) {
+        bx.strokeStyle = tint(0, (pts[i - 1]!.x + pts[i]!.x) / 2, (pts[i - 1]!.y + pts[i]!.y) / 2);
+        bx.beginPath();
+        bx.moveTo(pts[i - 1]!.x, pts[i - 1]!.y);
+        bx.lineTo(pts[i]!.x, pts[i]!.y);
+        bx.stroke();
+      }
+    } else {
+      bx.strokeStyle = guideColor(g, 0);
+      bx.beginPath();
+      pts.forEach((q, i) => (i ? bx.lineTo(q.x, q.y) : bx.moveTo(q.x, q.y)));
+      bx.stroke();
+    }
   }
   // départs : le point touché, puis le long du tronc
   const seeds: Array<{ x: number; y: number; p: number }> = [pts[0]!];
@@ -772,7 +785,7 @@ function branchInk(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t:
       const ci = Math.floor(ny / cell) * gw + Math.floor(nx / cell);
       const other = occ[ci]!;
       const f = (b.d0 + travelled) / (R * grow);
-      bx.strokeStyle = guideColor(g, Math.min(1, f));
+      bx.strokeStyle = blend ? tint(Math.min(1, f), x, y) : guideColor(g, Math.min(1, f));
       bx.lineWidth = w;
       bx.beginPath();
       bx.moveTo(x, y);
@@ -793,7 +806,7 @@ function branchInk(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t:
       if (f > 0.45 && r() < 0.25 * f) {
         const dr = w * 2 + r() * R * 0.05;
         const da = r() * Math.PI * 2;
-        bx.fillStyle = guideColor(g, Math.min(1, f));
+        bx.fillStyle = blend ? tint(Math.min(1, f), x, y) : guideColor(g, Math.min(1, f));
         bx.globalAlpha = 0.3 + 0.4 * r();
         bx.beginPath();
         bx.arc(x + Math.cos(da) * dr, y + Math.sin(da) * dr, Math.max(0.4, w * (0.3 + 0.5 * r())), 0, Math.PI * 2);

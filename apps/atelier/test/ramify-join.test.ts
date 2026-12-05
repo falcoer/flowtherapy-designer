@@ -40,3 +40,21 @@ describe('raccord des ramifications', () => {
     expect(ramifyHit([old], { ...bolt([[0.31, 0.41]]), ramify: 'foam' }, t, 310, 410, 40)).toBeNull();
   });
 });
+
+describe('couleur d’un raccord', () => {
+  it('le trait part de la couleur de la branche touchée et se fond dans la sienne', async () => {
+    const { inkTint } = await import('../src/ramify');
+    const guides = [
+      { name: 'bleu', type: 'color' as const, color: '#0000ff' },
+      { name: 'rouge', type: 'color' as const, color: '#ff0000' },
+    ];
+    const s = { ...bolt([[0.5, 0.5]]), guide: 1, join: { w: 0.002, f: 0, g: 0 } };
+    const tint = inkTint(s, guides, t, 100);
+    expect(tint(0, 500, 500)).toBe('#0000ff');
+    expect(tint(0, 550, 500)).not.toBe('#0000ff');
+    expect(tint(0, 550, 500)).not.toBe('#ff0000');
+    expect(tint(0, 700, 500)).toBe('#ff0000');
+    // même couleur, ou raccord d’avant le guide retenu : la couleur du trait
+    expect(inkTint({ ...s, join: { w: 0.002, f: 0 } }, guides, t, 100)(0, 500, 500)).toBe('#ff0000');
+  });
+});
