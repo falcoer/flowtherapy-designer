@@ -424,7 +424,11 @@ function strokeGuides(l: Layer, doc: Doc): string {
   const hit = strokeGuideKeys.get(l.strokes);
   if (hit && hit.guides === doc.guides) return hit.key;
   const used = new Set<number>([0]);
-  for (const s of l.strokes) used.add(s.guide);
+  for (const s of l.strokes) {
+    used.add(s.guide);
+    // raccord d'une autre couleur : sa couleur de départ compte aussi
+    if (s.join?.g !== undefined) used.add(s.join.g);
+  }
   const key = JSON.stringify([...used].sort((a, b) => a - b).map((i) => [i, doc.guides[i] ?? null]));
   strokeGuideKeys.set(l.strokes, { guides: doc.guides, key });
   return key;

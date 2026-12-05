@@ -29,6 +29,15 @@ describe('couleurs importées', () => {
     expect(r.doc.materials![0]!.fx.guides).toEqual([1]);
     expect(r.map(3)).toBe(2);
   });
+  it('la couleur de départ d’un raccord de ramification est gardée et renumérotée', () => {
+    const d = {
+      guides: [c('a'), c('k1', { from: 'Kit' }), c('k2', { from: 'Kit' }), c('b')],
+      layers: [layer('x', { strokes: [{ guide: 3, join: { w: 0.001, f: 0, g: 2 } }] as never })],
+    } as unknown as Doc;
+    const r = pruneImported(d)!;
+    expect(r.doc.guides.map((g) => g.name)).toEqual(['a', 'k2', 'b']);
+    expect(r.doc.layers[0]!.strokes[0]).toMatchObject({ guide: 2, join: { g: 1 } });
+  });
   it('les bords de la palette gardent leurs couleurs et suivent la renumérotation', () => {
     const d = {
       guides: [c('a'), c('k1', { from: 'Kit' }), c('k2', { from: 'Kit' }), c('k3', { from: 'Kit' })],

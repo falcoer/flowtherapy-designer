@@ -3759,7 +3759,7 @@ export function App() {
       const hit = ramifyHit(target.strokes, st0, ht, q.x * ht.pw, q.y * ht.ph, Math.max(st0.size * ht.pxPerMin * 0.6, 22 * dpr));
       if (hit) {
         st0.pts[0] = { ...st0.pts[0]!, x: hit.x / ht.pw, y: hit.y / ht.ph };
-        st0.join = { w: hit.w, f: hit.f };
+        st0.join = { w: hit.w, f: hit.f, g: hit.g };
       }
     }
     // ramures, particules : tant que la pointe reste posée, les ramifications poussent, les grains voyagent
