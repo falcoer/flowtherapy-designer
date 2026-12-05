@@ -32,18 +32,19 @@ function fill(el: HTMLElement, raw: string, src: FieldSource) {
     const t = parseToken(m[1]!);
     if (!t) continue;
     add(raw.slice(at, m.index));
-    el.appendChild(chip(t, src));
+    el.appendChild(chip(t, src, m[0]));
     at = m.index! + m[0].length;
   }
   add(raw.slice(at));
   // un retour à la ligne final ne se voit qu'avec un second <br>
   if (raw.endsWith('\n')) el.appendChild(document.createElement('br'));
 }
-function chip(t: FieldToken, src: FieldSource) {
+/** `spelled` : l'écriture d'origine du champ ({jour}…), gardée pour que le texte lu reste celui écrit. */
+function chip(t: FieldToken, src: FieldSource, spelled?: string) {
   const c = document.createElement('span');
   c.className = `fa-chip${fieldValue(t, src) ? '' : ' missing'}`;
   c.contentEditable = 'false';
-  c.dataset.tok = tokenText(t);
+  c.dataset.tok = spelled ?? tokenText(t);
   c.textContent = fieldValue(t, src) ? chipLabel(t) : `${chipLabel(t)} ?`;
   return c;
 }
@@ -135,7 +136,7 @@ export function FieldArea({
   useEffect(() => {
     box.current?.querySelectorAll<HTMLElement>('.fa-chip').forEach((c) => {
       const t = parseToken(c.dataset.tok!.slice(1, -1));
-      if (t) c.replaceWith(chip(t, env.src));
+      if (t) c.replaceWith(chip(t, env.src, c.dataset.tok));
     });
   }, [env.src]);
   useEffect(() => {

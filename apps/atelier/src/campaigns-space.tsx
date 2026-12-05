@@ -1409,7 +1409,10 @@ function WritingTab(p: { c: Campaign; campaigns: Campaign[]; operation?: Operati
       ? {
           setValue: async (key: string, value: string) => {
             const patch = campaignPatch(key, value, p.c);
-            if (patch) await p.onSave(patch);
+            if (!patch) return;
+            await p.onSave(patch);
+            // le lien saisi sur la pastille Billetterie devient aussi celui du pied de la rédaction
+            if (patch.link !== undefined) setLink(patch.link);
           },
         }
       : {}),
