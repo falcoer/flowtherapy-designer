@@ -134,11 +134,21 @@ export function FieldArea({
     return () => document.removeEventListener('selectionchange', keep);
   }, []);
 
+  /** Un champ reconnu resté en texte (hors des pastilles) ? */
+  const plainTokens = (el: HTMLElement) => {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if ((n.parentElement as HTMLElement | null)?.closest('[data-tok]')) continue;
+      for (const m of (n.nodeValue ?? '').matchAll(FIELD_RE)) if (parseToken(m[1]!)) return true;
+    }
+    return false;
+  };
   const emit = () => {
     const el = box.current!;
     const raw = read(el);
     const norm = normalizeTyped(raw);
-    if (norm !== raw) {
+    // {date} tapé ou collé tel quel (déjà dans sa forme écrite) : reste du texte tant qu'on ne le refait pas
+    if (norm !== raw || plainTokens(el)) {
       // {date} ou [date] tapé : devient une pastille, le curseur après elle
       const before = norm.length - (raw.length - caretOffset(el));
       fill(el, norm, env.src);
