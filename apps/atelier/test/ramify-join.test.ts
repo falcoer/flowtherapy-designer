@@ -58,3 +58,16 @@ describe('couleur d’un raccord', () => {
     expect(inkTint({ ...s, join: { w: 0.002, f: 0 } }, guides, t, 100)(0, 500, 500)).toBe('#ff0000');
   });
 });
+
+describe('raccord sur un raccord', () => {
+  it('touché près du départ d’un trait raccordé, on reprend la couleur d’origine', async () => {
+    const { ramifyHit, blendReach } = await import('../src/ramify');
+    const red = { ...bolt([[0.5, 0.5], [0.55, 0.6], [0.6, 0.7], [0.65, 0.8]], 3), guide: 1, join: { w: 0.002, f: 0.2, g: 0 } };
+    const near = ramifyHit([red], bolt([[0.505, 0.51]]), t, 505, 510, 40);
+    expect(near?.g).toBe(0);
+    expect(near?.f).toBe(0.2);
+    const far = ramifyHit([red], bolt([[0.65, 0.8]]), t, 650, 800, 40);
+    expect(Math.hypot(650 - 500, 800 - 500)).toBeGreaterThan(blendReach(red, t) * 0.6);
+    expect(far?.g).toBe(1);
+  });
+});

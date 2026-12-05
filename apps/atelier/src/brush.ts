@@ -2,7 +2,7 @@ import { guideColor, type Guide, type Pt, type Stroke } from './model';
 import { stampOf, stampPaths, type StampDef } from './stamps';
 import { sowPrints, type Print } from './sow';
 import { particles } from './particles';
-import { inkTint, ramifyInk } from './ramify';
+import { blendReach, inkTint, ramifyInk } from './ramify';
 import { flames } from './fire';
 import { earPrints, isComposite, partLanes, partPolygon, tipParts, type TipPart } from './tips';
 
@@ -700,7 +700,7 @@ function branchInk(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t:
   const occ = new Int32Array(gw * (Math.ceil(t.ph / cell) + 1));
   const pts = s.pts.map((p) => ({ x: p.x * t.pw, y: p.y * t.ph, p: p.p ?? 0.7 }));
   // raccordé à une ramure d'une autre couleur : sa couleur se fond dans la nouvelle autour du raccord
-  const tint = inkTint(s, guides, t, R * 1.6);
+  const tint = inkTint(s, guides, t, blendReach(s, t));
   const blend = !!s.join && s.join.g !== undefined && s.join.g !== s.guide;
   // tronc : le geste lui-même
   if (pts.length > 2) {

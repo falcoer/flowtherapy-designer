@@ -128,6 +128,8 @@ export function inkTint(s: Stroke, guides: Guide[], t: Target, reach: number): (
     return k >= 1 ? guideColor(g, f) : mixColor(from, guideColor(g, f), k);
   };
 }
+/** Portée du fondu de couleur autour d'un raccord, selon le rendu (pixels). */
+export const blendReach = (s: Stroke, t: Target) => s.size * t.pxPerMin * (s.ramify === 'frost' ? 3 : 4) * 1.6;
 /** Milieu d'un segment. */
 const mx = (q: Seg) => (q.x1 + q.x2) / 2;
 const my = (q: Seg) => (q.y1 + q.y2) / 2;
@@ -303,7 +305,7 @@ function boltGeo(s: Stroke, t: Target) {
 
 function bolt(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Target) {
   const { segs, w0 } = boltGeo(s, t);
-  const tint = inkTint(s, guides, t, s.size * t.pxPerMin * 4 * 1.6);
+  const tint = inkTint(s, guides, t, blendReach(s, t));
   const col = (q: Seg) => tint(q8(q.f), mx(q), my(q));
   if (!segs.length) return;
   const { c: buf, ctx: bx } = buffer('a', t.pw, t.ph);
@@ -407,7 +409,7 @@ function frostGeo(s: Stroke, t: Target) {
 
 function frost(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Target) {
   const { segs, tips, r, w0 } = frostGeo(s, t);
-  const tint = inkTint(s, guides, t, s.size * t.pxPerMin * 3 * 1.6);
+  const tint = inkTint(s, guides, t, blendReach(s, t));
   const col = (q: Seg) => tint(q8(q.f), mx(q), my(q));
   if (!segs.length) return;
   const { c: buf, ctx: bx } = buffer('a', t.pw, t.ph);
@@ -452,6 +454,7 @@ export function ramifyHit(strokes: readonly Stroke[], like: Stroke, t: Target, x
   let best: { x: number; y: number; w: number; f: number; g: number } | null = null;
   let bd = maxD * maxD;
   let gi = 0;
+  let src: { x: number; y: number; r: number; f: number; g: number } | null = null;
   const test = (sg: Seg) => {
     const dx = sg.x2 - sg.x1;
     const dy = sg.y2 - sg.y1;
@@ -463,11 +466,16 @@ export function ramifyHit(strokes: readonly Stroke[], like: Stroke, t: Target, x
     if (d < bd) {
       bd = d;
       best = { x: px, y: py, w: sg.w / t.pxPerMin, f: sg.f, g: gi };
+      // touché près du départ d'un trait raccordé d'une autre couleur : c'est encore la couleur d'origine
+      // qui domine là (avec une petite tolérance), le nouveau trait la reprend
+      if (src && Math.hypot(px - src.x, py - src.y) < src.r) best = { ...best, f: src.f, g: src.g };
     }
   };
   for (const s of strokes) {
     if (s.brush !== 'branch' || (s.ramify ?? null) !== (like.ramify ?? null) || !s.pts.length) continue;
     gi = s.guide;
+    const j = s.join;
+    src = j && j.g !== undefined && j.g !== s.guide ? { x: s.pts[0]!.x * t.pw, y: s.pts[0]!.y * t.ph, r: blendReach(s, t) * 0.6, f: j.f, g: j.g } : null;
     if (s.ramify === 'bolt') boltGeo(s, t).segs.forEach(test);
     else if (s.ramify === 'frost') frostGeo(s, t).segs.forEach(test);
     else {
