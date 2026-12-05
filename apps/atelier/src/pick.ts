@@ -46,7 +46,7 @@ export function pickStep(state: Pick, current: string[], target: string, withShi
 }
 
 /** Ce qui reste propre à chaque élément quand un réglage s'applique à plusieurs éléments choisis. */
-const SPREAD_SKIP = new Set<string>(['id', 'name', 'kind', 'anchor', 'dx', 'dy', 'grip', 'w', 'h', 'cut', 'mask', 'shape', 'molded', 'text', 'src', 'ref', 'pins', 'link', 'strokes', 'rot', 'pivot', 'bump', 'anim', 'motion', 'gen', 'free', 'grad']);
+const SPREAD_SKIP = new Set<string>(['id', 'name', 'role', 'kind', 'anchor', 'dx', 'dy', 'grip', 'w', 'h', 'cut', 'mask', 'shape', 'molded', 'text', 'src', 'ref', 'pins', 'link', 'strokes', 'rot', 'pivot', 'bump', 'anim', 'motion', 'gen', 'free', 'grad']);
 const plainObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 /** Reporte sur `to` ce qui a changé de `from` à `next` ; dans un réglage composé (bord, lueur…), seules les valeurs changées. */

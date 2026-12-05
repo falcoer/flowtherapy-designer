@@ -485,6 +485,24 @@ describe('équipes', () => {
     expect((await max.get('/api/ateliers/affiche/messages')).json()).toEqual([]);
   });
 
+  it('les gabarits de mise en page : en base, versés au départ, réglés par les administrateurs', async () => {
+    const { login, as } = await setup();
+    const lauris = as((await login('lauris@example.org'))!);
+    await lauris.send('POST', '/api/teams/flowtherapy/members', { email: 'jenni@example.org', role: 'owner' });
+    const jenni = as((await login('jenni@example.org'))!);
+    const list = (await jenni.get('/api/gabarits')).json().gabarits as Array<{ id: string; family: string; version: number; zones: unknown[] }>;
+    expect(list.length).toBeGreaterThanOrEqual(10);
+    expect(new Set(list.map((g) => g.family))).toEqual(new Set(['tres-haut', 'haut', 'carre', 'large', 'bandeau']));
+    const g = list.find((x) => x.id === 'haut-image-haut')!;
+    expect(g.version).toBe(1);
+    expect((await jenni.send('PUT', '/api/gabarits/haut-image-haut', g)).statusCode).toBe(403);
+    const put = (await lauris.send('PUT', '/api/gabarits/haut-image-haut', { ...g, name: 'Image en tête' })).json();
+    expect(put.gabarit).toMatchObject({ id: 'haut-image-haut', name: 'Image en tête', version: 2 });
+    expect((await lauris.send('PUT', '/api/gabarits/vide', { name: 'Vide', zones: [] })).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await lauris.send('DELETE', '/api/gabarits/haut-image-haut')).json().ok).toBe(true);
+    expect(((await jenni.get('/api/gabarits')).json().gabarits as Array<{ id: string }>).some((x) => x.id === 'haut-image-haut')).toBe(false);
+  });
+
   it('le catalogue du site : les administrateurs le règlent, les formats d’origine restent', async () => {
     const { login, as } = await setup();
     const lauris = as((await login('lauris@example.org'))!);

@@ -136,6 +136,8 @@ function describe(x: Doc, f: ReturnType<typeof formatOf>) {
       ...(l.tokens && Object.keys(l.tokens).length ? { charte: l.tokens } : {}),
       ...(l.link ? { group: l.link } : {}),
       ...(l.locked ? { locked: true } : {}),
+      // emplacement du gabarit : titre, infos, image, signature ; null = libre
+      ...(l.role !== undefined ? { slot: l.role ?? 'libre' } : {}),
     };
   });
 }

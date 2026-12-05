@@ -339,6 +339,8 @@ export interface Layer {
   material?: Fx;
   /** Effets cumulés (outil Transformer). */
   fx?: Fx[];
+  /** Emplacement du gabarit : un rôle (titre, infos, image, signature), null = libre (le rangement n'y touche pas), absent = deviné. */
+  role?: import('@ftd/core').ZoneRole | null;
   /** Objets solidaires : même identifiant de groupe, déplacés, tournés et agrandis ensemble. */
   link?: string;
   visible: boolean;
@@ -387,6 +389,8 @@ export interface Target {
   name?: string;
   /** Mode sombre de la charte : seuls le fond et le premier plan changent ; absent = clair. */
   mode?: import('@ftd/core').CharteMode;
+  /** Gabarit de mise en page de la publication (et sa version, ses réglages). */
+  layout?: import('@ftd/core').LayoutRef;
 }
 
 /** Les objets propres à une publication qui n'est pas affichée, et sa scène (la mise au point vise un de ses objets). */
@@ -452,6 +456,8 @@ export interface Doc {
   edges?: PaletteEdge[];
   /** Charte du document : ses seuls ajouts et surcharges (la campagne puis la marque donnent le reste). */
   charte?: import('@ftd/core').Charte;
+  /** Gabarit de mise en page d'un document sans liste de publications (sinon il est sur la publication). */
+  layout?: import('@ftd/core').LayoutRef;
   /** Gelé (date) : le document ne suit plus la charte, seuls ses instantanés comptent ; une mise à jour se propose, jamais d'office. */
   frozen?: string;
 }
