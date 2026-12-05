@@ -43,7 +43,7 @@ function remapGuides(l: Layer, map: (i: number) => number): Layer {
   return {
     ...l,
     guide: map(l.guide),
-    strokes: l.strokes.map((s) => ({ ...s, guide: map(s.guide) })),
+    strokes: l.strokes.map((s) => ({ ...s, guide: map(s.guide), ...(s.join?.g !== undefined ? { join: { ...s.join, g: map(s.join.g) } } : {}) })),
     ...(l.border ? { border: { ...l.border, guide: map(l.border.guide), ...(l.border.guide2 !== undefined ? { guide2: map(l.border.guide2) } : {}) } } : {}),
     ...(l.glow ? { glow: { ...l.glow, guide: map(l.glow.guide) } } : {}),
   };
