@@ -64,7 +64,7 @@ describe('lignes d’horizon : ville, rempart, forêt lointaine', () => {
       const g = SHAPE_GENERATORS[kind]!;
       for (const p of g.presets!) {
         const a = { ...newAnim(g), ...p.set };
-        expect(g.cut({ ...a, part: g.parts![g.parts!.length - 1]!.id === 'front' ? 'front' : g.parts![0]!.id } as never, 0, () => 1, none).length, `${kind} ${p.name}`).toBeGreaterThan(40);
+        expect(g.cut({ ...a, part: g.parts!.some((q) => q.id === 'front') ? 'front' : g.parts![0]!.id } as never, 0, () => 1, none).length, `${kind} ${p.name}`).toBeGreaterThan(40);
         expect(Number.isFinite(g.ratio(a)) && g.ratio(a) > 0.3).toBe(true);
       }
       const cut = (seed: number) => g.cut({ ...newAnim(g), seed, part: g.parts![0]!.id === 'back' ? 'front' : g.parts![0]!.id } as never, 0, () => 1, none);
