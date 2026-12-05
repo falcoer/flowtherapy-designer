@@ -11,6 +11,11 @@ import { fontAllowed, type FontUse, type FontUses } from '@ftd/core';
  */
 export interface TextStyle {
   content: string;
+  /**
+   * Le texte tel que la page le montre quand `content` a des champs ({date}, {lieu}…) : valeurs de la
+   * campagne au dernier passage. Absent : la page montre `content`.
+   */
+  shown?: string;
   /** Police de la bibliothèque (identifiant). */
   font: string;
   /** Graisse 100..900 : réelle sur une police variable, épaissie ou amincie sinon. */
@@ -518,6 +523,8 @@ interface TextCut {
   em: number;
 }
 /** Les lettres d'un texte, sans les blancs, dans l'ordre de lecture : celles que les gestes d'animation visent par leur numéro. */
+/** Ce que la page montre d'un texte : ses champs remplis, sinon son contenu. */
+export const shownOf = (t: Pick<TextStyle, 'content' | 'shown'>) => t.shown ?? t.content;
 export const lettersOf = (content: string) => Array.from(content).filter((c) => !/\s/.test(c));
 const cache = new Map<string, TextCut>();
 /** Même objet de style, même découpe : évite de recalculer la clé (paraphes et modelages compris) à chaque image. */
@@ -556,7 +563,7 @@ interface Base {
   skew: number;
   foot: number;
 }
-const baseKey = (t: TextStyle) => JSON.stringify([t.content, t.font, t.weight, t.italic, t.slant ?? 0, t.align, t.tracking ?? 0, t.leading ?? 1.1, t.swashes ?? 0, fontEpoch]);
+const baseKey = (t: TextStyle) => JSON.stringify([shownOf(t), t.font, t.weight, t.italic, t.slant ?? 0, t.align, t.tracking ?? 0, t.leading ?? 1.1, t.swashes ?? 0, fontEpoch]);
 const bases = new Map<string, Base>();
 function baseOf(t: TextStyle): Base {
   const key = baseKey(t);
@@ -651,7 +658,7 @@ function trace(t: TextStyle): TextCut {
 }
 
 function render(t: TextStyle, key: string): Base {
-  const lines = (t.content || ' ').split('\n');
+  const lines = (shownOf(t) || ' ').split('\n');
   const ab = abilities(t.font, t.italic);
   const real = Math.max(ab.lo, Math.min(ab.hi, t.weight));
   const probe = document.createElement('canvas').getContext('2d')!;
