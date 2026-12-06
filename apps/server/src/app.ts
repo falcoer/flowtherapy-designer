@@ -803,8 +803,9 @@ export async function buildApp(opts: AppOptions) {
   /** Objets découpés d'une image (masques séparés), une fois l'analyse faite. */
   app.get<{ Params: { key: string } }>('/api/masques/:key/objets', { preHandler: needs('viewer') }, async (req, reply) => {
     if (!/^[a-f0-9]{40}$/.test(req.params.key)) return reply.code(400).send({ error: 'Clé invalide' });
+      // pas « immutable » : « Tout réanalyser » remplace le résultat sous la même adresse
     try {
-      return reply.type('application/json').header('Cache-Control', 'private, max-age=31536000, immutable').send(await readFile(objectsFile(req.params.key)));
+      return reply.type('application/json').header('Cache-Control', 'private, no-cache').send(await readFile(objectsFile(req.params.key)));
     } catch {
       return reply.code(404).send({ error: 'Pas encore analysée' });
     }
