@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { LayoutIcon } from './gabarits-ui';
 import { VoteButton, day } from './campaigns-ui';
 import { ActivityMark } from './activity';
 import { Icon } from './icons';
@@ -763,6 +764,8 @@ export function TopCrumbs(p: {
   onContent: () => void;
   /** Charte (marque › campagne › document) : ouverte, à revoir (document gelé dont la charte a changé), l'ouvrir. */
   charte?: { open: boolean; alert?: string; toggle: () => void };
+  /** Mise en page : le gabarit de la publication (son nom), une nouvelle version à proposer, ouvrir le tiroir. */
+  layout?: { open: boolean; name?: string; alert?: string; toggle: () => void };
 }) {
   const c = p.campaign;
   const t = today();
@@ -812,6 +815,18 @@ export function TopCrumbs(p: {
           </span>
         )}
       </button>
+      {p.layout && (
+        <button className={`crumb crumb-layout ${p.layout.open ? 'on' : ''} ${p.layout.name ? 'set' : ''}`} onClick={p.layout.toggle} aria-pressed={p.layout.open} title={p.layout.alert ? `Mise en page : ${p.layout.alert}` : p.layout.name ? `Mise en page : ${p.layout.name}` : 'Mise en page'} aria-label="Mise en page">
+          <span className="crumb-icon">
+            <LayoutIcon />
+          </span>
+          {p.layout.alert && (
+            <span className="crumb-alert" aria-label={p.layout.alert}>
+              !
+            </span>
+          )}
+        </button>
+      )}
       {p.charte && (
         <button className={`crumb crumb-charte ${p.charte.open ? 'on' : ''}`} onClick={p.charte.toggle} aria-pressed={p.charte.open} title={p.charte.alert ? `Charte : ${p.charte.alert}` : 'Charte : la marque, la campagne et ce document'} aria-label="Charte">
           <span className="crumb-icon ch-crumb-icon" aria-hidden>

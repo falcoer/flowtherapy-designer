@@ -3967,3 +3967,46 @@ body[data-charte-drag='textStyle'] [data-charte-kind='textStyle'] { box-shadow: 
 @media (min-width: 941px) {
   .coupe.with-list.ap { left: 0; right: 0; width: min(900px, calc(100vw - 24px)); margin: 0 auto; border-radius: 18px 18px 0 0; }
 }
+/* --- champs de publipostage dans la zone d'écriture d'un texte (fields-ui.tsx) --- */
+.fa { display: flex; flex-direction: column; gap: 6px; height: auto; cursor: text; }
+.fa:focus-within { border-color: var(--accent); }
+.fa-edit { flex: 1 1 auto; min-height: 1.3em; max-height: 9em; overflow-y: auto; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.3; }
+.fa-edit[data-empty]::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
+.fa-chip { display: inline-block; margin: 0 1px; padding: 0 7px; border-radius: 7px; font: 600 0.72em/1.5 Inter, system-ui, sans-serif; font-style: normal; letter-spacing: 0; vertical-align: 0.12em; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent); cursor: pointer; user-select: none; -webkit-user-select: none; }
+.fa-chip.missing { color: #c45f00; background: #fff1e0; border-color: #ff9419; }
+.fa-chip::after { content: ' ▾'; font-size: 0.8em; opacity: 0.7; }
+.fa-adds { display: flex; flex-wrap: wrap; gap: 5px; cursor: default; }
+.fa-add { font: 500 12px/1 Inter, system-ui, sans-serif; padding: 5px 9px; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+.fa-add:hover, .fa-add.on { border-color: var(--accent); color: var(--accent); }
+.fa-off .fa-edit { opacity: 0.6; cursor: default; }
+.fa-menu { position: fixed; z-index: 400; min-width: 180px; max-width: 240px; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 10px; border: 2px solid var(--accent); background: var(--chrome-solid); color: var(--ink); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); font: 500 13px Inter, system-ui, sans-serif; }
+.fa-opt { text-align: left; padding: 6px 8px; border-radius: 6px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.fa-opt:hover { background: var(--accent-soft); }
+.fa-opt.on { background: var(--accent); color: #fff; font-weight: 600; }
+.fa-case { display: flex; margin-top: 4px; }
+.fa-case button { flex: 1; }
+.fa-drop { color: var(--muted); margin-top: 2px; }
+.fa-value { display: flex; gap: 4px; margin-bottom: 4px; }
+.fa-value input { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 6px; border: 1px solid #ff9419; background: transparent; color: inherit; font: inherit; }
+.fa-value button { padding: 0 10px; border-radius: 6px; border: 0; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+.fa-value button:disabled { opacity: 0.4; }
+
+/* --- mise en page : pastille du fil d'Ariane, tiroir des gabarits, emplacement --- */
+.crumb.crumb-layout { margin-left: 6px; padding: 0 9px; border-radius: 17px; clip-path: none; flex: none; color: var(--muted); }
+.crumb.crumb-layout.set { color: var(--text, inherit); }
+.crumb.crumb-layout + .crumb-charte { margin-left: 4px; }
+.gb-crumb-icon { display: block; }
+.gb-drawer .ch-title small { font-weight: 500; margin-left: 4px; }
+.gb-sp { flex: 1; }
+.gb-help { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.35; }
+.gb-list { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: thin; padding: 2px 2px 4px; }
+.gb-item { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; border: 0; background: transparent; padding: 5px; border-radius: 10px; font-size: 11px; color: var(--muted); }
+.gb-item.on { background: var(--line); color: var(--text, inherit); font-weight: 600; box-shadow: 0 0 0 1.5px currentColor; }
+.gb-thumb { display: block; color: inherit; }
+.gb-none { width: 40px; height: 64px; display: grid; place-items: center; border: 1px dashed currentColor; border-radius: 3px; font-size: 18px; opacity: 0.6; }
+.gb-params { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gb-range { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.gb-range input { width: 110px; }
+.gb-new { color: #c2410c; }
+.ap-pane .ap-generic .ap-attrs .cp-row.ap-slot { grid-template-columns: auto minmax(110px, 1fr); gap: 8px; }
+.ap-pane .ap-generic .ap-attrs .cp-row.ap-slot select { appearance: auto; min-width: 0; width: 100%; height: 28px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--chrome-solid); color: var(--ink); font: inherit; font-size: 13px; box-shadow: none; }

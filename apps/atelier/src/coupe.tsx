@@ -1,4 +1,6 @@
 import { ViewRow } from './views-ui';
+import type { SlotChoice } from './gabarits-ui';
+import type { ZoneRole } from '@ftd/core';
 import { CharteBadge, CharteField, charteAttrs } from './charte-ui';
 import type { Format } from '@ftd/core';
 import { cloneElement, useEffect, useRef, useState } from 'react';
@@ -12,8 +14,9 @@ import { presetOf } from './stickers';
 import { ChoiceDial, ShapeFace } from './shape-dial';
 import { Barrel, useBarrel } from './barrel';
 import { GEN_DEFAULTS, LAYER_BLENDS, ROUNDED_RADIUS, SKINS, VOLUMES, bevelLift, guideColor, bevelSoftName, bevelSoftOf, volumeName, type Doc, type Layer } from './model';
-import { ensureFont, lettersOf, fontFamily, fontsFor, fontOf, leanOf, loadFonts, WARPS, withLean, type TextStyle, type WarpKind } from './text';
+import { ensureFont, lettersOf, shownOf, fontFamily, fontsFor, fontOf, leanOf, loadFonts, WARPS, withLean, type TextStyle, type WarpKind } from './text';
 import { lettersPicked } from '@falcoer/forms-textes/letters';
+import { FieldArea } from './fields-ui';
 import { AlignGlyph, TextContent, useLazyText, WarpGlyph, weightName } from './textbar';
 import { TiltPad } from './tilt';
 import { borderDefaults } from './targets';
@@ -301,6 +304,7 @@ const tabOfSec = (sec?: Section): AttrTab => (sec === 'support' || sec === 'coat
  */
 export function CoupePanel({
   rename,
+  slot,
   objTools,
   patchText,
   unmold,
@@ -337,6 +341,8 @@ export function CoupePanel({
   objTools?: React.ReactNode;
   /** Renomme l'objet (le nom se lit dans le pad Objet). */
   rename?: (name: string) => void;
+  /** Emplacement du gabarit de la publication (absent sans gabarit) : les choix, le rôle actuel ou deviné, le changer. */
+  slot?: { choices: SlotChoice[]; value: ZoneRole | null; set: (role: ZoneRole | null) => void };
   /** Retouche du texte (police, graisse) : les lettres gardent leur place sur la page. */
   patchText?: (next: Partial<TextStyle>, history: boolean) => void;
   /** Retire le modelage : la forme, le texte ou le cadre d'origine reviennent. */
@@ -726,6 +732,19 @@ export function CoupePanel({
                 {objTools}
               </span>
             )}
+          </label>
+        )}
+        {slot && (
+          <label className="cp-row ap-slot" title="Emplacement du gabarit">
+            <span>Emplacement</span>
+            <select value={slot.value ?? ''} onChange={(e) => slot.set((e.target.value || null) as ZoneRole | null)} aria-label="Emplacement du gabarit">
+              {slot.choices.map((c) => (
+                <option key={c.role ?? 'libre'} value={c.role ?? ''} disabled={c.off}>
+                  {c.label}
+                  {c.taken ? ` ⇄ ${c.taken}` : ''}
+                </option>
+              ))}
+            </select>
           </label>
         )}
         <label className="cp-row" title="Proportions libres : la boîte s’étire sans garder le rapport largeur / hauteur.">
@@ -1276,17 +1295,11 @@ function TextTab({
     onChange({ content: v }, first.current);
     first.current = false;
   });
-  const area = useRef<HTMLTextAreaElement>(null);
+  const [focusTick, setFocusTick] = useState(0);
   useEffect(() => {
     if (!typeNow || locked) return;
-    const id = setTimeout(() => {
-      onTyped();
-      const a = area.current;
-      if (!a || document.activeElement === a) return;
-      a.focus();
-      a.select();
-    }, 60);
-    return () => clearTimeout(id);
+    onTyped();
+    setFocusTick((n) => n + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typeNow, locked]);
   const live = useStep(onChange);
@@ -1295,18 +1308,15 @@ function TextTab({
   const lead = t.leading ?? 1.1;
   const variable = fontOf(t.font).files.some((x) => x.weightMax);
   return (
-    <div className={`ap-text ${locked ? 'ap-locked' : ''}`} aria-disabled={locked || undefined}>
-      <textarea
-        ref={area}
+    <div className={`ap-text ${locked ? 'ap-locked' : ''}`} aria-disabled={locked || undefined} onFocus={(e) => (e.target as HTMLElement).closest('.fa-edit') && (first.current = true)}>
+      <FieldArea
         className="ap-area"
-        rows={Math.min(4, Math.max(2, lines))}
         value={draft}
         disabled={locked}
-        spellCheck
-        placeholder="Votre texte (Entrée pour une nouvelle ligne)"
+        focusNow={focusTick}
+        placeholder="Votre texte"
         style={{ fontFamily: `${fontFamily(t.font)}, Inter, sans-serif`, fontWeight: t.weight, fontStyle: t.italic ? 'italic' : 'normal', textAlign: t.align }}
-        onFocus={() => (first.current = true)}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={setDraft}
       />
       <div className="ap-tools">
       <div className="ap-ctl">
@@ -1484,7 +1494,7 @@ function AnimRows({ l, doc, anim: base, act, live, patch, sections }: { l: Layer
     if (p.type === 'letters') {
       // toutes les lettres, ou une seule : un cercle à glisser comme la teinte ; une autre lettre = un autre geste posé
       // (un glissé = un seul pas d'annulation, comme un potard)
-      const chars = lettersOf(l.text?.content ?? '');
+      const chars = lettersOf(l.text ? shownOf(l.text) : '');
       const at = v === 'all' ? -1 : ([...lettersPicked(v, chars.length)][0] ?? -1);
       return <LetterDial key={p.key} label={p.name} chars={chars} value={at} onPick={(i) => put(i < 0 ? 'all' : String(i))} />;
     }
@@ -1585,7 +1595,7 @@ function FontDialog({ text: t, onPick, onClose }: { text: TextStyle; onPick: (id
       window.removeEventListener('keydown', key);
     };
   }, [onClose]);
-  const sample = (t.content || 'Aa').split('\n')[0]!.slice(0, 18);
+  const sample = (shownOf(t) || 'Aa').split('\n')[0]!.slice(0, 18);
   return (
     <div className="color-dialog font-dialog" role="dialog" aria-label="Police">
       <button className="lamp-close cd-close" onClick={onClose} aria-label="Fermer">
@@ -1711,7 +1721,7 @@ function useStep(onChange: (next: Partial<TextStyle>, history: boolean) => void)
 /** Disposition du texte : enveloppe et courbure, espacement des lettres, interligne. */
 function TextLayout({ text: t, onChange }: { text: TextStyle; onChange: (next: Partial<TextStyle>, history: boolean) => void }) {
   const live = useStep(onChange);
-  const lines = t.content.split('\n').length;
+  const lines = shownOf(t).split('\n').length;
   const lead = t.leading ?? 1.1;
   return (
     <>

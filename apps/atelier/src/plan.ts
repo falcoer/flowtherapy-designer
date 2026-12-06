@@ -176,7 +176,7 @@ export const todayIso = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 /** Les champs et leur valeur pour cette campagne ; `at` est le jour de l'envoi (aujourd'hui à défaut), pour {quand} et {jours}. */
-export function campaignFields(c: Pick<Campaign, 'name' | 'date' | 'time' | 'place' | 'kind'>, activity?: string, at?: string): TextField[] {
+export function campaignFields(c: Pick<Campaign, 'name' | 'date' | 'time' | 'place' | 'kind'> & Partial<Pick<Campaign, 'contact' | 'link'>>, activity?: string, at?: string): TextField[] {
   const d = c.date && /^\d{4}-\d{2}-\d{2}$/.test(c.date) ? new Date(`${c.date}T00:00:00Z`) : null;
   const from = /^\d{4}-\d{2}-\d{2}/.test(at ?? '') ? at!.slice(0, 10) : todayIso();
   const left = d ? Math.round((d.getTime() - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) : null;
@@ -190,6 +190,10 @@ export function campaignFields(c: Pick<Campaign, 'name' | 'date' | 'time' | 'pla
     { key: 'jours', label: 'Jours restants, le jour de l’envoi', value: left === null || left < 0 ? '' : String(left) },
     { key: 'type', label: 'Type de prestation', value: c.kind ?? '' },
     { key: 'activité', label: 'Nom de l’activité', value: activity ?? '' },
+    { key: 'contact', label: 'Contact', value: c.contact?.name ?? '' },
+    { key: 'téléphone', label: 'Téléphone du contact', value: c.contact?.phone ?? '' },
+    { key: 'email', label: 'E-mail du contact', value: c.contact?.email ?? '' },
+    { key: 'billetterie', label: 'Lien de billetterie', value: c.link ?? '' },
   ];
 }
 /** Le texte principal de la campagne, champs remplis, avec le lien et les mots-dièse. */

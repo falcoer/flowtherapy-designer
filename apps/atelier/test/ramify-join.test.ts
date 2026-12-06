@@ -71,3 +71,13 @@ describe('raccord sur un raccord', () => {
     expect(far?.g).toBe(1);
   });
 });
+
+describe('plantes', () => {
+  it('un arbre se raccorde à un arbre, pas à un éclair', async () => {
+    const { ramifyHit } = await import('../src/ramify');
+    const tree = { ...bolt([[0.5, 0.9]], 4), ramify: 'plant' as const, focus: 0.9, branches: 4, density: 0.7 };
+    const hit = ramifyHit([tree], { ...tree, pts: [{ x: 0.5, y: 0.85, p: 0.7 }] }, t, 500, 850, 40);
+    expect(hit).not.toBeNull();
+    expect(ramifyHit([tree], bolt([[0.5, 0.85]]), t, 500, 850, 40)).toBeNull();
+  });
+});
