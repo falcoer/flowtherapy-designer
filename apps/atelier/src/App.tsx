@@ -1724,6 +1724,10 @@ export function App() {
     history: { burnt: Uint8Array; guard: Uint8Array }[];
     /** Pas annulés, à rétablir (vidé au geste suivant). */
     future: { burnt: Uint8Array; guard: Uint8Array }[];
+    /** Pas à rétablir d'avant le geste en cours : rendus si le geste est abandonné (second doigt). */
+    futureKept?: { burnt: Uint8Array; guard: Uint8Array }[];
+    /** Pas du document annulés après ceux de Consumer : Rétablir les refait d'abord. */
+    docSteps?: number;
     t0: number;
     raf: number;
     cool?: number;
@@ -4757,7 +4761,9 @@ export function App() {
     // chaque geste peut s'annuler : on garde l'état d'avant
     C.history.push({ burnt: C.F.burnt.slice(), guard: C.F.guard.slice() });
     if (C.history.length > 60) C.history.shift();
+    C.futureKept = C.future;
     C.future = [];
+    C.docSteps = 0;
     setConsumeSteps((n) => n + 1);
     const force = e.pointerType === 'pen' ? Math.max(0.1, e.pressure) : 0.5;
     live.current = { kind: 'consume', lasso: [p] };
@@ -4887,6 +4893,8 @@ export function App() {
     live.current = { kind: null };
     if (!C) return;
     const h = C.history.pop();
+    if (C.futureKept) C.future = C.futureKept;
+    C.futureKept = undefined;
     C.press = null;
     C.trace = undefined;
     if (h) {
@@ -4904,8 +4912,22 @@ export function App() {
    * du document reprend (une découpe validée, par exemple).
    */
   const consumeLive = () => (tool === 'cut' && consumeOn ? consume.current : null);
-  const stepUndo = () => (consumeLive()?.history.length ? consumeUndo() : undo());
-  const stepRedo = () => (consumeLive()?.future.length ? consumeRedo() : redo());
+  const stepUndo = () => {
+    const C = consumeLive();
+    if (C?.history.length) return consumeUndo();
+    // au-delà des pressions : le document ; Rétablir refera ces pas avant ceux de Consumer
+    if (C && past.current.length) C.docSteps = (C.docSteps ?? 0) + 1;
+    undo();
+  };
+  const stepRedo = () => {
+    const C = consumeLive();
+    if (C?.docSteps && future.current.length) {
+      C.docSteps--;
+      return redo();
+    }
+    if (C?.future.length) return consumeRedo();
+    redo();
+  };
   const steps = useRef({ undo: stepUndo, redo: stepRedo });
   steps.current = { undo: stepUndo, redo: stepRedo };
   /** Tout reprendre : rien n'est consumé ni protégé. */
