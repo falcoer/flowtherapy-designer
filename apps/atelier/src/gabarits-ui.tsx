@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RATIO_FAMILIES, ROLE_NAMES, SINGLE_ROLES, ZONE_ROLES, arrange, familyOf, gabaritsFor, placedZones, roleFits, type Gabarit, type GabaritParams, type LayoutItemIn, type LayoutRef, type PageFrames, type ZoneRole, type AnchorFrame, type Format } from '@ftd/core';
+import { RATIO_FAMILIES, ROLE_NAMES, SINGLE_ROLES, ZONE_ROLES, arrange, guessRoles, familyOf, gabaritsFor, placedZones, roleFits, type Gabarit, type GabaritParams, type LayoutBox, type LayoutItemIn, type LayoutRef, type PageFrames, type ZoneRole, type AnchorFrame, type Format } from '@ftd/core';
 import { anchorFor, layerBox, marginOf, zoneOf, type Doc, type Layer } from './model';
 import { pubIndex } from './pubs';
 import { hasFieldTokens } from './fields';
@@ -34,9 +34,8 @@ export function itemsOf(layers: Layer[], f: Format): LayoutItemIn[] {
     });
 }
 
-/** Range les objets de la page dans le gabarit : chacun prend la place et le rôle de son emplacement ; le reste ne bouge pas. */
-export function applyGabarit(d: Doc, g: Gabarit, params: GabaritParams | undefined, f: Format, frame: AnchorFrame): Doc {
-  const boxes = arrange(g, params, framesOf(f), f, itemsOf(d.layers, f));
+/** Pose les objets rangés à leur place (boîtes en unités du format), avec le rôle de leur emplacement. */
+function placeBoxes(d: Doc, boxes: LayoutBox[], g: Gabarit, params: GabaritParams | undefined, f: Format, frame: AnchorFrame): Doc {
   const m = Math.min(f.width, f.height);
   const by = new Map(boxes.map((b) => [b.id, b]));
   const align = { ...g.params, ...params }.align;
@@ -47,7 +46,32 @@ export function applyGabarit(d: Doc, g: Gabarit, params: GabaritParams | undefin
     const text = l.text && align && (b.role === 'titre' || b.role === 'infos') ? { ...l.text, align } : l.text;
     return { ...l, w: b.w / m, h: b.h / m, anchor: a.anchor, dx: a.dx, dy: a.dy, grip: undefined, pins: undefined, role: b.role, ...(text ? { text } : {}) };
   });
-  return withLayoutRef({ ...d, layers }, { id: g.id, v: g.version, ...(params && Object.keys(params).length ? { p: params } : {}) });
+  return { ...d, layers };
+}
+
+/** Range les objets de la page dans le gabarit : chacun prend la place et le rôle de son emplacement ; le reste ne bouge pas. */
+export function applyGabarit(d: Doc, g: Gabarit, params: GabaritParams | undefined, f: Format, frame: AnchorFrame): Doc {
+  const boxes = arrange(g, params, framesOf(f), f, itemsOf(d.layers, f));
+  return withLayoutRef(placeBoxes(d, boxes, g, params, f, frame), { id: g.id, v: g.version, ...(params && Object.keys(params).length ? { p: params } : {}) });
+}
+
+/**
+ * Objets nouvellement posés sous un gabarit : chacun va dans l'emplacement qu'il élit, s'il y est seul ;
+ * un emplacement déjà occupé ne bouge pas (le nouvel objet reste où il est, libre de rejoindre une place).
+ */
+export function seatNew(d: Doc, ids: string[], g: Gabarit, params: GabaritParams | undefined, f: Format, frame: AnchorFrame): Doc {
+  const items = itemsOf(d.layers, f);
+  const roles = guessRoles(items, f);
+  const zones = new Set(placedZones(g, params, framesOf(f)).map((q) => q.role));
+  const fresh = new Set(ids);
+  const seat = items.filter((i) => {
+    if (!fresh.has(i.id)) return false;
+    const r = roles.get(i.id);
+    return !!r && zones.has(r) && !items.some((o) => !fresh.has(o.id) && roles.get(o.id) === r);
+  });
+  if (!seat.length) return d;
+  const boxes = arrange(g, params, framesOf(f), f, seat.map((i) => ({ ...i, role: roles.get(i.id)! })));
+  return placeBoxes(d, boxes, g, params, f, frame);
 }
 
 /** Emplacement de la page qui contient un point (unités du format) et accepte cette sorte d'objet : le plus petit d'abord. */

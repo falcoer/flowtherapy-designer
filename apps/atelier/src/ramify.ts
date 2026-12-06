@@ -130,7 +130,13 @@ export function inkTint(s: Stroke, guides: Guide[], t: Target, reach: number): (
   };
 }
 /** Portée du fondu de couleur autour d'un raccord, selon le rendu (pixels). */
-export const blendReach = (s: Stroke, t: Target) => s.size * t.pxPerMin * (s.ramify === 'frost' ? 3 : 4) * 1.6;
+export function blendReach(s: Stroke, t: Target) {
+  // au moins la portée des branches ; un long tracé se fond sur la moitié de son étendue
+  let far = 0;
+  const p0 = s.pts[0];
+  if (p0) for (const p of s.pts) far = Math.max(far, Math.hypot((p.x - p0.x) * t.pw, (p.y - p0.y) * t.ph));
+  return Math.max(s.size * t.pxPerMin * 4 * 1.6, far * 0.5);
+}
 /** Milieu d'un segment. */
 const mx = (q: Seg) => (q.x1 + q.x2) / 2;
 const my = (q: Seg) => (q.y1 + q.y2) / 2;
