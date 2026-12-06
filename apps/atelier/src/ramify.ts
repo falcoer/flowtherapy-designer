@@ -542,11 +542,13 @@ function plantGeo(s: Stroke, t: Target) {
     const end = path[m]!;
     const da = Math.atan2(end.y - path[Math.max(0, m - 2)]!.y, end.x - path[Math.max(0, m - 2)]!.x);
     if (port === 'arbre') branch(end.x, end.y, da, R * grow * 0.9, wTrunk * 0.4, 1, 0.2);
-    else for (let i = 0; i < 2 + leafy * 3; i++) leaf(end.x, end.y, da + (r() - 0.5) * 1.6, 0.9);
+    else if (leafy > 0) for (let i = 0; i < 2 + leafy * 3; i++) leaf(end.x, end.y, da + (r() - 0.5) * 1.6, 0.9);
   } else {
     // touché : la plante pousse du pied vers le haut
     const p0 = pts[0]!;
-    const base = s.join ? (pts.length > 1 ? Math.atan2(pts[1]!.y - p0.y, pts[1]!.x - p0.x) : UP) : UP;
+    // un toucher pousse vers le haut ; raccordé, un court geste (pas le point ajouté au lever) donne la direction
+    const q = pts[pts.length - 1]!;
+    const base = s.join && Math.hypot(q.x - p0.x, q.y - p0.y) > R * 0.1 ? Math.atan2(q.y - p0.y, q.x - p0.x) : UP;
     if (port === 'arbre') branch(p0.x, p0.y, base + (r() - 0.5) * 0.12 * (1 + chaos), len0, wTrunk, 0, jf);
     else {
       const stems = port === 'buisson' ? 3 + Math.round(nb * 0.6) : 2 + Math.round(nb * 0.35);
