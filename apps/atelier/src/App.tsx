@@ -1726,6 +1726,8 @@ export function App() {
     raf: number;
     cool?: number;
     recog?: 'busy';
+    /** Change à chaque annulation ou reprise : une reconnaissance lancée avant ne s'applique plus. */
+    gen: number;
   } | null>(null);
   /** Détection des contours de l'image sélectionnée : critère et seuil (0..1). */
   const [edgeMode, setEdgeMode] = useState<EdgeMode>('both');
@@ -4874,12 +4876,13 @@ export function App() {
     c.height = h;
     const ctx = c.getContext('2d', { willReadFrequently: true })!;
     ctx.setTransform(w / b.w, 0, 0, h / b.h, (-(b.cx - b.w / 2) * w) / b.w, (-(b.cy - b.h / 2) * h) / b.h);
-    drawLayers(ctx, { ...doc, layers: [{ ...l, height: 0, bevel: 0, border: undefined, hollow: undefined, invert: undefined, rot: 0, visible: true }] }, f, { scale: k, onImage: redraw });
+    // à pleine opacité : une matière transparente ne doit pas vider la grille (alpha bas = hors découpe)
+    drawLayers(ctx, { ...doc, layers: [{ ...l, height: 0, bevel: 0, border: undefined, hollow: undefined, invert: undefined, rot: 0, visible: true, opacity: 1 }] }, f, { scale: k, onImage: redraw });
     const F = makeField(ctx.getImageData(0, 0, w, h).data, w, h);
     const img = document.createElement('canvas');
     img.width = w;
     img.height = h;
-    const C = { layer: l.id, key, F, img, data: new ImageData(w, h), press: null, history: [], t0: performance.now() / 1000, raf: 0 };
+    const C = { layer: l.id, key, F, img, data: new ImageData(w, h), press: null, history: [], t0: performance.now() / 1000, raf: 0, gen: 0 };
     consume.current = C;
     return C;
   };
@@ -5004,12 +5007,15 @@ export function App() {
     // le détourage du Sujet partage le même analyseur : on l'abandonne
     subject.current = null;
     C.recog = 'busy';
+    const gen = C.gen;
     redraw();
     setSubjectImage(c)
       .then(() => segmentSubject([{ mode: 'add', pts: [q] }]))
       .then((m) => {
         if (consume.current !== C) return;
         C.recog = undefined;
+        // annulé ou repris pendant la reconnaissance : le résultat n'a plus de sens
+        if (C.gen !== gen) return redraw();
         const n = m ? guardMask(C.F, m) : 0;
         setToast(n ? 'Objet reconnu : il est protégé de la flamme' : 'Aucun objet reconnu ici : trace la protection à la main');
         consumePaint();
@@ -5027,6 +5033,7 @@ export function App() {
     const C = consume.current;
     const h = C?.history.pop();
     if (!C || !h) return;
+    C.gen++;
     C.F.burnt.set(h.burnt);
     C.F.guard.set(h.guard);
     consumePaint();
@@ -5037,6 +5044,7 @@ export function App() {
     const C = consume.current;
     if (!C) return;
     C.history.push({ burnt: C.F.burnt.slice(), guard: C.F.guard.slice() });
+    C.gen++;
     C.F.burnt.fill(0);
     C.F.guard.fill(0);
     consumePaint();

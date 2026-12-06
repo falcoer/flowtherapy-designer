@@ -78,3 +78,16 @@ describe('Consumer : miettes', () => {
     expect(F.burnt[32 * 64 + 32]).toBe(0);
   });
 });
+
+describe('Consumer : validation', () => {
+  it('un trait protégé d’un pixel entouré de cendre reste protégé après le lissage', () => {
+    const F = scene();
+    F.burnt.fill(1);
+    for (let y = 10; y < 50; y++) {
+      F.guard[y * 64 + 20] = 1;
+      F.burnt[y * 64 + 20] = 0;
+    }
+    const a = burntAlpha(F);
+    for (let y = 10; y < 50; y++) expect(a[(y * 64 + 20) * 4 + 3]).toBe(0);
+  });
+});

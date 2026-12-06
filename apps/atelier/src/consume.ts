@@ -368,7 +368,8 @@ export function burntAlpha(F: ConsumeField): Uint8ClampedArray {
     a = b;
   }
   const px = new Uint8ClampedArray(w * h * 4);
-  for (let i = 0; i < a.length; i++) px[i * 4 + 3] = a[i]!;
+  // le flou ne doit pas rendre au feu ce qui est protégé (un trait fin protégé entouré de cendre)
+  for (let i = 0; i < a.length; i++) px[i * 4 + 3] = F.guard[i] ? 0 : a[i]!;
   return px;
 }
 
