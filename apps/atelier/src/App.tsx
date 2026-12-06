@@ -1702,6 +1702,8 @@ export function App() {
   const [magnet, setMagnet] = useState(true);
   /** Ciseaux : le morceau se détache. Scalpel : il reste en place, lié à son objet. */
   const [blade, setBlade] = useState<'scissors' | 'scalpel'>('scissors');
+  /** Compteur des pas de Consumer : fait suivre les boutons Annuler/Rétablir (l'historique vit dans une ref). */
+  const [, setConsumeSteps] = useState(0);
   /** Couper › Consumer : la flamme retire le fond par pressions ; Protéger trace ce qu'il faut garder. */
   const [consumeOn, setConsumeOn] = useState(false);
   const [consumeGuard, setConsumeGuard] = useState(false);
@@ -1720,6 +1722,12 @@ export function App() {
     /** Trait de protection en cours. */
     trace?: { start: Pt; guard: boolean };
     history: { burnt: Uint8Array; guard: Uint8Array }[];
+    /** Pas annulés, à rétablir (vidé au geste suivant). */
+    future: { burnt: Uint8Array; guard: Uint8Array }[];
+    /** Pas à rétablir d'avant le geste en cours : rendus si le geste est abandonné (second doigt). */
+    futureKept?: { burnt: Uint8Array; guard: Uint8Array }[];
+    /** Pas du document annulés après ceux de Consumer : Rétablir les refait d'abord. */
+    docSteps?: number;
     t0: number;
     raf: number;
     cool?: number;
@@ -3573,7 +3581,7 @@ export function App() {
         }
         closeGestMenu();
       }
-      if (L0.kind === 'consume') consumeUp();
+      if (L0.kind === 'consume') consumeAbort();
       live.current = { kind: 'view' };
       if (L0.kind === 'paint' || L0.kind === 'cut') redraw();
       const [a, b] = touches;
@@ -4468,8 +4476,8 @@ export function App() {
         const t = tap.current;
         // tape à deux doigts : annuler ; à trois : rétablir
         if (t && !t.moved && performance.now() - t.t0 < 350) {
-          if (t.n === 2) undo();
-          if (t.n >= 3) redo();
+          if (t.n === 2) steps.current.undo();
+          if (t.n >= 3) steps.current.redo();
         }
         tap.current = null;
         live.current = { kind: null };
@@ -4692,7 +4700,7 @@ export function App() {
     const img = document.createElement('canvas');
     img.width = w;
     img.height = h;
-    const C: NonNullable<typeof consume.current> = { layer: l.id, key, F, img, data: new ImageData(w, h), press: null, history: [], t0: performance.now() / 1000, raf: 0, gen: 0 };
+    const C: NonNullable<typeof consume.current> = { layer: l.id, key, F, img, data: new ImageData(w, h), press: null, history: [], future: [], t0: performance.now() / 1000, raf: 0, gen: 0 };
     consume.current = C;
     // les personnes de la photo résistent d'office : masque préparé à l'entrée de l'image dans la page, sinon calculé ici
     const im = l.kind === 'photo' && l.src ? imageFor(l.src, redraw) : null;
@@ -4713,6 +4721,8 @@ export function App() {
   const consumeNow = () => performance.now() / 1000 - (consume.current?.t0 ?? 0);
   /** Rayon du foyer (pixels de la grille). */
   const consumeRadius = (F: ConsumeField) => Math.max(2, Math.max(F.w, F.h) * 0.012);
+  /** Cendre traversable autour du doigt : au moins 3 rayons de pointe, et environ un doigt à l'écran (36 px). */
+  const consumeReach = (F: ConsumeField, l: Layer) => Math.max(consumeRadius(F) * 3, (36 * F.w) / Math.max(1, layerBox(l, f).w * scale));
   const consumePaint = () => {
     const C = consume.current;
     if (!C) return;
@@ -4752,7 +4762,11 @@ export function App() {
     const q = consumeAt(hit, C.F, p);
     // chaque geste peut s'annuler : on garde l'état d'avant
     C.history.push({ burnt: C.F.burnt.slice(), guard: C.F.guard.slice() });
-    if (C.history.length > 40) C.history.shift();
+    if (C.history.length > 60) C.history.shift();
+    C.futureKept = C.future;
+    C.future = [];
+    C.docSteps = 0;
+    setConsumeSteps((n) => n + 1);
     const force = e.pointerType === 'pen' ? Math.max(0.1, e.pressure) : 0.5;
     live.current = { kind: 'consume', lasso: [p] };
     if (consumeGuard) {
@@ -4763,7 +4777,7 @@ export function App() {
       return;
     }
     const now = consumeNow();
-    C.press = { p: ignite(C.F, q.x, q.y, consumeRadius(C.F), { edges: consumeEdges }), last: now, start: now, at: p, force, rate: Math.max(C.F.w, C.F.h) * 0.14 * consumeSpeed };
+    C.press = { p: ignite(C.F, q.x, q.y, consumeRadius(C.F), { edges: consumeEdges, reach: consumeReach(C.F, hit) }), last: now, start: now, at: p, force, rate: Math.max(C.F.w, C.F.h) * 0.14 * consumeSpeed };
     cancelAnimationFrame(C.raf);
     C.raf = requestAnimationFrame(consumeLoop);
   };
@@ -4849,23 +4863,83 @@ export function App() {
         redraw();
       });
   };
-  /** Revenir avant le dernier geste (pression ou protection). */
+  /** Revenir avant le dernier geste (pression ou protection) ; il peut être rétabli. */
   const consumeUndo = () => {
     const C = consume.current;
     const h = C?.history.pop();
     if (!C || !h) return;
     C.gen++;
+    C.future.push({ burnt: C.F.burnt.slice(), guard: C.F.guard.slice() });
     C.F.burnt.set(h.burnt);
     C.F.guard.set(h.guard);
+    setConsumeSteps((n) => n + 1);
     consumePaint();
     redraw();
   };
+  /** Rétablir le dernier geste annulé. */
+  const consumeRedo = () => {
+    const C = consume.current;
+    const h = C?.future.pop();
+    if (!C || !h) return;
+    C.gen++;
+    C.history.push({ burnt: C.F.burnt.slice(), guard: C.F.guard.slice() });
+    C.F.burnt.set(h.burnt);
+    C.F.guard.set(h.guard);
+    setConsumeSteps((n) => n + 1);
+    consumePaint();
+    redraw();
+  };
+  /** Un second doigt arrive pendant une pression : elle est abandonnée, comme si elle n'avait pas eu lieu. */
+  const consumeAbort = () => {
+    const C = consume.current;
+    live.current = { kind: null };
+    if (!C) return;
+    const h = C.history.pop();
+    if (C.futureKept) C.future = C.futureKept;
+    C.futureKept = undefined;
+    C.press = null;
+    C.trace = undefined;
+    if (h) {
+      C.gen++;
+      C.F.burnt.set(h.burnt);
+      C.F.guard.set(h.guard);
+    }
+    setConsumeSteps((n) => n + 1);
+    consumePaint();
+    redraw();
+  };
+  /**
+   * Annuler / Rétablir (boutons du haut, deux ou trois doigts, clavier) : tant que Consumer est ouvert
+   * sur une image, chaque pression et chaque trait de protection est un pas ; au-delà, l'historique
+   * du document reprend (une découpe validée, par exemple).
+   */
+  const consumeLive = () => (tool === 'cut' && consumeOn ? consume.current : null);
+  const stepUndo = () => {
+    const C = consumeLive();
+    if (C?.history.length) return consumeUndo();
+    // au-delà des pressions : le document ; Rétablir refera ces pas avant ceux de Consumer
+    if (C && past.current.length) C.docSteps = (C.docSteps ?? 0) + 1;
+    undo();
+  };
+  const stepRedo = () => {
+    const C = consumeLive();
+    if (C?.docSteps && future.current.length) {
+      C.docSteps--;
+      return redo();
+    }
+    if (C?.future.length) return consumeRedo();
+    redo();
+  };
+  const steps = useRef({ undo: stepUndo, redo: stepRedo });
+  steps.current = { undo: stepUndo, redo: stepRedo };
   /** Tout reprendre : rien n'est consumé ni protégé. */
   const consumeReset = () => {
     const C = consume.current;
     if (!C) return;
     C.history.push({ burnt: C.F.burnt.slice(), guard: C.F.guard.slice() });
+    C.future = [];
     C.gen++;
+    setConsumeSteps((n) => n + 1);
     C.F.burnt.fill(0);
     C.F.guard.fill(0);
     consumePaint();
@@ -5947,8 +6021,8 @@ export function App() {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        if (e.shiftKey) redo();
-        else undo();
+        if (e.shiftKey) steps.current.redo();
+        else steps.current.undo();
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'g') {
         e.preventDefault();
         groupRef.current();
@@ -6809,10 +6883,10 @@ export function App() {
                   <Icon name={fingerDraws ? 'finger-draw' : 'finger'} />
                 </button>
               )}
-              <button className="btn" onClick={undo} disabled={!past.current.length} title="Annuler (deux doigts)">
+              <button className="btn" onClick={stepUndo} disabled={!past.current.length && !consumeLive()?.history.length} title="Annuler (deux doigts)">
                 <Icon name="undo" />
               </button>
-              <button className="btn" onClick={redo} disabled={!future.current.length} title="Rétablir (trois doigts)">
+              <button className="btn" onClick={stepRedo} disabled={!future.current.length && !consumeLive()?.future.length} title="Rétablir (trois doigts)">
                 <Icon name="redo" />
               </button>
               <button
