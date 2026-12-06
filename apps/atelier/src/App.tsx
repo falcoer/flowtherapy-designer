@@ -6886,37 +6886,6 @@ export function App() {
                   const cur = space ? campaign : (projects.find((x) => x.id === project?.id)?.campaign ?? campaign);
                   openSpace(cur && campaigns.some((c) => c.id === cur) ? cur : undefined);
                 }}
-                layout={
-                  space
-                    ? undefined
-                    : {
-                        open: layoutOpen,
-                        name: layoutG?.name,
-                        alert: layoutG && layoutRef && layoutG.version > layoutRef.v ? `nouvelle version de « ${layoutG.name} »` : undefined,
-                        toggle: () => {
-                          setPicking(false);
-                          setPalBar(false);
-                          setCharteOpen(false);
-                          setAnimPanel(false);
-                          // depuis les attributs : on les ferme pour montrer la page et ses emplacements
-                          if (isEdit(tool)) return (setTool('move'), setLayoutOpen(true));
-                          setLayoutOpen((o) => !o);
-                        },
-                      }
-                }
-                charte={
-                  space
-                    ? undefined
-                    : {
-                        open: charteOpen,
-                        alert: doc.frozen && charteStale ? `document gelé, la charte a changé (${charteStale})` : undefined,
-                        toggle: () => {
-                          setPicking(false);
-                          setPalBar(false);
-                          setCharteOpen((o) => !o);
-                        },
-                      }
-                }
                 onContent={() => {
                   setPicking(false);
                   // depuis l'espace des campagnes : retour à la composition
@@ -7310,12 +7279,14 @@ export function App() {
           {/* onglet Palette, au même niveau que celui des attributs : la charte, le document et la bibliothèque ; l'un ou l'autre ouvert */}
           {!space && (
             <button
-              className={`pal-pull ${palShown ? 'open' : ''} ${pullAt ? 'up' : ''}`}
+              className={`pal-pull ${palShown || (charteOpen && !isEdit(tool)) ? 'open' : ''} ${pullAt ? 'up' : ''}`}
               style={{ bottom: pullAt }}
               onClick={() => {
-                setCharteOpen(false);
                 setAnimPanel(false);
-                if (palShown) return setPalBar(false);
+                setLayoutOpen(false);
+                // la charte (tiroir des niveaux) s'ouvre depuis la palette : un seul accès, ici
+                if (palShown || (charteOpen && !isEdit(tool))) return (setPalBar(false), setCharteOpen(false));
+                setCharteOpen(false);
                 if (isEdit(tool)) leaveTool();
                 setPalBar(true);
               }}
@@ -7329,6 +7300,11 @@ export function App() {
                 <circle cx="10.5" cy="7" r="1.3" fill="currentColor" />
                 <circle cx="15" cy="7.5" r="1.3" fill="currentColor" />
               </svg>
+              {doc.frozen && charteStale > 0 && (
+                <span className="crumb-alert" aria-label={`Document gelé : la charte a changé (${charteStale})`}>
+                  !
+                </span>
+              )}
             </button>
           )}
           {/* onglet du milieu du bas : tirer vers le haut montre les attributs avancés, rabattre les range (toucher aussi) */}
@@ -7410,6 +7386,11 @@ export function App() {
               title={layoutOpen ? 'Ranger la mise en page' : layoutG ? `Mise en page : ${layoutG.name}` : 'Mise en page'}
             >
               <LayoutIcon />
+              {layoutG && layoutRef && layoutG.version > layoutRef.v && (
+                <span className="crumb-alert" aria-label={`Nouvelle version de « ${layoutG.name} »`}>
+                  !
+                </span>
+              )}
             </button>
           )}
           {/* charte : tiroir du bas ; avec les attributs ouverts, une rangée de bulles posée au-dessus d'eux (on glisse de l'une aux autres) */}

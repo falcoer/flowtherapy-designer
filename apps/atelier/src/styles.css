@@ -4077,3 +4077,6 @@ body[data-charte-drag='textStyle'] [data-charte-kind='textStyle'] { box-shadow: 
 @media (min-width: 941px) {
   .pal-bar, .charte-drawer { width: min(900px, calc(100vw - 24px)); border-radius: 18px 18px 0 0; }
 }
+/* les onglets du bas portent l'alerte que portaient les pastilles du fil d'Ariane (charte changée, gabarit mis à jour) */
+.pal-pull, .lay-pull { overflow: visible; }
+.pal-pull > .crumb-alert, .lay-pull > .crumb-alert { position: absolute; top: -6px; right: 8px; }
