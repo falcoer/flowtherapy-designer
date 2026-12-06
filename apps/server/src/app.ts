@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
@@ -793,9 +793,9 @@ export async function buildApp(opts: AppOptions) {
   });
   const ownerOf = (req: FastifyRequest) => ({ owner: req.user?.email ?? 'local', ownerName: req.user?.name, team: req.team?.name });
   /** Analyse d'une image déjà sur le serveur (bibliothèque) : mise en file si son résultat n'existe pas. */
-  const queueObjects = async (src: string, file: string, title: string, who: { owner: string; ownerName?: string; team?: string }) => {
+  const queueObjects = async (src: string, file: string, title: string, who: { owner: string; ownerName?: string; team?: string }, again = false) => {
     const key = srcKey(src);
-    if (await exists(objectsFile(key))) return null;
+    if (!again && (await exists(objectsFile(key)))) return null;
     return jobs.add({ kind: 'objets', title, key, input: { file, key, src }, ...who });
   };
   const jobView = (j: Job) => ({ id: j.id, kind: j.kind, title: j.title, state: j.state, progress: j.progress, step: j.step, error: j.error, rank: jobs.rank(j.id), result: j.result, createdAt: j.createdAt, startedAt: j.startedAt, finishedAt: j.finishedAt });
@@ -803,8 +803,9 @@ export async function buildApp(opts: AppOptions) {
   /** Objets découpés d'une image (masques séparés), une fois l'analyse faite. */
   app.get<{ Params: { key: string } }>('/api/masques/:key/objets', { preHandler: needs('viewer') }, async (req, reply) => {
     if (!/^[a-f0-9]{40}$/.test(req.params.key)) return reply.code(400).send({ error: 'Clé invalide' });
+    // pas « immutable » : « Tout réanalyser » remplace le résultat sous la même adresse
     try {
-      return reply.type('application/json').header('Cache-Control', 'private, max-age=31536000, immutable').send(await readFile(objectsFile(req.params.key)));
+      return reply.type('application/json').header('Cache-Control', 'private, no-cache').send(await readFile(objectsFile(req.params.key)));
     } catch {
       return reply.code(404).send({ error: 'Pas encore analysée' });
     }
@@ -858,6 +859,35 @@ export async function buildApp(opts: AppOptions) {
     const j = jobs.get(req.params.id);
     if (!j || (j.state !== 'failed' && j.state !== 'cancelled')) return reply.code(409).send({ error: 'Rien à relancer' });
     return { job: jobView(await jobs.add({ kind: j.kind, title: j.title, key: j.key, input: j.input, owner: j.owner, ownerName: j.ownerName, team: j.team })) };
+  });
+
+  /**
+   * Réanalyser les images (administrateurs) : toutes les images de la bibliothèque et celles envoyées
+   * par l'atelier. `mode` « manquantes » (défaut) ne met en file que celles sans résultat ; « toutes »
+   * refait aussi les autres (après un changement de modèle). Une image déjà en file n'est pas doublée.
+   */
+  app.post<{ Body: { mode?: string } }>('/api/taches/reanalyser', { preHandler: adminOnly }, async (req) => {
+    const again = req.body?.mode === 'toutes';
+    const who = ownerOf(req);
+    let queued = 0;
+    let skipped = 0;
+    const count = (j: Job | null) => (j ? queued++ : skipped++);
+    for (const el of await lib.elements()) {
+      if (el.type !== 'image' || !el.source || !/\.(jpe?g|png|webp)$/i.test(el.source)) continue;
+      count(await queueObjects(`/files/${el.source}`, path.join(lib.root, el.source), el.title ?? el.id, who, again));
+    }
+    const sent = await readdir(analysesDir).catch(() => [] as string[]);
+    for (const f of sent) {
+      const key = /^([a-f0-9]{40})\.jpeg$/.exec(f)?.[1];
+      if (!key) continue;
+      if (!again && (await exists(objectsFile(key)))) {
+        skipped++;
+        continue;
+      }
+      const prev = (await jobs.list()).find((j) => j.key === key);
+      count(await jobs.add({ kind: 'objets', title: prev?.title ?? `image ${key.slice(0, 8)}`, key, input: { file: path.join(analysesDir, f), key }, ...who }));
+    }
+    return { queued, skipped };
   });
 
   app.get<{ Querystring: { url?: string } }>('/api/link', { preHandler: needs('viewer') }, async (req, reply) => {

@@ -40,6 +40,13 @@ describe('analyses d’images en tâche de fond', () => {
     expect(j.error).toMatch(/Modèle de découpe absent/);
     expect((await app.inject({ method: 'POST', url: `/api/taches/${id}/relancer` })).statusCode).toBe(200);
     expect((await app.inject(`/api/masques/${'b'.repeat(40)}/objets`)).statusCode).toBe(404);
+    // réanalyse : l'image envoyée (et celles de la bibliothèque) remises en file, sans doublon
+    for (let i = 0; i < 100 && (await app.inject('/api/taches')).json().jobs.some((x: { state: string }) => x.state === 'queued' || x.state === 'running'); i++) await new Promise((r) => setTimeout(r, 20));
+    const re = await app.inject({ method: 'POST', url: '/api/taches/reanalyser', payload: { mode: 'manquantes' } });
+    expect(re.statusCode).toBe(200);
+    expect(re.json().queued).toBeGreaterThanOrEqual(1);
+    const again = (await app.inject('/api/taches')).json().jobs.filter((x: { key?: string }) => x.key === 'b'.repeat(40));
+    expect(again[0].title).toBe('Concert');
   });
 });
 
