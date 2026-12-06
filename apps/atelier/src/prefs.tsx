@@ -6,6 +6,7 @@ import { PointGrids } from './anchor-ui';
 import { FRAME_TITLES, ANCHOR_FRAMES, type AnchorFrame } from '@ftd/core';
 import { DENSITY_STEPS, type AnchorExtras } from './model';
 import { ClaudePrefs } from './claude-ui';
+import { JobsPanel } from './jobs-ui';
 import { setWarpMode, warpGPU, warpMode, type WarpMode } from './warp-gl';
 
 const MARK_GROUPS: Array<[MarkGroup, string]> = [
@@ -19,7 +20,7 @@ const MARK_GROUPS: Array<[MarkGroup, string]> = [
 export type Theme = 'auto' | 'light' | 'dark';
 /** Le doigt : automatique (dessine tant qu'aucun stylet n'est vu), dessine toujours, ou déplace toujours. */
 export type FingerMode = 'auto' | 'draw' | 'move';
-type Tab = 'display' | 'claude' | 'system';
+type Tab = 'display' | 'claude' | 'system' | 'jobs';
 
 const MODES: Record<Me['mode'], string> = { compte: 'Compte Google ou Apple', 'mot-de-passe': 'Accès partagé (mot de passe du groupe)', local: 'Poste local' };
 
@@ -195,6 +196,11 @@ export function PrefsPanel(p: {
             Système
           </button>
         )}
+        {!!p.online && !!me?.admin && (
+          <button role="tab" aria-selected={tab === 'jobs'} className={tab === 'jobs' ? 'on' : ''} onClick={() => setTab('jobs')}>
+            Tâches
+          </button>
+        )}
       </div>
 
       {tab === 'display' && (
@@ -350,6 +356,8 @@ export function PrefsPanel(p: {
       )}
 
       {tab === 'claude' && <ClaudePrefs />}
+
+      {tab === 'jobs' && <JobsPanel />}
 
       {tab === 'system' && (
         <div className="pf-body">
