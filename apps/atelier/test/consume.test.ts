@@ -109,7 +109,7 @@ describe('Consumer : personnes détectées', () => {
     const px = new Uint8ClampedArray(64 * 64 * 4);
     for (let i = 0; i < 64 * 64; i++) px.set([128, 128, 128, 255], i * 4);
     const F = makeField(px, 64, 64);
-    advance(F, ignite(F, 0, 0, 2, { edges: 0.7 }), 20, 0);
+    advance(F, ignite(F, 0, 0, 2, { edges: 0.7 }), 6, 0);
     const before = F.burnt.slice();
     const P = ignite(F, 1, 1, 2, { edges: 0.7 });
     advance(F, P, 14, 1);
@@ -120,7 +120,7 @@ describe('Consumer : personnes détectées', () => {
     expect(far).toBe(0);
     // posée au bord de la cendre, elle mord à cet endroit seulement
     const Q = ignite(F, 14, 14, 2, { edges: 0.7 });
-    advance(F, Q, 8, 2);
+    advance(F, Q, 2.4, 2);
     expect(F.burnt[17 * 64 + 17]).toBe(1);
     expect(F.burnt[0 * 64 + 26]).toBe(0);
   });

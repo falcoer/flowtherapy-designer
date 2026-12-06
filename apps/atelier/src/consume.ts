@@ -230,11 +230,13 @@ function cost(F: ConsumeField, P: Press, j: number) {
   const da = F.col[j * 3 + 1]! - P.ref[1];
   const db = F.col[j * 3 + 2]! - P.ref[2];
   const c = Math.sqrt(dl * dl + da * da + db * db) / P.tol;
-  // au-delà de la tolérance, le contraste ralentit vite ; le bord s'y ajoute
+  // ce qui ressemble à ce qu'on consume (dans la tolérance, sans bord) part très vite ;
+  // au-delà, le contraste et les bords font presque mur : les zones sûres filent, le reste est protégé
   const over = Math.max(0, c - 1);
+  const base = c <= 1 ? 0.3 + 0.7 * c * c : 1;
   // une personne détectée tient environ quarante fois plus longtemps que le fond, quelle que soit la Résistance
   const p = F.hold[j]!;
-  return 1 + E * (24 * e * e + 4 * e + 10 * over * over + 4 * over) + 40 * p * p;
+  return base + E * (80 * e * e + 10 * e + 60 * over * over + 20 * over) + 40 * p * p;
 }
 
 /**
