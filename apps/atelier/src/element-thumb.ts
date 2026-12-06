@@ -23,11 +23,15 @@ export function presetThumb(def: ElementDef, values: Params, guide: Guide | unde
     x.fillStyle = '#17161b';
     x.fillRect(0, 0, W, H);
   }
-  const pts = Array.from({ length: 21 }, (_, i) => {
-    const u = i / 20;
-    return { x: 0.16 + 0.5 * u, y: 0.62 - 0.22 * Math.sin(u * Math.PI * 1.4), p: 0.7 };
-  });
-  const s: Stroke = { brush: def.brush, guide: 0, size: 0.13, opacity: 1, seed: 20261113, pts, ...strokeParams(def, values), grow: 1 };
+  // une plante pousse du point touché, en bas au milieu
+  const plant = def.ramify === 'plant';
+  const pts = plant
+    ? [{ x: 0.5, y: 0.94, p: 0.7 }]
+    : Array.from({ length: 21 }, (_, i) => {
+        const u = i / 20;
+        return { x: 0.16 + 0.5 * u, y: 0.62 - 0.22 * Math.sin(u * Math.PI * 1.4), p: 0.7 };
+      });
+  const s: Stroke = { brush: def.brush, guide: 0, size: plant ? 0.09 : 0.13, opacity: 1, seed: 20261113, pts, ...strokeParams(def, values), grow: 1 };
   paintStroke(x, s, [guide], { pw: W, ph: H, pxPerMin: H });
   const url = c.toDataURL('image/png');
   c.width = c.height = 0;
