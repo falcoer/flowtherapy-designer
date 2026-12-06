@@ -2813,7 +2813,8 @@ export function App() {
         if (cl) {
           const bb = layerBox(cl, f);
           const rr = consumeSize * Math.max(bb.w, bb.h);
-          const [co, si] = [Math.cos(consumeRot), Math.sin(consumeRot)];
+          // tracée sur la page : l'angle réglé (écran) moins la rotation de la vue
+          const [co, si] = [Math.cos(consumeRot - view.rot), Math.sin(consumeRot - view.rot)];
           const pt = (u: number, v: number) => [P.at.x + (u * co - v * si) * rr, P.at.y + (u * si + v * co) * rr] as const;
           ctx.save();
           ctx.lineWidth = 1.5 * px;
@@ -4746,7 +4747,8 @@ export function App() {
   const consumeNow = () => performance.now() / 1000 - (consume.current?.t0 ?? 0);
   /** Rayon du foyer (pixels de la grille). */
   const consumeRadius = (F: ConsumeField) => Math.max(1.5, Math.max(F.w, F.h) * consumeSize);
-  const consumeTipOf = () => ({ shape: consumeTip, rot: consumeRot });
+  /** Pointe dans le repère de la couche : l'angle réglé vaut pour l'écran, comme celui du pinceau (vue et couche tournées en moins). */
+  const consumeTipOf = (l: Layer) => ({ shape: consumeTip, rot: consumeRot - view.rot - (l.rot ?? 0) });
   /** Cendre traversable autour du doigt : au moins 3 rayons de pointe, et environ un doigt à l'écran (36 px). */
   const consumeReach = (F: ConsumeField, l: Layer) => Math.max(consumeRadius(F) * 3, (36 * F.w) / Math.max(1, layerBox(l, f).w * scale));
   const consumePaint = () => {
@@ -4797,13 +4799,13 @@ export function App() {
     live.current = { kind: 'consume', lasso: [p] };
     if (consumeGuard) {
       C.trace = { start: p, guard: true };
-      guardDisc(C.F, q.x, q.y, consumeRadius(C.F) * 1.4, true, consumeTipOf());
+      guardDisc(C.F, q.x, q.y, consumeRadius(C.F) * 1.4, true, consumeTipOf(hit));
       consumePaint();
       redraw();
       return;
     }
     const now = consumeNow();
-    C.press = { p: ignite(C.F, q.x, q.y, consumeRadius(C.F), { edges: consumeEdges, reach: consumeReach(C.F, hit), tip: consumeTipOf() }), last: now, start: now, at: p, force, rate: Math.max(C.F.w, C.F.h) * 0.14 * consumeSpeed };
+    C.press = { p: ignite(C.F, q.x, q.y, consumeRadius(C.F), { edges: consumeEdges, reach: consumeReach(C.F, hit), tip: consumeTipOf(hit) }), last: now, start: now, at: p, force, rate: Math.max(C.F.w, C.F.h) * 0.14 * consumeSpeed };
     cancelAnimationFrame(C.raf);
     C.raf = requestAnimationFrame(consumeLoop);
   };
@@ -4820,7 +4822,7 @@ export function App() {
       // trait de protection : des disques serrés le long du geste
       const a = last ? consumeAt(l, C.F, last) : q;
       const n = Math.max(1, Math.ceil(Math.hypot(q.x - a.x, q.y - a.y) / (r * 0.5)));
-      for (let i = 1; i <= n; i++) guardDisc(C.F, a.x + ((q.x - a.x) * i) / n, a.y + ((q.y - a.y) * i) / n, r * 1.4, true, consumeTipOf());
+      for (let i = 1; i <= n; i++) guardDisc(C.F, a.x + ((q.x - a.x) * i) / n, a.y + ((q.y - a.y) * i) / n, r * 1.4, true, consumeTipOf(l));
       consumePaint();
       redraw();
       return;
