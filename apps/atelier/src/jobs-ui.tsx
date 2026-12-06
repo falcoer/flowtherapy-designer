@@ -78,6 +78,23 @@ export function JobsPanel() {
     setTick((n) => n + 1);
   };
 
+  const [ask, setAsk] = useState(false);
+  const [info, setInfo] = useState('');
+  const reanalyse = async (mode: 'manquantes' | 'toutes') => {
+    setAsk(false);
+    setInfo('Mise en file…');
+    try {
+      const r = await fetch('/api/taches/reanalyser', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode }) });
+      const d = (await r.json().catch(() => ({}))) as { queued?: number; skipped?: number; error?: string };
+      if (!r.ok) throw new Error(d.error ?? `${r.status}`);
+      setInfo(`${d.queued ?? 0} image${(d.queued ?? 0) > 1 ? 's' : ''} en file${d.skipped ? `, ${d.skipped} déjà analysée${d.skipped > 1 ? 's' : ''}` : ''}`);
+    } catch (e) {
+      setInfo('');
+      setErr(`Réanalyse impossible : ${(e as Error).message}`);
+    }
+    setTick((n) => n + 1);
+  };
+
   const shown = (rows ?? []).filter((j) => (filter === 'all' ? true : filter === 'live' ? j.state === 'queued' || j.state === 'running' : j.state === 'failed'));
   const counts = { queued: 0, running: 0, failed: 0 };
   for (const j of rows ?? []) if (j.state in counts) counts[j.state as keyof typeof counts]++;
@@ -88,6 +105,29 @@ export function JobsPanel() {
         {counts.running} en cours · {counts.queued} en attente · {counts.failed} échouée{counts.failed > 1 ? 's' : ''}
         {model === false && <span className="pf-err"> · modèle de découpe absent du serveur : les analyses échouent</span>}
       </p>
+      {ask ? (
+        <div className="pf-confirm">
+          <span>Tout réanalyser ? Chaque image de la bibliothèque repasse dans la file, même déjà analysée : cela peut prendre longtemps.</span>
+          <div className="pf-acts">
+            <button className="pf-btn" onClick={() => setAsk(false)}>
+              Annuler
+            </button>
+            <button className="pf-btn danger" onClick={() => void reanalyse('toutes')}>
+              Tout réanalyser
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="pf-acts">
+          <button className="pf-btn" onClick={() => void reanalyse('manquantes')} title="Met en file les images de la bibliothèque qui n'ont pas encore leurs objets découpés">
+            Analyser les images manquantes
+          </button>
+          <button className="pf-btn" onClick={() => setAsk(true)} title="Refait l'analyse de toutes les images, par exemple après un changement de modèle">
+            Tout réanalyser
+          </button>
+        </div>
+      )}
+      {info && <p className="pf-note">{info}</p>}
       <div className="seg jobs-filter">
         {FILTERS.map(([k, n]) => (
           <button key={k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>
