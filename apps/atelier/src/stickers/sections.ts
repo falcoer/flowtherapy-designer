@@ -1,4 +1,4 @@
-import type { Generator, Param } from './kit';
+import type { Generator, Param } from '@falcoer/shape-kit/kit';
 
 /*
  * Sections du panneau Forme (Param.group) pour les formes riches en réglages : une plaque par partie réglable,
@@ -12,7 +12,7 @@ export const SECTIONS: Record<string, Record<string, string[]>> = {
   mountain: { Sommets: ['count', 'height', 'sharp', 'plateau', 'rough'], 'Neige et ombre': ['snow', 'shade', 'lightFrom'] },
   city: { Immeubles: ['count', 'height', 'vary', 'widths', 'gap'], Toits: ['roofs', 'tiers', 'spires'], Fenêtres: ['windows', 'winSize'] },
   rampart: { Mur: ['height', 'ruin'], Créneaux: ['merlon', 'crenel', 'teeth'], Tours: ['towers', 'towerW', 'towerH', 'roof'], Détails: ['machi', 'slits', 'gate'] },
-  forest: { Arbres: ['trees', 'density', 'height', 'vary', 'rough'], Profondeur: ['relief', 'rows', 'clear'] },
+  forest: { Arbres: ['trees', 'density', 'height', 'vary', 'relief', 'rough'], Profondeur: ['rows', 'clear', 'depth'] },
   arch: { Voûte: ['rise', 'point', 'stones', 'key'], Piliers: ['legs', 'thick', 'wall', 'filled'], Lumière: ['shade', 'lightFrom'] },
   polystar: { Perles: ['dots', 'dotSize', 'seed'] },
   tree: { Feuillage: ['crown', 'tall', 'lobes'], Tronc: ['trunk', 'lean'] },

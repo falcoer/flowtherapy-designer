@@ -12,7 +12,7 @@ const fxGuides = (x: Fx | undefined) => x?.guides ?? [];
 function layerGuides(l: Layer): number[] {
   return [
     l.guide,
-    ...l.strokes.map((s) => s.guide),
+    ...l.strokes.flatMap((s) => (s.join?.g !== undefined ? [s.guide, s.join.g] : [s.guide])),
     ...edgeGuides(l),
     ...(l.look?.guides ?? []),
     ...fxGuides(l.look?.draw),
@@ -37,7 +37,7 @@ function remapLayer(l: Layer, m: (i: number) => number): Layer {
   return {
     ...l,
     guide: m(l.guide),
-    strokes: l.strokes.map((s) => ({ ...s, guide: m(s.guide) })),
+    strokes: l.strokes.map((s) => ({ ...s, guide: m(s.guide), ...(s.join?.g !== undefined ? { join: { ...s.join, g: m(s.join.g) } } : {}) })),
     ...remapEdges(l, m),
     ...(l.look ? { look: { ...l.look, guides: l.look.guides.map(m), ...(l.look.draw ? { draw: remapFx(l.look.draw, m) } : {}) } } : {}),
     ...(l.material ? { material: remapFx(l.material, m) } : {}),

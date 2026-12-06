@@ -1,5 +1,5 @@
 import type { Pt, Stroke } from './model';
-import { polyline, scatterAlong } from './scatter';
+import { polyline, scatterAlong } from '@falcoer/shape-kit/scatter';
 import type { StampDef } from './stamps';
 
 /** Une empreinte posée : sa position (fraction de la couche), son rayon en pixels, et pied miroir. */

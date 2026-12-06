@@ -42,13 +42,41 @@ export function gradT(s: GradShape, u: number, v: number, ar: number): number {
   return s.mirror && Math.floor(k) % 2 === 1 ? 1 - f : f;
 }
 
-/** Teintes du dégradé en table (256 valeurs) : la transition (douce, faible, sans) comprise. */
+/**
+ * Teintes du dégradé en table (256 valeurs) : la transition (douce, faible, sans) comprise.
+ * Entre deux couleurs, le passage est droit ; à chaque arrêt, la pente change d'un coup et l'œil y voit un anneau
+ * (bandes de Mach : un halo radial à cinq couleurs se lisait en paliers). La table est donc adoucie autour des arrêts,
+ * d'un flou à l'échelle de l'écart entre deux arrêts (transition douce) ou de la largeur du fondu (transition faible) ;
+ * les deux bouts gardent leur couleur.
+ */
 function lut(g: Extract<Guide, { type: 'gradient' }>): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(256 * 3);
+  const raw = new Float32Array(256 * 3);
   for (let i = 0; i < 256; i++) {
     const c = guideColor(g, i / 255);
     const n = parseInt(c.slice(1), 16);
-    out.set([(n >> 16) & 255, (n >> 8) & 255, n & 255], i * 3);
+    raw.set([(n >> 16) & 255, (n >> 8) & 255, n & 255], i * 3);
+  }
+  const n = g.stops.length;
+  const blend = g.blend ?? 'smooth';
+  const sigma = n < 2 ? 0 : blend === 'smooth' ? (0.3 / (n - 1)) * 255 : blend === 'soft' ? (0.07 / n) * 255 : 0;
+  const out = new Uint8ClampedArray(256 * 3);
+  if (sigma < 0.5) {
+    out.set(raw);
+    return out;
+  }
+  const r = Math.ceil(sigma * 2.5);
+  const w = Array.from({ length: 2 * r + 1 }, (_, k) => Math.exp(-((k - r) ** 2) / (2 * sigma * sigma)));
+  for (let i = 0; i < 256; i++) {
+    // près des bouts, le flou se resserre : la première et la dernière couleur restent pures
+    const R = Math.min(r, i, 255 - i);
+    for (let ch = 0; ch < 3; ch++) {
+      let [sum, ws] = [0, 0];
+      for (let k = -R; k <= R; k++) {
+        sum += raw[(i + k) * 3 + ch]! * w[k + r]!;
+        ws += w[k + r]!;
+      }
+      out[i * 3 + ch] = Math.round(sum / ws);
+    }
   }
   return out;
 }
@@ -59,11 +87,12 @@ const cache = new Map<string, HTMLCanvasElement | OffscreenCanvas>();
 
 /** Position dans le dégradé de chaque point (0..255) : ne dépend que de la forme, gardée d'une couleur à l'autre. */
 const fields = new Map<string, { W: number; H: number; t: Uint8Array }>();
-function gradField(s: GradShape, ar: number) {
-  const key = JSON.stringify([s, Math.round(ar * 50) / 50]);
+function gradField(s: GradShape, ar: number, PAD: number) {
+  const key = JSON.stringify([s, Math.round(ar * 50) / 50, PAD]);
   const hit = fields.get(key);
   if (hit) return hit;
-  const R = 256;
+  // assez de points pour la boîte, même quand la marge peinte est grande (lueur)
+  const R = Math.min(1024, Math.round((256 * (1 + 2 * PAD)) / 1.6));
   const W = Math.max(8, Math.round(ar >= 1 ? R : R * ar));
   const H = Math.max(8, Math.round(ar >= 1 ? R / ar : R));
   const t = new Uint8Array(W * H);
@@ -76,11 +105,11 @@ function gradField(s: GradShape, ar: number) {
   return f;
 }
 
-function gradCanvas(g: Extract<Guide, { type: 'gradient' }>, s: GradShape, ar: number) {
-  const key = JSON.stringify([g.stops, g.blend, s, Math.round(ar * 50) / 50]);
+function gradCanvas(g: Extract<Guide, { type: 'gradient' }>, s: GradShape, ar: number, pad: number) {
+  const key = JSON.stringify([g.stops, g.blend, s, Math.round(ar * 50) / 50, pad]);
   const hit = cache.get(key);
   if (hit) return hit;
-  const { W, H, t } = gradField(s, ar);
+  const { W, H, t } = gradField(s, ar, pad);
   const c =
     typeof OffscreenCanvas !== 'undefined'
       ? new OffscreenCanvas(W, H)
@@ -108,18 +137,23 @@ function gradCanvas(g: Extract<Guide, { type: 'gradient' }>, s: GradShape, ar: n
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
 
-/** Remplissage d'un dégradé mis en forme sur une boîte (style de la palette, repère de l'objet) ; null sans forme (ancien dégradé). */
-export function shapedFill(ctx: CanvasRenderingContext2D, g: Guide | undefined, box: Box, place?: GradPlace, m?: DOMMatrix): CanvasPattern | null {
+/**
+ * Remplissage d'un dégradé mis en forme sur une boîte (style de la palette, repère de l'objet) ; null sans forme (ancien dégradé).
+ * `pad` : marge peinte autour de la boîte, en fraction de ses côtés (au-delà, rien : une lueur qui déborde loin en demande plus).
+ */
+export function shapedFill(ctx: CanvasRenderingContext2D, g: Guide | undefined, box: Box, place?: GradPlace, m?: DOMMatrix, pad = PAD): CanvasPattern | null {
   if (g?.type === 'image') return imageFill(ctx, g, box, place, m);
   const shape = shapeOf(g, place);
   if (g?.type !== 'gradient' || !shape) return null;
   const w = Math.max(1e-6, box.x1 - box.x0);
   const h = Math.max(1e-6, box.y1 - box.y0);
-  const c = gradCanvas(g, shape, w / h);
+  // la marge, arrondie : quelques tailles de tampon seulement
+  const P = Math.max(PAD, Math.ceil(pad * 4) / 4);
+  const c = gradCanvas(g, shape, w / h, P);
   const pat = ctx.createPattern(c as CanvasImageSource, 'no-repeat');
   if (!pat) return null;
-  const span = 1 + 2 * PAD;
-  pat.setTransform((m ?? new DOMMatrix()).translate(box.x0 - PAD * w, box.y0 - PAD * h).scale((w * span) / c.width, (h * span) / c.height));
+  const span = 1 + 2 * P;
+  pat.setTransform((m ?? new DOMMatrix()).translate(box.x0 - P * w, box.y0 - P * h).scale((w * span) / c.width, (h * span) / c.height));
   return pat;
 }
 

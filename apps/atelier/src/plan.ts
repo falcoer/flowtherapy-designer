@@ -1,4 +1,5 @@
 import { FORMATS } from './model';
+import { FIELD_RE, fieldSource, fieldValue, parseToken, tokenText, type FieldSource } from './fields';
 import type { ActivityProfile, Campaign, CampaignText, Channel, OpStep, Operation, PlanItem, Target } from './server';
 import { channelsOf, formatsFor } from './targets';
 
@@ -176,7 +177,14 @@ export const todayIso = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 /** Les champs et leur valeur pour cette campagne ; `at` est le jour de l'envoi (aujourd'hui à défaut), pour {quand} et {jours}. */
-export function campaignFields(c: Pick<Campaign, 'name' | 'date' | 'time' | 'place' | 'kind'>, activity?: string, at?: string): TextField[] {
+/** Les champs d'une campagne, avec la source des pastilles ({date:court}, {lieu::AA}…) pour les formes et la casse. */
+export type CampaignFields = TextField[] & { src?: FieldSource };
+export function campaignFields(c: Pick<Campaign, 'name' | 'date' | 'time' | 'place' | 'kind'> & Partial<Pick<Campaign, 'contact' | 'link'>>, activity?: string, at?: string): CampaignFields {
+  const out: CampaignFields = legacyFields(c, activity, at);
+  out.src = { ...fieldSource(c as Campaign, activity), ...(at && /^\d{4}-\d{2}-\d{2}/.test(at) ? { at: at.slice(0, 10) } : {}) };
+  return out;
+}
+function legacyFields(c: Pick<Campaign, 'name' | 'date' | 'time' | 'place' | 'kind'> & Partial<Pick<Campaign, 'contact' | 'link'>>, activity?: string, at?: string): TextField[] {
   const d = c.date && /^\d{4}-\d{2}-\d{2}$/.test(c.date) ? new Date(`${c.date}T00:00:00Z`) : null;
   const from = /^\d{4}-\d{2}-\d{2}/.test(at ?? '') ? at!.slice(0, 10) : todayIso();
   const left = d ? Math.round((d.getTime() - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) : null;
@@ -190,19 +198,35 @@ export function campaignFields(c: Pick<Campaign, 'name' | 'date' | 'time' | 'pla
     { key: 'jours', label: 'Jours restants, le jour de l’envoi', value: left === null || left < 0 ? '' : String(left) },
     { key: 'type', label: 'Type de prestation', value: c.kind ?? '' },
     { key: 'activité', label: 'Nom de l’activité', value: activity ?? '' },
+    { key: 'contact', label: 'Contact', value: c.contact?.name ?? '' },
+    { key: 'téléphone', label: 'Téléphone du contact', value: c.contact?.phone ?? '' },
+    { key: 'email', label: 'E-mail du contact', value: c.contact?.email ?? '' },
+    { key: 'billetterie', label: 'Lien de billetterie', value: c.link ?? '' },
   ];
 }
 /** Le texte principal de la campagne, champs remplis, avec le lien et les mots-dièse. */
 export const filledCaption = (c: Campaign, activity?: string, at?: string): string => campaignCaption(c, fillFields(c.caption ?? '', campaignFields(c, activity, at)));
-const FIELD = /\{([^{}\n]{1,24})\}/g;
 /** Remplace les champs connus qui ont une valeur ; les autres restent tels quels, pour qu'on les voie. */
-export const fillFields = (text: string, fields: TextField[]): string =>
-  text.replace(FIELD, (all, k: string) => fields.find((f) => fieldKey(f.key) === fieldKey(k))?.value || all);
+export const fillFields = (text: string, fields: CampaignFields): string =>
+  text.replace(FIELD_ANY, (all, k: string) => valueOf(k, fields) || all);
+// les champs s'écrivent comme dans l'atelier ({date:court:AA}) : leur forme et leur casse comptent
+const FIELD_ANY = FIELD_RE;
+const valueOf = (k: string, fields: CampaignFields): string => {
+  const t = fields.src && parseToken(k);
+  if (t && fields.src) return fieldValue(t, fields.src);
+  return fields.find((f) => fieldKey(f.key) === fieldKey(k))?.value ?? '';
+};
+/** Nom d'un champ tel qu'on l'écrit, pour le signaler. */
+const shownKey = (k: string) => {
+  const t = parseToken(k);
+  return t ? tokenText(t) : `{${k}}`;
+};
 /** Les champs du texte que la campagne ne sait pas encore remplir (pas de lieu, pas de date…). */
-export const missingFields = (text: string, fields: TextField[]): string[] => [
-  ...new Set([...text.matchAll(FIELD)].map((m) => fields.find((f) => fieldKey(f.key) === fieldKey(m[1]!))).filter((f): f is TextField => !!f && !f.value).map((f) => `{${f.key}}`)),
+export const missingFields = (text: string, fields: CampaignFields): string[] => [
+  ...new Set([...text.matchAll(FIELD_ANY)].filter((m) => known(m[1]!, fields) && !valueOf(m[1]!, fields)).map((m) => shownKey(m[1]!))),
 ];
-export const hasFields = (text: string, fields: TextField[]): boolean => [...text.matchAll(FIELD)].some((m) => fields.some((f) => fieldKey(f.key) === fieldKey(m[1]!)));
+const known = (k: string, fields: CampaignFields) => !!parseToken(k) || fields.some((f) => fieldKey(f.key) === fieldKey(k));
+export const hasFields = (text: string, fields: CampaignFields): boolean => [...text.matchAll(FIELD_ANY)].some((m) => known(m[1]!, fields));
 
 /** Modèles de texte proposés par « ＋ Texte » : ceux des étapes du type de projet, puis ceux d'usage. */
 export const TEXT_MODELS: Array<{ name: string; text: string }> = [

@@ -1,6 +1,7 @@
 import type { BrushTip } from './tips';
 import type { LookSettings } from './looks';
 import type { Fx } from './fx';
+import type { PartBlend } from '@falcoer/shape-kit/types';
 import { DEFAULT_FORMATS, MAX_MARGIN, MAX_ZONE, anchorsFor, formatFraction, nearestAnchor, parseFraction, resolveAnchor, type AnchorFrame, type AnchorPoint, type Format } from '@ftd/core';
 
 /**
@@ -145,9 +146,10 @@ export interface Stroke {
   /**
    * Moteur Ramification : trait parti d'une ramification déjà posée (même rendu, même couche). Son
    * premier point est sur la branche touchée ; il en reprend l'épaisseur (`w`, en unités du petit
-   * côté) et la teinte (`f`, place dans le guide) au lieu de repartir d'un cœur neuf.
+   * côté) et la teinte (`f`, place dans le guide `g` de la branche touchée) au lieu de repartir d'un cœur
+   * neuf ; d'une autre couleur, il part de la sienne et la fond vers la nouvelle.
    */
-  join?: { w: number; f: number };
+  join?: { w: number; f: number; g?: number };
   /** Moteur Ramification : rendu autre que les Ramures (électricité, givre). */
   ramify?: import('./ramify').Ramify;
   /**
@@ -182,7 +184,7 @@ export type LayerKind = 'surface' | 'support' | 'photo' | 'shape' | 'text';
 export type ShapeKind = 'star' | 'circle' | 'arch' | 'blob' | 'rounded' | 'triangle' | import('./silhouettes').SilhouetteKind;
 
 export type Pin = boolean | 'margin' | 'zone';
-export type LayerBlend = 'screen' | 'lighter' | 'multiply' | 'overlay';
+export type LayerBlend = PartBlend;
 /** Fusions proposées, dans l'ordre de l'onglet Support : [mode, nom, aide]. */
 export const LAYER_BLENDS: Array<[LayerBlend | undefined, string, string]> = [
   [undefined, 'Normal', 'L’objet couvre ce qui est dessous'],
@@ -315,6 +317,12 @@ export interface Layer {
    * sur ce qui est dessous. Teinte, matière, vernis, volume, bord et lueur se posent sur cette plaque.
    */
   invert?: boolean;
+  /**
+   * Masque de découpe : l'objet découpe les autres pièces de son ensemble, qui ne se voient plus que dans sa
+   * découpe (hors de sa fenêtre pour une surface inversée). Sa surface reste dessous ; son bord et sa lueur passent par-dessus.
+   * 'hole' (Percer) : l'inverse, la découpe troue les autres pièces et l'objet lui-même ne se dessine pas (bord et lueur gardés).
+   */
+  clipMask?: boolean | 'hole';
   /** Peinture posée sur le cache d'une surface inversée : points dans le repère de la plaque (la page et son débord), elle reste en place quand la fenêtre bouge. */
   platePaint?: Stroke[];
   /** Place du dégradé (ou de l'image) sur le cache d'une surface inversée, dans le repère de la plaque ; absente = celle de l'objet, reportée sur la plaque. */
@@ -332,6 +340,8 @@ export interface Layer {
   material?: Fx;
   /** Effets cumulés (outil Transformer). */
   fx?: Fx[];
+  /** Emplacement du gabarit : un rôle (titre, infos, image, signature), null = libre (le rangement n'y touche pas), absent = deviné. */
+  role?: import('@ftd/core').ZoneRole | null;
   /** Objets solidaires : même identifiant de groupe, déplacés, tournés et agrandis ensemble. */
   link?: string;
   visible: boolean;
@@ -380,6 +390,8 @@ export interface Target {
   name?: string;
   /** Mode sombre de la charte : seuls le fond et le premier plan changent ; absent = clair. */
   mode?: import('@ftd/core').CharteMode;
+  /** Gabarit de mise en page de la publication (et sa version, ses réglages). */
+  layout?: import('@ftd/core').LayoutRef;
 }
 
 /** Les objets propres à une publication qui n'est pas affichée, et sa scène (la mise au point vise un de ses objets). */
@@ -445,6 +457,8 @@ export interface Doc {
   edges?: PaletteEdge[];
   /** Charte du document : ses seuls ajouts et surcharges (la campagne puis la marque donnent le reste). */
   charte?: import('@ftd/core').Charte;
+  /** Gabarit de mise en page d'un document sans liste de publications (sinon il est sur la publication). */
+  layout?: import('@ftd/core').LayoutRef;
   /** Gelé (date) : le document ne suit plus la charte, seuls ses instantanés comptent ; une mise à jour se propose, jamais d'office. */
   frozen?: string;
 }

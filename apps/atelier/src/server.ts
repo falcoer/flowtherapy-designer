@@ -423,6 +423,7 @@ export const postizSync = () => call<{ changed: number; campaigns?: Campaign[] }
 export const fetchPostizConfig = () => call<{ url: string; keySet: boolean }>('/api/postiz/config');
 export const savePostizConfig = (c: { url?: string; key?: string | null }) =>
   call<{ url: string; keySet: boolean }>('/api/postiz/config', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(c) });
+export const fetchGabarits = () => call<{ gabarits: import('@ftd/core').Gabarit[] }>('/api/gabarits').then((r) => r.gabarits);
 export const fetchElements = () => call<ElementStore>('/api/elements');
 export const saveElements = (e: ElementStore) => call<{ elements: ElementStore }>('/api/elements', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(e) });
 export const fetchMyPresets = () => call<UserPresets>('/api/me/presets');
@@ -495,3 +496,19 @@ export const reindexLibrary = () => call<{ count: number }>('/api/library/reinde
 export const installFont = (body: { name?: string; url?: string; dir?: string }) =>
   call<{ font: import('./text').FontInfo }>('/api/fonts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 export const removeFont = (id: string) => call<{ ok: true }>(`/api/fonts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+/* ---------- Claude (MCP) : jetons personnels ---------- */
+
+export interface ClaudeToken {
+  id: string;
+  team: string;
+  teamName: string;
+  name: string;
+  scope: 'read';
+  created: string;
+  used?: string;
+}
+export const listClaudeTokens = () => call<{ url: string; rendering: boolean; tokens: ClaudeToken[] }>('/api/me/tokens');
+export const createClaudeToken = (name: string) =>
+  call<{ token: string; url: string; info: ClaudeToken }>('/api/me/tokens', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
+export const revokeClaudeToken = (id: string) => call<{ ok: boolean }>(`/api/me/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' });

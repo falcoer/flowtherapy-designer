@@ -1,21 +1,21 @@
 import { FRAME_TITLES, ANCHOR_FRAMES, fontAllowed, type AnchorFrame, type ElementStore, type Format, type UserPresets } from '@ftd/core';
 import { createPortal } from 'react-dom';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type PointerEvent as RPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { LEAN, paintStroke, previewStampInk, previewStamps, type InkLive, type Target } from './brush';
 import { elementList, elementOf, extraStrokes, knobRange, paramsOf, presetOf, startParams, strokeParams, type ElementId, type Params } from './elements';
 import { passKind } from './fresh';
 import { presetThumb } from './element-thumb';
 import { canSpill, inkRings, inWin, spillWindow, type Win } from './spill';
 import { steadyPath } from './steady';
-import { extentOf, rankGenerators, readGesture, type GestureRead } from './gesture-match';
+import { extentOf, rankGenerators, readGesture, type GestureRead } from '@falcoer/engine-gesture/gesture-match';
 import { afterPen, fingerDrawsFor, ignoreTouch, pointerTool } from './finger';
 import { allStamps, stampOf, stampSvg, type StampDef } from './stamps';
-import { CoupePanel, Dots } from './coupe';
+import { AnimPanel, CoupePanel, Dots } from './coupe';
 import { Barrel, useBarrel } from './barrel';
 import { onPadThumb, padThumb, wantPadThumbs } from './pad-thumbs';
 import { Frise, scrub } from './frise';
 import { meshOf, unwarp } from './warp';
-import { animRatio, animTime, forPart, generatorOf, withActs, FORM_GENERATORS, SOLID_GENERATORS, GENERATORS, SHAPE_GENERATORS, glyphCut, hasAnim, newAnim, newRig, setAnimTime, setAnimTiming, timingOf, totalOf, type Anim, type Generator } from './anim';
+import { animRatio, animTime, forPart, generatorOf, withActs, FORM_GENERATORS, SOLID_GENERATORS, GENERATORS, SHAPE_GENERATORS, glyphCut, hasAnim, newAnim, newRig, partLayer, setAnimTime, setAnimTiming, timingOf, totalOf, type Anim, type Generator } from './anim';
 import { RigOverlay } from './rig-ui';
 import { GuideOverlay } from './guide-ui';
 import { SpinRing, ViewRing } from './views-ui';
@@ -54,7 +54,9 @@ import { PostizPlanActions, usePostizAccounts } from './postiz-ui';
 import { listObjets, mergeGuides, newObjetId, objetLayers, packObjet, readObjet, reguide, saveObjet, unpackObjet, type ObjetEntry } from './objets';
 import { ActivityMark, ActivityMenu, UserButton, UserMenu } from './activity';
 import { CatalogPanel } from './catalog-ui';
-import { createTeam, switchTeam, fetchActivity, fetchCatalog, fetchElements, fetchMyPresets, saveMyPresets, type ActivityEvent, copyAtelier, createCampaign, retitleAtelier, fetchMe, fetchProfile, listAteliers, listCampaigns, palettesOf, updateCampaign, deleteCampaign, saveProfile, voteAtelier, type Campaign, type CampaignInput, type Operation, newAtelierId, proposeAtelier, readAtelier, removeAtelier, reviewAtelier, saveAtelier, serverOnline, addOrientedToLibrary, postizSync, type PlanItem, thumbUrl, type ActivityProfile, type AtelierMeta, type Me, type Palette } from './server';
+import { campaignPatch, fieldSource, shownStale, withShown } from './fields';
+import { FieldsCtx, type FieldsEnv } from './fields-ui';
+import { createTeam, switchTeam, fetchActivity, fetchCatalog, fetchElements, fetchGabarits, fetchMyPresets, saveMyPresets, type ActivityEvent, copyAtelier, createCampaign, retitleAtelier, fetchMe, fetchProfile, listAteliers, listCampaigns, palettesOf, updateCampaign, deleteCampaign, saveProfile, voteAtelier, type Campaign, type CampaignInput, type Operation, newAtelierId, proposeAtelier, readAtelier, removeAtelier, reviewAtelier, saveAtelier, serverOnline, addOrientedToLibrary, postizSync, type PlanItem, thumbUrl, type ActivityProfile, type AtelierMeta, type Me, type Palette } from './server';
 import { brandCharte, charteStack, docMode, freezeDoc, linkRoles, staleLinks, syncDoc, unfreezeDoc } from './charte';
 import { detachField, dropOnField, FIELD_NAMES, hasField, liftField, revertOnField, usedTokens, type UiField } from './charte-fields';
 import { FAM_KEY, FAMILIES, PaletteBar, readKey, writeKey, type Family } from './palette-bar';
@@ -74,6 +76,7 @@ import { campaignFields, draftFromOperation, fillFields, filledCaption, planCapt
 import { MessagesDialog } from './messages-ui';
 import { FeedButton, FeedDialog, overdueOf, unreadCount } from './feed-ui';
 import { anchorPointOf, anchorsOf, objectGrips, ungrip, compact, setAnchorExtras, cssGradient, DEFAULT_DENSITY, shapeOf, DEFAULT_SHAPE, type GradShape, imageTones, type ImageGuide, DENSITY_STEPS, edgeLines, genPath, marginOf, pinLine, setAnchorDensity, setAnchorFrames, setGuideFrame, hasZone, zoneOf, docMargins, hasMargins, type Pin, type AnchorExtras, type Target as PubTarget, type PaletteMatter, type PaletteEdge } from './model';
+import { docAtTarget } from './doc-views';
 import { isSilhouette, SHAPE_FAMILIES, silhouettePieces, silhouetteRatio, silhouetteRings } from './silhouettes';
 import { Icon } from './icons';
 import { BRUSH_TIPS, TIP_NAMES, isComposite, tipHoverSvg, type BrushTip } from './tips';
@@ -99,7 +102,7 @@ import {
   type ShapeKind,
   type Stroke,
 } from './model';
-import { type Ring, geomArea, insideRings, intersect, nearRings, ringsDistance, ringsOfGeom, ringsToPath, simplifyRing, splitByCut, subtract } from './cut';
+import { type Ring, contours, geomArea, insideRings, intersect, nearRings, ringsDistance, ringsOfGeom, ringsToPath, simplifyRing, splitByCut, subtract } from '@falcoer/shape-kit/cut';
 import { applySceneLook, lookOn } from './scene-look';
 import { applyPixelFx, DRAW_FX, FX, FX_GROUPS, fxGuides, fxOf, isMaterial, MATERIALS, newFx, type Fx, type FxGroup, type FxId } from './fx';
 import { applyLook, lookGuides, lookOf, LOOKS, type LookId, type LookSettings } from './looks';
@@ -109,7 +112,9 @@ import { anchorKind, loadMarkColors, marksOfFrame, markColor, pinKind, saveMarkC
 import { MarkLegend } from './marks-ui';
 import { noteRender, RenderStats, setStatsPref, statsPref } from './render-stats';
 import type { MultiPolygon } from 'polygon-clipping';
-import { maskImage, segmentSubject, setSubjectImage, SUBJECT_SIZE, subjectGeom, type SubjectCrop, type SubjectMask, type SubjectStroke } from './subject';
+import { advance, burntAlpha, burntShare, CONSUME_SIZE, fan, guardDisc, guardMask, holdMask, ignite, makeField, paintPreview, sweep, type ConsumeField, type Press } from './consume';
+import { peopleMask, peopleReady, preparePeople } from './people';
+import { segmentSubject, setSubjectImage, SUBJECT_SIZE, subjectGeom } from './subject';
 import {
   borderOut,
   drawLampTint,
@@ -138,6 +143,10 @@ import {
   maskRings,
   invertOf,
   invertMates,
+  clippersOf,
+  clipMaskOf,
+  clippedOrder,
+  insideClippers,
   plateCarrier,
   plateFor,
   paintTarget,
@@ -146,6 +155,8 @@ import {
   tracePath,
 } from './scene';
 import { ramifyHit } from './ramify';
+import { LayoutDrawer, LayoutIcon, applyGabarit, assignSlot, drawZones, itemsOf, layoutOf, seatNew, slotChoices, withLayoutRef, zoneAt } from './gabarits-ui';
+import { SEED_GABARITS, SINGLE_ROLES, gabaritsFor, guessRoles, ROLE_NAMES, type Gabarit, type GabaritParams, type ZoneRole } from '@ftd/core';
 
 /** Taille d'un choix dans le barillet du pad Objet. */
 const PAD_ITEM = 44;
@@ -365,18 +376,6 @@ function load(): Doc {
 }
 
 
-/** Le document affiché sur une de ses publications : format, marge du média, couleurs de la variante ; les bords tenus et les pièces solidaires suivent. */
-function docAtTarget(d: Doc, i: number, activity: ActivityProfile | null): Doc {
-  const t = d.targets?.[i];
-  if (!t) return d;
-  const next = docForTarget(d, t, activity);
-  if (d.formatId === t.format && JSON.stringify([docMargins(next), next.zone]) === JSON.stringify([docMargins(d), d.zone])) return { ...next, target: i };
-  setAnchorFrames(d);
-  const links = linkShapes(d, formatOf(d.formatId));
-  setAnchorFrames(next);
-  return { ...holdPins({ ...next, formatId: t.format }, formatOf(t.format), links), target: i };
-}
-
 export function App() {
   const [doc, setDoc] = useState<Doc>(load);
   const docRef = useRef(doc);
@@ -532,6 +531,11 @@ export function App() {
         (c) => (setCatalog(c), setCatalogTick((n) => n + 1)),
         () => {},
       );
+  }, [online]);
+  // gabarits de mise en page : en base (ceux de départ hors ligne)
+  const [gabarits, setGabarits] = useState<Gabarit[]>(SEED_GABARITS);
+  useEffect(() => {
+    if (online) fetchGabarits().then((g) => g.length && setGabarits(g), () => {});
   }, [online]);
   // fiches des éléments : celles d'origine, plus les copies des gérants (Configuration globale › Éléments)
   const [elStore, setElStore] = useState<ElementStore | null>(null);
@@ -855,8 +859,17 @@ export function App() {
       setAnchorFrames(next);
       const held = d.formatId === t.format ? holdPins(next, formatOf(t.format), links) : holdPins({ ...next, formatId: t.format }, formatOf(t.format), links);
       const cur = d.targets?.length ? (d.target ?? 0) : 0;
-      const targets = d.targets?.length ? d.targets.map((x, j) => (j === cur ? { ...t } : x)) : [{ ...t }];
-      return { ...held, targets, target: cur };
+      // le gabarit de la publication reste le sien (réglages, variante ou format changés)
+      const lay = t.layout ?? layoutOf(d);
+      const t2 = lay ? { ...t, layout: lay } : { ...t };
+      const targets = d.targets?.length ? d.targets.map((x, j) => (j === cur ? t2 : x)) : [t2];
+      const out = { ...held, targets, target: cur };
+      // nouveau format sous un gabarit : les objets reprennent leur place (même gabarit si la famille ne change pas, sinon le premier de la nouvelle)
+      if (!lay || d.formatId === t.format) return out;
+      const nf = formatOf(t.format);
+      const fam = gabaritsFor(gabarits, nf);
+      const g = fam.find((x) => x.id === lay.id) ?? fam[0];
+      return g ? applyGabarit(out, g, g.id === lay.id ? lay.p : undefined, nf, reperes.frame) : withLayoutRef(out, undefined);
     });
   };
   /** Titre de la publication affichée (vide : réseau · format). */
@@ -1013,6 +1026,8 @@ export function App() {
     ...(doc.zone ? { zone: doc.zone } : {}),
     ...(activeTarget?.width && activeTarget.format === doc.formatId ? { width: activeTarget.width } : {}),
     ...(activeTarget?.name ? { name: activeTarget.name } : {}),
+    // le gabarit suit la publication quand on change sa variante ou son format (celui du document devient celui de la première)
+    ...((activeTarget?.layout ?? doc.layout) ? { layout: activeTarget?.layout ?? doc.layout } : {}),
   };
 
   // --- export ---
@@ -1022,6 +1037,28 @@ export function App() {
   const [exportTargets, setExportTargets] = useState<number[]>([]);
   // --- publier : le plan de la campagne du document, les mentions de l'activité ---
   const pubCampaign = campaigns.find((c) => c.id === doc.campaign);
+  // champs de publipostage des textes : valeurs de la campagne de la composition (exemple hors campagne)
+  const fieldSrc = useMemo(() => fieldSource(pubCampaign, activity?.name), [pubCampaign, activity?.name]);
+  const fieldsEnv = useMemo<FieldsEnv>(
+    () => ({
+      src: fieldSrc,
+      campaign: pubCampaign?.id,
+      setValue: async (key, value) => {
+        if (!pubCampaign) return;
+        const patch = campaignPatch(key, value, pubCampaign);
+        if (!patch) return setToast('Valeur non reconnue');
+        try {
+          const x = await updateCampaign(pubCampaign.id, patch);
+          setCampaigns((l) => l.map((y) => (y.id === x.id ? x : y)));
+          setToast(`Enregistré dans la campagne « ${x.name} » : toutes ses publications le reçoivent`);
+        } catch {
+          setToast('La campagne n’a pas pu être enregistrée');
+        }
+      },
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [fieldSrc, pubCampaign],
+  );
   const pubTargets = (doc.targets ?? []).filter((_, i) => exportTargets.includes(i));
   const pubPlan = (pubCampaign?.plan ?? []).filter((it) => pubTargets.some((t) => (t.channel ?? '') === (it.channel ?? '') && t.format === it.format));
   const pubChannels = channels.filter((c) => pubTargets.some((t) => t.channel === c.id));
@@ -1087,7 +1124,7 @@ export function App() {
   /** Maj : le bouton de la barre (tenu, ou verrouillé d'un double appui), ou la touche du clavier. */
   const [shiftBtn, setShiftBtn] = useState(SHIFT_IDLE);
   /** « ? » à côté de Maj : les barres n'ont pas de texte, les légendes s'affichent quelques secondes à la demande. */
-  const [legends, setLegends] = useState<Array<{ text: string; x: number; y: number; side: 'left' | 'right' | 'below' | 'below-l' | 'below-r' }> | null>(null);
+  const [legends, setLegends] = useState<Array<{ text: string; shift?: string; x: number; y: number; drop?: number; side: 'left' | 'right' | 'below' | 'below-l' | 'below-r' | 'stair' | 'stair-r' }> | null>(null);
   const legendsOn = legends !== null;
   useEffect(() => {
     if (!legendsOn) return;
@@ -1109,7 +1146,17 @@ export function App() {
           return { text, x: left ? r.left - 6 : r.right + 6, y: cy, side: left ? ('left' as const) : ('right' as const) };
         })
         .filter((t) => t.text);
-      setLegends(tags);
+      // barre du haut : boutons serrés, légendes en escalier sous la barre, chacune reliée à son bouton ;
+      // un bouton qui change avec Maj le dit (data-shift)
+      const top = [...document.querySelectorAll<HTMLElement>('.atelier .bar-center .btn[title]')].filter((b) => b.offsetParent !== null);
+      const stairs = top.map((b, i) => {
+        const r = b.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const drop = 8 + i * 38;
+        const text = (b.getAttribute('aria-label') || (b.getAttribute('title') ?? '').split(/\s+[:(]|,|\s+—/)[0]!).trim();
+        return { text, shift: b.dataset.shift, x: cx, y: r.bottom + drop, drop, side: cx > window.innerWidth / 2 ? ('stair-r' as const) : ('stair' as const) };
+      });
+      setLegends([...tags, ...stairs.filter((t) => t.text)]);
     };
     read();
     const every = window.setInterval(read, 400);
@@ -1153,6 +1200,8 @@ export function App() {
   const [animPoke, setAnimPoke] = useState(0);
   /** Le panneau Animation est ouvert : ses commandes en tête remplacent la barre flottante. */
   const [friseShown, setFriseShown] = useState(false);
+  /** Onglet racine Animation ouvert (à côté des Attributs et de la Palette : un seul des trois à la fois). */
+  const [animPanel, setAnimPanel] = useState(false);
   const totalRef = useRef(4);
   const timing = timingOf(doc.timing);
   const total = totalOf(timing);
@@ -1454,7 +1503,7 @@ export function App() {
   }, [afFollow, selected]);
   // le bandeau des attributs ouvert : la roue du pinceau et le menu de gauche se posent au-dessus
   useEffect(() => {
-    if (!isEdit(tool)) return setBandH(0);
+    if (!isEdit(tool) && !(animPanel && !space)) return setBandH(0);
     let ro: ResizeObserver | null = null;
     const id = requestAnimationFrame(() => {
       const el = document.querySelector('aside.coupe.with-list');
@@ -1467,7 +1516,11 @@ export function App() {
       cancelAnimationFrame(id);
       ro?.disconnect();
     };
-  }, [tool, selected]);
+  }, [tool, selected, animPanel, space]);
+  // les attributs ouverts ferment le panneau Animation (un seul panneau du bas à la fois)
+  useEffect(() => {
+    if (isEdit(tool)) setAnimPanel(false);
+  }, [tool]);
   const [guide, setGuide] = useState(2);
   // une couleur importée que plus rien n'utilise quitte la palette (la couleur du pinceau reste) ;
   // seulement après une modification (pas au chargement, qui compterait comme une retouche non enregistrée)
@@ -1651,24 +1704,32 @@ export function App() {
   const [magnet, setMagnet] = useState(true);
   /** Ciseaux : le morceau se détache. Scalpel : il reste en place, lié à son objet. */
   const [blade, setBlade] = useState<'scissors' | 'scalpel'>('scissors');
-  /** Découper › Sujet : toucher le sujet d'une image pour le détourer (MediaPipe, dans le navigateur). */
-  const [subjectOn, setSubjectOn] = useState(false);
-  /** Sujet : les traits retirent au lieu d'ajouter. */
-  const [subjectErase, setSubjectErase] = useState(false);
-  const subject = useRef<{
-    /** Couche analysée, recadrage de l'analyse et zone tracée (coordonnées de la couche). */
+  /** Couper › Consumer : la flamme retire le fond par pressions ; Protéger trace ce qu'il faut garder. */
+  const [consumeOn, setConsumeOn] = useState(false);
+  const [consumeGuard, setConsumeGuard] = useState(false);
+  /** Vitesse de la flamme (×) et poids des bords et des contrastes (0..1). */
+  const [consumeSpeed, setConsumeSpeed] = useState(1);
+  const [consumeEdges, setConsumeEdges] = useState(0.6);
+  const consume = useRef<{
     layer: string;
-    crop: SubjectCrop;
-    zone: Pt[] | null;
-    state: 'busy' | 'ready' | 'error';
-    error?: string;
-    strokes: SubjectStroke[];
-    mask: SubjectMask | null;
-    img: HTMLCanvasElement | null;
-    geom: MultiPolygon | null;
-    /** Un décodage est en cours ; `again` : les traits ont changé depuis. */
-    running?: boolean;
-    again?: boolean;
+    key: string;
+    F: ConsumeField;
+    /** Aperçu (taille de la grille) et son tampon de pixels. */
+    img: HTMLCanvasElement;
+    data: ImageData;
+    /** Pression en cours : foyer, horloge, point de la page, appui et vitesse. */
+    press: { p: Press; last: number; start: number; at: Pt; force: number; rate: number } | null;
+    /** Trait de protection en cours. */
+    trace?: { start: Pt; guard: boolean };
+    history: { burnt: Uint8Array; guard: Uint8Array }[];
+    t0: number;
+    raf: number;
+    cool?: number;
+    recog?: 'busy';
+    /** Personnes détectées d'office : en cours, ou nombre de pixels de la grille qu'elles couvrent. */
+    people?: 'busy' | number;
+    /** Change à chaque annulation ou reprise : une reconnaissance lancée avant ne s'applique plus. */
+    gen: number;
   } | null>(null);
   /** Détection des contours de l'image sélectionnée : critère et seuil (0..1). */
   const [edgeMode, setEdgeMode] = useState<EdgeMode>('both');
@@ -1910,14 +1971,19 @@ export function App() {
   // transformation page → écran (pixels CSS)
   // sous la barre, les onglets des publications (et sur téléphone la pastille annuler/rétablir) : la page se place dessous
   const top = rendu ? 0 : TOP;
-  const fit = Math.min((vp.w - (rendu ? 24 : vp.w < 560 ? 84 : 150)) / f.width, (vp.h - top - 24) / f.height);
+  // mise en page : le tiroir des gabarits du fil d'Ariane (à la place de la charte) ; ouvert, la page entière tient au-dessus de lui
+  const [layoutOpen, setLayoutOpen] = useState(false);
+  /** Hauteur du tiroir de la charte (ou de la mise en page), pour poser l'onglet des attributs au-dessus. */
+  const [charteH, setCharteH] = useState(0);
+  const below = layoutOpen ? charteH : 0;
+  const fit = Math.min((vp.w - (rendu ? 24 : vp.w < 560 ? 84 : 150)) / f.width, (vp.h - top - below - 24) / f.height);
   const viewMatrix = (v: View) =>
     new DOMMatrix()
-      .translate(vp.w / 2 + v.px, top + (vp.h - top) / 2 + v.py)
+      .translate(vp.w / 2 + v.px, top + (vp.h - top - below) / 2 + v.py)
       .rotate((v.rot * 180) / Math.PI)
       .scale(fit * v.zoom)
       .translate(-f.width / 2, -f.height / 2);
-  const matrix = useMemo(() => viewMatrix(view), [vp, view, fit, f, top]);
+  const matrix = useMemo(() => viewMatrix(view), [vp, view, fit, f, top, below]);
   /**
    * Pendant le geste à deux doigts, l'image déjà peinte est seulement déplacée (transformation CSS,
    * faite par la carte graphique) ; la page n'est repeinte qu'au lâcher, à la nouvelle vue.
@@ -2064,7 +2130,7 @@ export function App() {
     }, 220);
   };
   const live = useRef<{
-    kind: 'paint' | 'cut' | 'subject' | 'move' | 'resize' | 'rotate' | 'pivot' | 'view' | 'swash' | 'mold' | 'bump' | 'sketch' | null;
+    kind: 'paint' | 'cut' | 'consume' | 'move' | 'resize' | 'rotate' | 'pivot' | 'view' | 'swash' | 'mold' | 'bump' | 'sketch' | null;
     /** Relief en cours de sculpture : hauteurs de travail et dernière touche (pixels de la carte). */
     bump?: { w: number; h: number; H: Float32Array; at: [number, number]; level?: number };
     /** Outil Modeler : découpe de départ et découpe d'origine, en pixels de travail. */
@@ -2321,7 +2387,7 @@ export function App() {
       const group = uid();
       const n = doc.guides.length || 1;
       parts = gen.parts?.length
-        ? gen.parts.map((pt, i) => ({ ...layer, id: i ? uid() : layer.id, name: `${gen.name} · ${pt.name}`, anim: { ...anim, part: pt.id, set: group }, guide: (guide + (pt.tint ?? 0)) % n, link: group, ...(pt.blend ? { blend: pt.blend } : {}), ...(i ? { pins: undefined } : {}) }))
+        ? gen.parts.map((pt, i) => ({ ...layer, id: i ? uid() : layer.id, name: `${gen.name} · ${pt.name}`, anim: { ...anim, part: pt.id, set: group }, guide: (guide + (pt.tint ?? 0)) % n, link: group, ...partLayer(pt), ...(i ? { pins: undefined } : {}) }))
         : [layer];
     }
     const gone = new Set(M.placed);
@@ -2504,7 +2570,21 @@ export function App() {
       for (const m of matesOf(doc, sel)) if (m.visible && !pickedIds.has(m.id)) ctx.stroke(maskPath2D(m, f));
       ctx.restore();
       if ((tool === 'move' || isEdit(tool)) && L.kind !== 'move') {
-        const h = handlesOf(sel);
+        // pendant un geste, le cadre suit les éléments emportés ; sinon il entoure le choix
+        const h = handlesOf(sel, L.kind === 'resize' || L.kind === 'rotate' || L.kind === 'pivot' ? doc.layers.filter((x) => L.mates?.some((m) => m.id === x.id)) : frameMates(sel));
+        if (h.k.u0 < -1e-6 || h.k.v0 < -1e-6 || h.k.u1 > 1 + 1e-6 || h.k.v1 > 1 + 1e-6) {
+          // cadre de l'ensemble : un rectangle en pointillés autour de tout le choix
+          const c = [localToPage(sel, f, h.k.u0, h.k.v0), localToPage(sel, f, h.k.u1, h.k.v0), localToPage(sel, f, h.k.u1, h.k.v1), localToPage(sel, f, h.k.u0, h.k.v1)];
+          ctx.save();
+          ctx.strokeStyle = 'rgba(122,92,255,0.6)';
+          ctx.lineWidth = 1 * px;
+          ctx.setLineDash([4 * px, 4 * px]);
+          ctx.beginPath();
+          c.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+        }
         const r = sel.rot ?? 0;
         const ex = { x: Math.cos(r), y: Math.sin(r) };
         const ey = { x: -Math.sin(r), y: Math.cos(r) };
@@ -2669,7 +2749,7 @@ export function App() {
     }
     // contours détectés dans l'image sélectionnée : pointillés en couleur complémentaire
     // masqués pendant un déplacement ou un geste de vue : seulement pour découper
-    if (tool === 'cut' && magnet && !subject.current && sel && (L.kind === null || L.kind === 'cut')) {
+    if (tool === 'cut' && magnet && !consumeOn && sel && (L.kind === null || L.kind === 'cut')) {
       const m = edgesFor(sel);
       if (m) {
         const b = layerBox(sel, f);
@@ -2705,69 +2785,48 @@ export function App() {
         ctx.restore();
       }
     }
-    // Sujet : le sujet trouvé teinté, son contour en pointillés, les traits posés
-    const S = subject.current;
-    if (tool === 'cut' && subjectOn && S && sel && S.layer === sel.id) {
-      if (S.img) {
+    // Consumer : ce qui a brûlé en damier, les braises au front, le protégé en vert ; la durée de la pression autour de la pointe
+    const CS = consume.current;
+    if (tool === 'cut' && consumeOn && CS && sel && CS.layer === sel.id) {
+      ctx.save();
+      ctx.clip(maskPath2D(sel, f), 'evenodd');
+      const M = layerMatrix(sel, f);
+      ctx.transform(M.a, M.b, M.c, M.d, M.e, M.f);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(CS.img, 0, 0, 1, 1);
+      ctx.restore();
+      const P = CS.press;
+      if (P) {
+        const held = consumeNow() - P.start;
+        const R = 30 * px;
         ctx.save();
-        ctx.clip(maskPath2D(sel, f), 'evenodd');
-        const M = layerMatrix(sel, f);
-        ctx.transform(M.a, M.b, M.c, M.d, M.e, M.f);
-        ctx.globalAlpha = 0.38;
-        ctx.drawImage(S.img, S.crop.u0, S.crop.v0, S.crop.u1 - S.crop.u0, S.crop.v1 - S.crop.v0);
-        ctx.restore();
-      }
-      if (S.geom?.length) {
-        const path = new Path2D();
-        for (const ring of ringsOfGeom(S.geom))
-          ring.forEach((q, i) => {
-            const P = localToPage(sel, f, q.x, q.y);
-            if (i) path.lineTo(P.x, P.y);
-            else path.moveTo(P.x, P.y);
-          });
-        ctx.save();
-        ctx.lineWidth = 3 * px;
-        ctx.strokeStyle = '#ffffff';
-        ctx.stroke(path);
-        ctx.lineWidth = 1.6 * px;
-        ctx.setLineDash([6 * px, 4 * px]);
-        ctx.strokeStyle = '#7a5cff';
-        ctx.stroke(path);
-        ctx.restore();
-      }
-      // zone tracée : pointillés fins
-      if (S.zone) {
-        ctx.save();
-        ctx.lineWidth = 1.2 * px;
-        ctx.setLineDash([4 * px, 4 * px]);
-        ctx.strokeStyle = 'rgba(29,27,34,0.7)';
-        ctx.beginPath();
-        S.zone.forEach((q, i) => {
-          const P = localToPage(sel, f, q.x, q.y);
-          if (i) ctx.lineTo(P.x, P.y);
-          else ctx.moveTo(P.x, P.y);
-        });
-        ctx.closePath();
-        ctx.stroke();
-        ctx.restore();
-      }
-      // vert pour ajouter, rouge pour retirer
-      for (const st of S.strokes) {
-        if (st.mode === 'zone') continue;
-        ctx.save();
-        ctx.strokeStyle = ctx.fillStyle = st.mode === 'add' ? 'rgba(46,170,90,0.9)' : 'rgba(220,60,60,0.9)';
-        ctx.lineWidth = 3 * px;
         ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        const pts = st.pts.map((q) => localToPage(sel, f, q.x, q.y));
+        ctx.lineWidth = 5 * px;
+        ctx.strokeStyle = 'rgba(29,27,34,0.35)';
         ctx.beginPath();
-        if (pts.length === 1) {
-          ctx.arc(pts[0]!.x, pts[0]!.y, 4 * px, 0, Math.PI * 2);
+        ctx.arc(P.at.x, P.at.y, R, 0, Math.PI * 2);
+        ctx.stroke();
+        // un tour par seconde ; un point par seconde pleine
+        ctx.strokeStyle = '#ff8a1f';
+        ctx.beginPath();
+        ctx.arc(P.at.x, P.at.y, R, -Math.PI / 2, -Math.PI / 2 + (held % 1) * Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#ff8a1f';
+        for (let i = 0; i < Math.min(12, Math.floor(held)); i++) {
+          const a = -Math.PI / 2 + (i / 12) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.arc(P.at.x + Math.cos(a) * (R + 9 * px), P.at.y + Math.sin(a) * (R + 9 * px), 2.6 * px, 0, Math.PI * 2);
           ctx.fill();
-        } else {
-          pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
-          ctx.stroke();
         }
+        ctx.font = `600 ${12 * px}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 3 * px;
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+        const label = `${held.toFixed(1).replace('.', ',')} s`;
+        ctx.strokeText(label, P.at.x, P.at.y - R - 20 * px);
+        ctx.fillStyle = '#1d1b22';
+        ctx.fillText(label, P.at.x, P.at.y - R - 20 * px);
         ctx.restore();
       }
     }
@@ -2784,25 +2843,14 @@ export function App() {
       ctx.stroke();
       ctx.restore();
     }
-    if (L.kind === 'subject' && L.lasso) {
-      ctx.save();
-      ctx.strokeStyle = subjectErase ? 'rgba(220,60,60,0.9)' : 'rgba(46,170,90,0.9)';
-      ctx.fillStyle = 'rgba(122,92,255,0.08)';
-      if (L.lasso.length > 2) {
-        ctx.beginPath();
-        L.lasso.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
-        ctx.fill();
-      }
-      ctx.lineWidth = 3 * px;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      L.lasso.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
-      ctx.stroke();
-      ctx.restore();
-    }
     // ancrages pendant un déplacement, et tant que le réglage d'ancrage est ouvert :
     // chaque point et chaque ligne a sa couleur caractéristique (marks.ts)
+    // emplacements du gabarit : tiroir de la mise en page ouvert, ou un objet déplacé (celui visé ressort)
+    if (layoutG && (layoutOpen || L.kind === 'move')) {
+      const mv = L.kind === 'move' ? doc.layers.find((x) => x.id === L.layer) : undefined;
+      const mb = mv && layerBox(mv, f);
+      drawZones(ctx, layoutG, layoutRef?.p, f, px, mv && mb ? zoneAt(layoutG, layoutRef?.p, f, mv.kind, mb.cx, mb.cy) : undefined);
+    }
     if (L.kind === 'move' || L.kind === 'resize' || bubble === 'format' || guidesOn.on) {
       ctx.save();
       ctx.globalAlpha = 0.7;
@@ -2956,7 +3004,8 @@ export function App() {
 
   // --- helpers de couches ---
   const layerAt = (x: number, y: number) => {
-    const ord = renderOrder(doc.layers);
+    // les pièces découpées par un masque se dessinent au-dessus de lui : le toucher suit le même ordre
+    const ord = clippedOrder(doc.layers);
     for (let i = ord.length - 1; i >= 0; i--) {
       const l = ord[i]!;
       if (!l.visible || l.front) continue;
@@ -2968,8 +3017,12 @@ export function App() {
         if (x >= 0 && y >= 0 && x <= f.width && y <= f.height && !holes.some((m) => insideRings(m === l ? rings : maskRings(m, f), x, y))) return l;
         continue;
       }
+      // pièce découpée par un masque de son ensemble : hors de la découpe du masque, le doigt passe au travers
+      const clippers = clippersOf(l, doc.layers);
+      if (clippers.length && !insideClippers(clippers, f, x, y, (m) => maskRings(m, f))) continue;
       // le bord ajouté (contour d'un titre…) fait partie de l'objet : le toucher le choisit
       const out = l.kind === 'surface' ? 0 : borderOut(l, f);
+      // un masque qui perce se prend par ses lettres, même vides : c'est là qu'on le voit
       if (insideRings(rings, x, y) || (out > 0 && nearRings(rings, x, y, out))) return l;
     }
     return null;
@@ -3017,7 +3070,7 @@ export function App() {
     // la copie d'un sticker en pièces est un autre sticker : ses pièces se règlent entre elles, pas avec l'original
     const sets = new Map<string, string>();
     const reset = (a: Layer['anim']) => (a && typeof a.set === 'string' ? { anim: { ...a, set: sets.get(a.set) ?? (sets.set(a.set, uid()), sets.get(a.set)!) } } : {});
-    const copies = group.map((g) => ({ ...structuredClone(g), id: ids.get(g.id)!, name: `${g.name} (copie)`, dx: g.dx + 0.03, dy: g.dy + 0.03, pins: undefined, link: g.link ? links.get(g.link) : undefined, ...reset(g.anim) }));
+    const copies = group.map((g) => ({ ...structuredClone(g), id: ids.get(g.id)!, name: `${g.name} (copie)`, dx: g.dx + 0.03, dy: g.dy + 0.03, pins: undefined, role: undefined, link: g.link ? links.get(g.link) : undefined, ...reset(g.anim) }));
     update((d) => {
       const at = Math.max(...group.map((g) => d.layers.findIndex((x) => x.id === g.id)));
       const layers = [...d.layers];
@@ -3207,8 +3260,13 @@ export function App() {
   const shiftCarries = (id: string) => !!picks && picked.length > 1 && pickedIds.has(id);
   const pickOnPress = (l: Layer, withShift: boolean, e: { pointerId: number; clientX: number; clientY: number }): Layer[] => {
     const current = pickedOf(doc).map((x) => x.id);
-    const step = pickStep({ main: selected, picks }, current, l.id, withShift);
     pressTap.current = null;
+    // un masque de découpe se prend seul : on le replace sur l'ensemble qu'il découpe (Maj garde le geste habituel)
+    if (!withShift && clipMaskOf(l)) {
+      choose([l.id], l.id);
+      return [l];
+    }
+    const step = pickStep({ main: selected, picks }, current, l.id, withShift);
     // Maj hors d'un choix de plusieurs éléments : un glisser garde le geste d'avant (la pièce part seule,
     // sans aimant, le choix ne change pas) ; seul un simple toucher change le choix
     if (withShift && !shiftCarries(l.id)) {
@@ -3282,14 +3340,89 @@ export function App() {
   };
   // Maj enclenchée (hors glisser d'un objet) : Dupliquer et Corbeille agissent sur tout le document
   const docKeys = shift && live.current.kind !== 'move';
+  /*
+   * iPad : un doigt tient Maj, un autre touche un bouton. Safari n'envoie pas de « click » tant que
+   * plusieurs doigts sont posés ; le bouton agit donc au relâcher de son doigt, avec Maj telle qu'elle
+   * était à l'appui (le doigt sur Maj peut se lever le premier). Le « click » qui suit est ignoré.
+   */
+  const shiftTapDone = useRef(0);
+  const docKeysNow = useRef(docKeys);
+  docKeysNow.current = docKeys;
+  const shiftTap = (_key: string, act: (alt: boolean) => void) => ({
+    onPointerDown: (e: RPointerEvent<HTMLElement>) => {
+      if (e.pointerType !== 'touch') return;
+      const btn = e.currentTarget;
+      const id = e.pointerId;
+      const alt = docKeysNow.current;
+      // dernière position connue du doigt (le relâcher n'en porte pas toujours)
+      let at = { x: e.clientX, y: e.clientY };
+      // la place du bouton à l'appui : Maj relâchée, la barre peut se réarranger (œil, verrou)
+      const r = btn.getBoundingClientRect();
+      const move = (m: PointerEvent) => {
+        if (m.pointerId === id) at = { x: m.clientX, y: m.clientY };
+      };
+      // écouté sur la fenêtre : relâché Maj d'abord, le bouton peut s'être désactivé entre-temps
+      const up = (u: PointerEvent) => {
+        if (u.pointerId !== id) return;
+        window.removeEventListener('pointermove', move, true);
+        window.removeEventListener('pointerup', up, true);
+        window.removeEventListener('pointercancel', up, true);
+        if (u.clientX || u.clientY) at = { x: u.clientX, y: u.clientY };
+        // le doigt a glissé hors du bouton : rien
+        if (u.type !== 'pointerup' || at.x < r.left - 8 || at.x > r.right + 8 || at.y < r.top - 8 || at.y > r.bottom + 8) return;
+        shiftTapDone.current = performance.now();
+        // après les autres réponses au relâcher (celles qui referment les bulles)
+        window.setTimeout(() => act(alt), 0);
+      };
+      window.addEventListener('pointermove', move, true);
+      window.addEventListener('pointerup', up, true);
+      window.addEventListener('pointercancel', up, true);
+    },
+    onClick: () => {
+      if (performance.now() - shiftTapDone.current < 700) return;
+      act(docKeysNow.current);
+    },
+  });
+  /** Les objets que Maj + œil / Maj + verrou touchent : tous, sauf la surface de fond. */
+  const allObjects = (d: Doc) => d.layers.filter((l) => l.kind !== 'surface' || l.front);
+  /** Maj + œil : tout cacher (si un objet se voit encore), sinon tout montrer. */
+  const toggleAllVisible = () => {
+    const objs = allObjects(doc);
+    if (!objs.length) return;
+    const show = objs.every((l) => !l.visible);
+    const ids = new Set(objs.map((l) => l.id));
+    update((d) => ({ ...d, layers: d.layers.map((l) => (ids.has(l.id) ? { ...l, visible: show } : l)) }));
+    setToast(show ? 'Tous les objets sont visibles' : 'Tous les objets sont cachés (Maj + œil les montre)');
+  };
+  /** Maj + verrou : tout verrouiller (si un objet est encore libre), sinon tout libérer. */
+  const toggleAllLocked = () => {
+    const objs = allObjects(doc);
+    if (!objs.length) return;
+    const lock = objs.some((l) => !l.locked);
+    const ids = new Set(objs.map((l) => l.id));
+    update((d) => ({ ...d, layers: d.layers.map((l) => (ids.has(l.id) ? { ...l, locked: lock } : l)) }));
+    setToast(lock ? 'Tous les objets sont verrouillés' : 'Tous les objets sont déverrouillés');
+  };
   const removeRef = useRef(removeSelection);
   removeRef.current = removeSelection;
   /**
    * Poignées : un triangle à chacun des quatre coins du rectangle serré de la découpe, la rotation
    * au-dessus du bord haut. Le centre de rotation est par défaut le point d'ancrage (ramené dans le cadre).
+   * Avec les autres éléments choisis (`others`, l'ensemble) : le cadre entoure tout le choix, dans le repère de `l`,
+   * et le centre de rotation par défaut est le milieu de ce cadre.
    */
-  const handlesOf = (l: Layer) => {
-    const k = localBounds(l);
+  const handlesOf = (l: Layer, others: Layer[] = []) => {
+    const k = { ...localBounds(l) };
+    const group = others.filter((m) => m.id !== l.id && m.visible && m.kind !== 'surface');
+    for (const m of group)
+      for (const ring of maskRings(m, f))
+        for (const p of ring) {
+          const q = pageToLocal(l, f, p.x, p.y);
+          k.u0 = Math.min(k.u0, q.x);
+          k.v0 = Math.min(k.v0, q.y);
+          k.u1 = Math.max(k.u1, q.x);
+          k.v1 = Math.max(k.v1, q.y);
+        }
     const tl = localToPage(l, f, k.u0, k.v0);
     const br = localToPage(l, f, k.u1, k.v1);
     const tr = localToPage(l, f, k.u1, k.v0);
@@ -3298,6 +3431,7 @@ export function App() {
     const r = l.rot ?? 0;
     const off = 34 / scale;
     let pv = l.pivot;
+    if (!pv && group.length) pv = { u: (k.u0 + k.u1) / 2, v: (k.v0 + k.v1) / 2 };
     if (!pv) {
       const A = anchorPointOf(l, f);
       const q = pageToLocal(l, f, A.x, A.y);
@@ -3321,6 +3455,8 @@ export function App() {
     ];
     return { k, tl, br, top, pv, corners, pivot: localToPage(l, f, pv.u, pv.v), rot: { x: top.x + Math.sin(r) * off, y: top.y - Math.cos(r) * off } };
   };
+  /** Les éléments que le cadre des poignées entoure avec l'élément principal : l'ensemble choisi, sauf avec Maj (pièce seule). */
+  const frameMates = (s: Layer, eventShift = false) => (shiftHeld(shiftLatch, shiftKey, eventShift) && !shiftCarries(s.id) ? [] : pickedOf(doc).slice(1));
   /** L'objet est posé sur son point d'ancrage par son centre : il s'agrandit en restant centré. */
   const centeredOnAnchor = (l: Layer) => !l.pivot && Math.abs(l.dx) < 1e-4 && Math.abs(l.dy) < 1e-4;
 
@@ -3455,6 +3591,7 @@ export function App() {
         }
         closeGestMenu();
       }
+      if (L0.kind === 'consume') consumeUp();
       live.current = { kind: 'view' };
       if (L0.kind === 'paint' || L0.kind === 'cut') redraw();
       const [a, b] = touches;
@@ -3603,22 +3740,23 @@ export function App() {
     if (t === 'move') {
       // poignée de taille de la couche sélectionnée (verrouillée : pas de poignées)
       if (sel && sel.kind !== 'surface' && !sel.locked) {
-        const h = handlesOf(sel);
+        const fm = frameMates(sel, e.shiftKey);
+        const h = handlesOf(sel, fm);
         const near = (q: Pt) => Math.hypot(p.x - q.x, p.y - q.y) * scale < 22;
         if (Math.hypot(p.x - h.pivot.x, p.y - h.pivot.y) * scale < 14) {
           update((d) => d);
-          live.current = { kind: 'pivot', layer: sel.id, start: p, orig: structuredClone(sel) };
+          live.current = { kind: 'pivot', layer: sel.id, start: p, orig: structuredClone(sel), mates: structuredClone(fm) };
           return;
         }
         if (near(h.rot)) {
           update((d) => d);
-          live.current = { kind: 'rotate', layer: sel.id, start: p, orig: structuredClone(sel), mates: shiftHeld(shiftLatch, shiftKey, e.shiftKey) && !shiftCarries(sel.id) ? [] : structuredClone(pickedOf(doc).slice(1)) };
+          live.current = { kind: 'rotate', layer: sel.id, start: p, orig: structuredClone(sel), mates: structuredClone(fm) };
           return;
         }
         for (const c of h.corners)
           if (near(c.q)) {
             update((d) => d);
-            live.current = { kind: 'resize', layer: sel.id, start: p, orig: structuredClone(sel), opp: c.opp, centered: centeredOnAnchor(sel), mates: shiftHeld(shiftLatch, shiftKey, e.shiftKey) && !shiftCarries(sel.id) ? [] : structuredClone(pickedOf(doc).slice(1)) };
+            live.current = { kind: 'resize', layer: sel.id, start: p, orig: structuredClone(sel), opp: c.opp, centered: !fm.length && centeredOnAnchor(sel), mates: structuredClone(fm) };
             return;
           }
       }
@@ -3661,10 +3799,8 @@ export function App() {
       else if (!withShift) setSelected(l?.id ?? null);
       return;
     }
-    if (t === 'cut' && subjectOn && subject.current) {
-      // sujet en cours d'ajustement : un toucher ou un trait ajoute ou retire, un nouveau contour refait la zone
-      live.current = { kind: 'subject', lasso: [p] };
-      redraw();
+    if (t === 'cut' && consumeOn) {
+      consumeDown(p, e);
       return;
     }
     if (t === 'cut') {
@@ -3742,7 +3878,7 @@ export function App() {
       const hit = ramifyHit(target.strokes, st0, ht, q.x * ht.pw, q.y * ht.ph, Math.max(st0.size * ht.pxPerMin * 0.6, 22 * dpr));
       if (hit) {
         st0.pts[0] = { ...st0.pts[0]!, x: hit.x / ht.pw, y: hit.y / ht.ph };
-        st0.join = { w: hit.w, f: hit.f };
+        st0.join = { w: hit.w, f: hit.f, g: hit.g };
       }
     }
     // ramures, particules : tant que la pointe reste posée, les ramifications poussent, les grains voyagent
@@ -3876,7 +4012,7 @@ export function App() {
     if (tool === 'stamp') return;
     el.style.backgroundImage = isComposite(tip) ? `url("data:image/svg+xml,${encodeURIComponent(tipHoverSvg(tip))}")` : '';
   };
-  const showHover = (e: React.PointerEvent) => {
+  const showHover = (e: RPointerEvent) => {
     const el = hoverRef.current;
     if (!el) return;
     const sel = doc.layers.find((l) => l.id === selected);
@@ -4099,10 +4235,8 @@ export function App() {
         }
       }
       redraw();
-    } else if (L.kind === 'subject' && L.lasso) {
-      const events = (e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent]) as PointerEvent[];
-      for (const ev of events) L.lasso.push(toPage(ev.clientX, ev.clientY));
-      redraw();
+    } else if (L.kind === 'consume') {
+      consumeMove(toPage(e.clientX, e.clientY), e);
     } else if (L.kind === 'cut' && L.shaped) {
       // forme reconnue : elle reste telle quelle jusqu'au lâcher
     } else if (L.kind === 'cut' && L.lasso && L.lineAt !== undefined) {
@@ -4212,13 +4346,22 @@ export function App() {
       const b = layerBox(o, f);
       // Maj : il grandit autour du centre de sa découpe, sans se déplacer
       const fromCentre = shiftHeld(shiftLatch, shiftKey, e.shiftKey);
-      const lb = localBounds(o);
+      // le cadre des poignées : la découpe, ou tout l'ensemble emporté
+      const lb = handlesOf(o, L.mates).k;
       // posé par son centre sur son ancrage : il grandit autour de ce centre, sinon le coin opposé reste en place
       const O = fromCentre ? localToPage(o, f, (lb.u0 + lb.u1) / 2, (lb.v0 + lb.v1) / 2) : L.centered ? anchorPointOf(o, f) : localToPage(o, f, L.opp.u, L.opp.v);
       L.fixed = fromCentre ? O : undefined;
       let k = Math.max(0.05, Math.hypot(p.x - O.x, p.y - O.y) / Math.max(1e-9, Math.hypot(L.start.x - O.x, L.start.y - O.y)));
-      // aimant : un bord de la découpe qui approche un bord de page s'y pose
+      // aimant : un bord de la découpe (de l'ensemble) qui approche un bord de page s'y pose
       const bb = pageBounds(o, f);
+      for (const m of L.mates ?? []) {
+        if (!m.visible || m.kind === 'surface') continue;
+        const mb = pageBounds(m, f);
+        bb.x0 = Math.min(bb.x0, mb.x0);
+        bb.y0 = Math.min(bb.y0, mb.y0);
+        bb.x1 = Math.max(bb.x1, mb.x1);
+        bb.y1 = Math.max(bb.y1, mb.y1);
+      }
       let best: number | null = null;
       const lines = edgeLines(f);
       const targets: Array<readonly [number, number, number]> = [
@@ -4236,7 +4379,8 @@ export function App() {
         if (kk > 0.05 && Math.abs(now - page) * scale < MAGNET && (best === null || Math.abs(kk - k) < Math.abs(best - k))) best = kk;
       }
       if (best !== null) k = best;
-      if (o.free) {
+      // proportions libres : pour l'objet seul (un ensemble garde ses proportions)
+      if (o.free && !L.mates?.length) {
         // proportions libres : largeur et hauteur suivent le doigt séparément, dans le repère de l'objet
         const r = o.rot ?? 0;
         const [c, sn] = [Math.cos(r), Math.sin(r)];
@@ -4267,11 +4411,11 @@ export function App() {
     } else if (L.kind === 'pivot' && L.orig) {
       // le centre de rotation reste dans le cadre des poignées
       const o = L.orig;
-      const k = localBounds(o);
+      const k = handlesOf(o, L.mates).k;
       const q = pageToLocal(o, f, p.x, p.y);
       const pivot = { u: Math.max(k.u0, Math.min(k.u1, q.x)), v: Math.max(k.v0, Math.min(k.v1, q.y)) };
-      // près du point d'ancrage, le centre de rotation y revient et le suit ensuite
-      const home = handlesOf({ ...o, pivot: undefined }).pivot;
+      // près du point d'ancrage (milieu de l'ensemble), le centre de rotation y revient et le suit ensuite
+      const home = handlesOf({ ...o, pivot: undefined }, L.mates).pivot;
       const back = Math.hypot(p.x - home.x, p.y - home.y) * scale < 16;
       if (back !== !!L.centered) setToast(back ? 'Centre de rotation : point d’ancrage' : 'Centre de rotation libre');
       L.centered = back;
@@ -4280,7 +4424,7 @@ export function App() {
       L.now = p;
       const o = L.orig;
       const b = layerBox(o, f);
-      const P = handlesOf(o).pivot;
+      const P = handlesOf(o, L.mates).pivot;
       let r = (o.rot ?? 0) + Math.atan2(p.y - P.y, p.x - P.x) - Math.atan2(L.start.y - P.y, L.start.x - P.x);
       // aimant tous les 15°
       const step = Math.PI / 12;
@@ -4407,9 +4551,8 @@ export function App() {
       update((d) => ({ ...d, layers: d.layers.map((l) => (l.id !== id ? l : onPlate ? { ...l, platePaint: [...(l.platePaint ?? []), s, ...extra] } : { ...l, strokes: [...l.strokes, s, ...extra], ...grown })) }));
       return;
     }
-    if (L.kind === 'subject' && L.lasso) {
-      live.current = { kind: null };
-      subjectGesture(L.lasso);
+    if (L.kind === 'consume') {
+      consumeUp();
       return;
     }
     if (L.kind === 'sketch') {
@@ -4493,7 +4636,14 @@ export function App() {
               .filter(([, v]) => v)
               .map(([k, v]) => ({ left: 'gauche', right: 'droite', top: 'haut', bottom: 'bas' })[k] + (v === 'margin' ? ' (marge)' : v === 'zone' ? ' (zone d’intérêt)' : ''))
           : [];
-        setToast(pins.length ? `Tenu au bord ${pins.join(', ')}` : L.snap ? `Ancré sur ${l.anchor.point}` : `Près de ${l.anchor.point}`);
+        // gabarit : l'objet lâché dans un emplacement en prend le rôle ; sorti de tous, il devient libre
+        const lb = layerBox(l, f);
+        const zr = layoutG ? (zoneAt(layoutG, layoutRef?.p, f, l.kind, lb.cx, lb.cy) ?? null) : undefined;
+        const busy = !!zr && SINGLE_ROLES.includes(zr) && doc.layers.some((x) => x.id !== l.id && x.role === zr);
+        if (zr !== undefined && !busy && zr !== (l.role ?? null)) {
+          setDoc((d) => ({ ...d, layers: d.layers.map((x) => (x.id === l.id ? { ...x, role: zr } : x)) }));
+          setToast(zr ? `Emplacement : ${ROLE_NAMES[zr]}` : 'Hors des emplacements : libre');
+        } else setToast(pins.length ? `Tenu au bord ${pins.join(', ')}` : L.snap ? `Ancré sur ${l.anchor.point}` : `Près de ${l.anchor.point}`);
       }
     }
     if ((L.kind === 'resize' || L.kind === 'rotate') && L.layer) {
@@ -4529,164 +4679,248 @@ export function App() {
     if (mapCache.current?.key !== mk) mapCache.current = { key: mk, m: edgeMap(analysisCache.current.a, edgeMode, edgeThreshold, edgeSmooth) };
     return mapCache.current.m;
   };
-  // --- Découper › Sujet : détourage par le modèle Magic Touch ---
-  /**
-   * Analyse une couche, recadrée sur `crop` (coordonnées de la couche) : le modèle ne
-   * se charge qu'à ce moment-là, au premier geste en mode Sujet.
-   */
-  const startSubject = (l: Layer, crop: SubjectCrop, zone: Pt[] | null, first: SubjectStroke[]) => {
-    if (l.kind === 'photo' && l.src && !imageFor(l.src, redraw)) return;
+  // les personnes des photos de la page sont cherchées en tâche de fond, une fois par image (masque rangé pour plus tard)
+  const photoSrcs = [...new Set(doc.layers.flatMap((x) => (x.kind === 'photo' && x.src ? [x.src] : [])))].join('\n');
+  useEffect(() => {
+    if (photoSrcs) preparePeople(photoSrcs.split('\n'));
+  }, [photoSrcs]);
+  // --- Couper › Consumer : le fond part en fumée, les bords et l'objet tiennent ---
+  /** Grille d'une couche pour la flamme : la couche à plat, dans sa découpe (le reste n'existe pas). */
+  const consumeKey = (l: Layer) => {
     const b = layerBox(l, f);
-    const [cw, ch] = [b.w * (crop.u1 - crop.u0), b.h * (crop.v1 - crop.v0)];
-    const k = SUBJECT_SIZE / Math.max(cw, ch);
+    return `${l.id}|${l.src ?? ''}|${l.cut ?? ''}|${l.strokes.length}|${Math.round(b.w)}x${Math.round(b.h)}`;
+  };
+  const consumeSession = (l: Layer): NonNullable<typeof consume.current> | null => {
+    const key = consumeKey(l);
+    const C0 = consume.current;
+    if (C0 && C0.key === key) return C0;
+    if (l.kind === 'photo' && l.src && !imageFor(l.src, redraw)) return null;
+    const b = layerBox(l, f);
+    const k = CONSUME_SIZE / Math.max(b.w, b.h);
+    const w = Math.max(8, Math.round(b.w * k));
+    const h = Math.max(8, Math.round(b.h * k));
     const c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round(cw * k));
-    c.height = Math.max(1, Math.round(ch * k));
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
+    ctx.setTransform(w / b.w, 0, 0, h / b.h, (-(b.cx - b.w / 2) * w) / b.w, (-(b.cy - b.h / 2) * h) / b.h);
+    // à pleine opacité : une matière transparente ne doit pas vider la grille (alpha bas = hors découpe)
+    drawLayers(ctx, { ...doc, layers: [{ ...l, height: 0, bevel: 0, border: undefined, hollow: undefined, invert: undefined, rot: 0, visible: true, opacity: 1 }] }, f, { scale: k, onImage: redraw });
+    const F = makeField(ctx.getImageData(0, 0, w, h).data, w, h);
+    const img = document.createElement('canvas');
+    img.width = w;
+    img.height = h;
+    const C: NonNullable<typeof consume.current> = { layer: l.id, key, F, img, data: new ImageData(w, h), press: null, history: [], t0: performance.now() / 1000, raf: 0, gen: 0 };
+    consume.current = C;
+    // les personnes de la photo résistent d'office : masque préparé à l'entrée de l'image dans la page, sinon calculé ici
+    const im = l.kind === 'photo' && l.src ? imageFor(l.src, redraw) : null;
+    if (l.src && im) {
+      const kk = Math.max(b.w / im.naturalWidth, b.h / im.naturalHeight);
+      const [sx, sy] = [b.w / (im.naturalWidth * kk), b.h / (im.naturalHeight * kk)];
+      C.people = 'busy';
+      void peopleMask(l.src).then((m) => {
+        if (consume.current !== C) return;
+        C.people = m ? holdMask(C.F, m, sx, sy) : 0;
+        consumePaint();
+        redraw();
+      });
+    }
+    return C;
+  };
+  /** Horloge de la session (secondes). */
+  const consumeNow = () => performance.now() / 1000 - (consume.current?.t0 ?? 0);
+  /** Rayon du foyer (pixels de la grille). */
+  const consumeRadius = (F: ConsumeField) => Math.max(2, Math.max(F.w, F.h) * 0.012);
+  const consumePaint = () => {
+    const C = consume.current;
+    if (!C) return;
+    paintPreview(C.F, C.data, consumeNow());
+    C.img.getContext('2d')!.putImageData(C.data, 0, 0);
+  };
+  /** Boucle d'une pression : le budget croît avec le temps (et l'appui) ; après le lever, les braises refroidissent. */
+  const consumeLoop = () => {
+    const C = consume.current;
+    if (!C) return;
+    const now = consumeNow();
+    const P = C.press;
+    if (P) {
+      const dt = Math.min(0.1, now - P.last);
+      P.last = now;
+      advance(C.F, P.p, P.rate * dt * (0.4 + 1.2 * P.force), now);
+    }
+    consumePaint();
+    redraw();
+    if (P || now - (C.cool ?? 0) < 0.8) C.raf = requestAnimationFrame(consumeLoop);
+    else C.raf = 0;
+  };
+  /** Point de la page → pixel de la grille de la couche. */
+  const consumeAt = (l: Layer, F: ConsumeField, p: Pt) => {
+    const q = toLocal(l, p.x, p.y);
+    return { x: q.x * F.w, y: q.y * F.h };
+  };
+  const consumeDown = (p: Pt, e: React.PointerEvent) => {
+    const sel = doc.layers.find((x) => x.id === selected);
+    const hit = sel && sel.kind !== 'surface' && insideRings(maskRings(sel, f), p.x, p.y) ? sel : layerAt(p.x, p.y);
+    if (!hit || hit.kind === 'surface') return;
+    if (hit.locked) return denyLock();
+    if (invertOf(hit)) return void setToast('Une surface inversée ne se consume pas : décoche « Surface inversée » le temps de la découper');
+    if (hit.id !== selected) setSelected(hit.id);
+    const C = consumeSession(hit);
+    if (!C) return;
+    const q = consumeAt(hit, C.F, p);
+    // chaque geste peut s'annuler : on garde l'état d'avant
+    C.history.push({ burnt: C.F.burnt.slice(), guard: C.F.guard.slice() });
+    if (C.history.length > 40) C.history.shift();
+    const force = e.pointerType === 'pen' ? Math.max(0.1, e.pressure) : 0.5;
+    live.current = { kind: 'consume', lasso: [p] };
+    if (consumeGuard) {
+      C.trace = { start: p, guard: true };
+      guardDisc(C.F, q.x, q.y, consumeRadius(C.F) * 1.4, true);
+      consumePaint();
+      redraw();
+      return;
+    }
+    const now = consumeNow();
+    C.press = { p: ignite(C.F, q.x, q.y, consumeRadius(C.F), { edges: consumeEdges }), last: now, start: now, at: p, force, rate: Math.max(C.F.w, C.F.h) * 0.14 * consumeSpeed };
+    cancelAnimationFrame(C.raf);
+    C.raf = requestAnimationFrame(consumeLoop);
+  };
+  const consumeMove = (p: Pt, e: React.PointerEvent) => {
+    const C = consume.current;
+    const l = C && doc.layers.find((x) => x.id === C.layer);
+    if (!C || !l) return;
+    const L = live.current;
+    const last = L.lasso?.[L.lasso.length - 1];
+    L.lasso?.push(p);
+    const q = consumeAt(l, C.F, p);
+    const r = consumeRadius(C.F);
+    if (C.trace?.guard) {
+      // trait de protection : des disques serrés le long du geste
+      const a = last ? consumeAt(l, C.F, last) : q;
+      const n = Math.max(1, Math.ceil(Math.hypot(q.x - a.x, q.y - a.y) / (r * 0.5)));
+      for (let i = 1; i <= n; i++) guardDisc(C.F, a.x + ((q.x - a.x) * i) / n, a.y + ((q.y - a.y) * i) / n, r * 1.4, true);
+      consumePaint();
+      redraw();
+      return;
+    }
+    if (C.press) {
+      C.press.at = p;
+      if (e.pointerType === 'pen') C.press.force = Math.max(0.1, e.pressure);
+      // la pointe glisse : le foyer la suit
+      fan(C.F, C.press.p, q.x, q.y, r);
+    }
+  };
+  const consumeUp = () => {
+    const C = consume.current;
+    const pts = live.current.lasso;
+    live.current = { kind: null };
+    if (!C) return;
+    const trace = C.trace;
+    C.trace = undefined;
+    if (C.press) {
+      C.press = null;
+      C.cool = consumeNow();
+      // les miettes coupées du reste partent avec ce qui a brûlé
+      sweep(C.F, C.cool);
+      if (!C.raf) C.raf = requestAnimationFrame(consumeLoop);
+      return;
+    }
+    // un simple toucher en mode Protéger : l'objet touché est reconnu et protégé en entier
+    const l = doc.layers.find((x) => x.id === C.layer);
+    if (trace?.guard && l && (pts ?? []).every((q) => Math.hypot(q.x - trace.start.x, q.y - trace.start.y) * scale < 8)) consumeRecognize(l, trace.start);
+    redraw();
+  };
+  /** Reconnaître l'objet touché (le modèle du Sujet, chargé à la demande) et le protéger. */
+  const consumeRecognize = (l: Layer, p: Pt) => {
+    const C = consume.current;
+    if (!C || (l.kind === 'photo' && l.src && !imageFor(l.src, redraw))) return;
+    const b = layerBox(l, f);
+    const k = SUBJECT_SIZE / Math.max(b.w, b.h);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(b.w * k));
+    c.height = Math.max(1, Math.round(b.h * k));
     const ctx = c.getContext('2d')!;
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, c.width, c.height);
-    ctx.setTransform(k, 0, 0, k, -(b.cx - b.w / 2 + crop.u0 * b.w) * k, -(b.cy - b.h / 2 + crop.v0 * b.h) * k);
-    // la photo entière, à plat : le modèle voit tout le contexte, même hors de la découpe
-    const flat: Layer = { ...l, height: 0, bevel: 0, border: undefined, hollow: undefined, invert: undefined, rot: 0, visible: true, ...(l.kind === 'photo' ? { cut: undefined, molded: undefined } : {}) };
-    drawLayers(ctx, { ...doc, layers: [flat] }, f, { scale: k, onImage: redraw });
-    const S: NonNullable<typeof subject.current> = { layer: l.id, crop, zone, state: 'busy', strokes: first, mask: null, img: null, geom: null };
-    subject.current = S;
+    ctx.setTransform(k, 0, 0, k, -(b.cx - b.w / 2) * k, -(b.cy - b.h / 2) * k);
+    drawLayers(ctx, { ...doc, layers: [{ ...l, height: 0, bevel: 0, border: undefined, hollow: undefined, invert: undefined, rot: 0, visible: true, ...(l.kind === 'photo' ? { cut: undefined, molded: undefined } : {}) }] }, f, { scale: k, onImage: redraw });
+    const q = toLocal(l, p.x, p.y);
+    C.recog = 'busy';
+    const gen = C.gen;
     redraw();
     setSubjectImage(c)
-      .then(() => {
-        if (subject.current !== S) return;
-        S.state = 'ready';
-        runSubject();
-      })
-      .catch((e) => {
-        if (subject.current !== S) return;
-        S.state = 'error';
-        S.error = e instanceof Error ? e.message : String(e);
-        redraw();
-      });
-  };
-  /** Décode les traits en cours ; un seul décodage à la fois, le dernier état des traits gagne. */
-  const runSubject = () => {
-    const S = subject.current;
-    if (!S || S.state !== 'ready') return;
-    if (S.running) {
-      S.again = true;
-      return;
-    }
-    S.running = true;
-    S.again = false;
-    const { u0, v0, u1, v1 } = S.crop;
-    // traits en coordonnées de l'image analysée (le recadrage)
-    const strokes = S.strokes.map((x) => ({ ...x, pts: x.pts.map((q) => ({ x: (q.x - u0) / (u1 - u0), y: (q.y - v0) / (v1 - v0) })) }));
-    segmentSubject(strokes)
+      .then(() => segmentSubject([{ mode: 'add', pts: [q] }]))
       .then((m) => {
-        if (subject.current !== S) return;
-        const l = doc.layers.find((x) => x.id === S.layer);
-        S.mask = m;
-        S.img = m ? maskImage(m, [122, 92, 255]) : null;
-        if (m && l) {
-          // la découpe suit le contour du modèle (dans la forme de la couche), même là où il
-          // déborde du tracé ; on ne garde que les morceaux que le tracé touche
-          const g = subjectGeom(m, localRings(l), S.crop);
-          const zone = S.zone;
-          S.geom = zone ? g.filter((poly) => geomArea(intersect(ringsOfGeom([poly]), [zone])) > 0) : g;
-        } else S.geom = null;
-        // après le tracé, la lame déjà choisie coupe tout de suite (Annuler, en haut, revient en arrière)
-        if (S.zone && S.strokes.length === 1) {
-          if (S.geom?.length) detachSubject(blade);
-          else {
-            subject.current = null;
-            setToast('Aucun sujet trouvé dans ce tracé : rien n’est coupé');
-          }
-        }
+        if (consume.current !== C) return;
+        C.recog = undefined;
+        // annulé ou repris pendant la reconnaissance : le résultat n'a plus de sens
+        if (C.gen !== gen) return redraw();
+        const n = m ? guardMask(C.F, m) : 0;
+        setToast(n ? 'Objet reconnu : il est protégé de la flamme' : 'Aucun objet reconnu ici : trace la protection à la main');
+        consumePaint();
+        redraw();
       })
-      .catch((e) => {
-        if (subject.current !== S) return;
-        setToast(`Détourage impossible : ${e instanceof Error ? e.message : e}`);
-      })
-      .finally(() => {
-        S.running = false;
-        if (S.again && subject.current === S) runSubject();
+      .catch((err) => {
+        if (consume.current !== C) return;
+        C.recog = undefined;
+        setToast(`Reconnaissance impossible : ${err instanceof Error ? err.message : err}`);
         redraw();
       });
   };
-  /** Contour fermé (coordonnées de la couche) : le sujet est cherché dans cette zone, sur une analyse recadrée. */
-  const subjectZone = (l: Layer, line: Pt[]) => {
-    const zone = simplifyRing(line, 0.002);
-    const us = zone.map((q) => q.x);
-    const vs = zone.map((q) => q.y);
-    // large marge : le sujet peut déborder du tracé, la découpe suivra le modèle
-    const [mu, mv] = [(Math.max(...us) - Math.min(...us)) * 0.5, (Math.max(...vs) - Math.min(...vs)) * 0.5];
-    const crop = {
-      u0: Math.max(0, Math.min(...us) - mu),
-      v0: Math.max(0, Math.min(...vs) - mv),
-      u1: Math.min(1, Math.max(...us) + mu),
-      v1: Math.min(1, Math.max(...vs) + mv),
-    };
-    if (crop.u1 - crop.u0 < 0.01 || crop.v1 - crop.v0 < 0.01) return redraw();
-    const few = zone.length > 64 ? zone.filter((_, i) => i % Math.ceil(zone.length / 64) === 0) : zone;
-    startSubject(l, crop, zone, [{ mode: 'zone', pts: few }]);
-  };
-  /**
-   * Fin d'un geste en mode Sujet. Un contour fermé est une zone : le sujet y est cherché
-   * (analyse recadrée sur la zone). Un toucher ou un trait ajoute ce qui manque, ou retire
-   * ce qui déborde ; sans zone, il cherche le sujet dans toute l'image.
-   */
-  const subjectGesture = (pts: Pt[]) => {
-    const sel = doc.layers.find((x) => x.id === selected);
-    const xs = pts.map((q) => q.x);
-    const ys = pts.map((q) => q.y);
-    const [w, h] = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
-    const tap = Math.max(w, h) * scale < 8;
-    // toucher une autre image la choisit
-    if (tap && !(sel && insideRings(maskRings(sel, f), pts[0]!.x, pts[0]!.y))) {
-      const hit = layerAt(pts[0]!.x, pts[0]!.y);
-      if (hit && hit.kind !== 'surface' && hit.id !== sel?.id) {
-        subject.current = null;
-        setSelected(hit.id);
-      }
-      return redraw();
-    }
-    if (!sel || sel.kind === 'surface') return redraw();
-    const line = simplify(pts, 2 / scale).map((q) => toLocal(sel, q.x, q.y));
-    const few = (r: Pt[]) => (r.length > 64 ? r.filter((_, i) => i % Math.ceil(r.length / 64) === 0) : r);
-    const closed = !tap && Math.min(w, h) * scale > 30 && Math.hypot(pts[0]!.x - pts[pts.length - 1]!.x, pts[0]!.y - pts[pts.length - 1]!.y) < 0.35 * Math.hypot(w, h);
-    if (closed) return subjectZone(sel, line);
-    const stroke: SubjectStroke = { mode: subjectErase ? 'remove' : 'add', pts: few(line) };
-    const S = subject.current;
-    if (!S || S.layer !== sel.id) {
-      if (stroke.mode === 'add') startSubject(sel, { u0: 0, v0: 0, u1: 1, v1: 1 }, null, [stroke]);
-      return redraw();
-    }
-    S.strokes.push(stroke);
-    runSubject();
+  /** Revenir avant le dernier geste (pression ou protection). */
+  const consumeUndo = () => {
+    const C = consume.current;
+    const h = C?.history.pop();
+    if (!C || !h) return;
+    C.gen++;
+    C.F.burnt.set(h.burnt);
+    C.F.guard.set(h.guard);
+    consumePaint();
     redraw();
   };
-  /** Bandeau d'état du mode Sujet. */
-  const subjectStatus = (l: Layer) => {
-    const S = subject.current;
-    if (l.kind === 'surface') return 'Touche une photo : son sujet sera détouré';
-    if (!S || S.layer !== l.id) return `Entoure le sujet de « ${l.name} » : il sera détouré dans cette zone (ou touche-le)`;
-    if (S.state === 'busy') return `Analyse de « ${l.name} »… (la première fois, le modèle de 30 Mo se télécharge)`;
-    if (S.state === 'error') return `Détourage indisponible : ${S.error}`;
-    if (S.running) return S.geom ? 'Mise à jour du sujet…' : 'Recherche du sujet…';
-    if (!S.geom?.length) return 'Aucun sujet trouvé : touche le sujet, ou entoure-le de plus près';
-    return subjectErase ? 'Retirer : glisse sur ce qui déborde du sujet' : 'Sujet trouvé : touche ce qui manque pour l’ajouter, puis coupe aux ciseaux ou au scalpel';
+  /** Tout reprendre : rien n'est consumé ni protégé. */
+  const consumeReset = () => {
+    const C = consume.current;
+    if (!C) return;
+    C.history.push({ burnt: C.F.burnt.slice(), guard: C.F.guard.slice() });
+    C.gen++;
+    C.F.burnt.fill(0);
+    C.F.guard.fill(0);
+    consumePaint();
+    redraw();
   };
-  /** Détache le sujet détouré : un morceau posé au-dessus (ciseaux) ou en place (scalpel). */
-  const detachSubject = (how: 'scissors' | 'scalpel') => {
-    const S = subject.current;
-    const l = S && doc.layers.find((x) => x.id === S.layer);
-    if (!S || !l || !S.geom?.length) return;
-    const rest = subtract(localRings(l), ringsOfGeom(S.geom));
+  /** Ce qui est consumé quitte la couche (Annuler, en haut, le rend). */
+  const consumeApply = () => {
+    const C = consume.current;
+    const l = C && doc.layers.find((x) => x.id === C.layer);
+    if (!C || !l) return;
+    const { F } = C;
+    const rings = contours(burntAlpha(F), F.w, F.h, 128).map((r) => r.map((q) => ({ x: q.x / F.w, y: q.y / F.h })));
+    if (!rings.length) return void setToast('Rien n’est consumé : appuie sur ce qu’il faut retirer');
+    const shape = localRings(l);
+    const gone = intersect(shape, rings);
     const b = layerBox(l, f);
-    if (geomArea(rest) * b.w * b.h * scale * scale < 30) {
-      setToast(`Le sujet couvre toute « ${l.name} »`);
-      return;
-    }
-    detach(l, S.geom, rest, 'sujet', how);
-    subject.current = null;
-    setSubjectErase(false);
+    // les miettes laissées par la flamme (îlots de quelques pixels) partent avec le reste
+    const crumb = 16 / (F.w * F.h);
+    const rest = subtract(shape, ringsOfGeom(gone)).filter((poly) => geomArea([poly]) >= crumb);
+    if (!rest.length || geomArea(rest) * b.w * b.h * scale * scale < 30) return void setToast(`Tout « ${l.name} » serait consumé : protège ce qu’il faut garder`);
+    const eps = 0.6 / (scale * Math.max(b.w, b.h));
+    const cut = ringsToPath(ringsOfGeom(rest), eps);
+    update((d) => ({ ...d, layers: d.layers.map((x) => (x.id === l.id ? { ...x, ...carve(l, { cut }) } : x)) }));
+    cancelAnimationFrame(C.raf);
+    consume.current = null;
+    setToast(`« ${l.name} » détourée : ce qui a brûlé est retiré (Annuler le rend)`);
+  };
+  /** Bandeau d'état de l'outil Consumer. */
+  const consumeStatus = (l: Layer | undefined) => {
+    if (!l || l.kind === 'surface') return 'Touche une image : elle sera détourée en consumant ce qui l’entoure';
+    const C = consume.current;
+    if (C?.recog) return 'Reconnaissance de l’objet… (la première fois, le modèle de 30 Mo se télécharge)';
+    if (C?.people === 'busy' && C.layer === l.id) return 'Recherche des personnes de l’image… (la première fois, le modèle de 16 Mo se télécharge)';
+    if (consumeGuard) return 'Protéger : trace sur ce qu’il faut garder, ou touche un objet pour qu’il soit reconnu et protégé';
+    if (!C || C.layer !== l.id) return `Appuie sur ce qu’il faut retirer de « ${l.name} » : plus tu tiens, plus la flamme avance ; les bords et ce qui contraste résistent`;
+    const who = typeof C.people === 'number' && C.people > 0 ? ' ; les personnes trouvées (voile vert) résistent' : '';
+    return `${Math.round(burntShare(C.F) * 100)} % consumé : appuie encore par petites pressions, puis valide (✓)${who}`;
   };
 
   /** Couches visibles posées au-dessus d'une couche (elles la cachent). */
@@ -4697,22 +4931,94 @@ export function App() {
 
   /** Grille de recherche des contours, en unités du format. */
   const edgeGrid = (l: Layer): EdgeGrid | null => {
-    const m = edgesFor(l);
-    if (!m || !m.pts.length) return null;
-    const b = layerBox(l, f);
-    const n = m.pts.length / 2;
+    const pts = edgesFor(l)?.pts ?? [];
+    const n = pts.length / 2;
     const xs = new Float32Array(n);
     const ys = new Float32Array(n);
     // les contours cachés par les couches du dessus n'aimantent pas
     const covers = coveringLayers(l).map((x) => maskRings(x, f));
     let k = 0;
     for (let i = 0; i < n; i++) {
-      const { x, y } = localToPage(l, f, m.pts[i * 2]!, m.pts[i * 2 + 1]!);
+      const { x, y } = localToPage(l, f, pts[i * 2]!, pts[i * 2 + 1]!);
       if (x < 0 || y < 0 || x > f.width || y > f.height || covers.some((r) => insideRings(r, x, y))) continue;
       xs[k] = x;
       ys[k++] = y;
     }
-    return new EdgeGrid(xs.subarray(0, k), ys.subarray(0, k), EDGE_RADIUS / scale);
+    // la silhouette des personnes détectées aimante aussi, tous les ~2 px d'écran
+    const extra: number[] = [];
+    const g = autoSubject(l);
+    if (g) {
+      const step = 2 / scale;
+      for (const ring of ringsOfGeom(g))
+        for (let i = 0; i < ring.length; i++) {
+          const a = localToPage(l, f, ring[i]!.x, ring[i]!.y);
+          const c = localToPage(l, f, ring[(i + 1) % ring.length]!.x, ring[(i + 1) % ring.length]!.y);
+          const n2 = Math.max(1, Math.ceil(Math.hypot(c.x - a.x, c.y - a.y) / step));
+          for (let j = 0; j < n2; j++) {
+            const x = a.x + ((c.x - a.x) * j) / n2;
+            const y = a.y + ((c.y - a.y) * j) / n2;
+            if (x < 0 || y < 0 || x > f.width || y > f.height || covers.some((r) => insideRings(r, x, y))) continue;
+            extra.push(x, y);
+          }
+        }
+    }
+    if (!k && !extra.length) return null;
+    const X = new Float32Array(k + extra.length / 2);
+    const Y = new Float32Array(k + extra.length / 2);
+    X.set(xs.subarray(0, k));
+    Y.set(ys.subarray(0, k));
+    for (let i = 0; i < extra.length / 2; i++) {
+      X[k + i] = extra[i * 2]!;
+      Y[k + i] = extra[i * 2 + 1]!;
+    }
+    return new EdgeGrid(X, Y, EDGE_RADIUS / scale);
+  };
+
+  /**
+   * Aide continue : la silhouette des personnes d'une photo (masque préparé dès l'entrée de l'image,
+   * sans geste ni bouton), en coordonnées de la couche et gardée dans sa découpe. null tant que le
+   * masque n'est pas prêt, ou s'il n'y a personne.
+   */
+  const autoSubjects = useRef(new Map<string, { sig: string; geom: MultiPolygon }>());
+  const autoSubject = (l: Layer): MultiPolygon | null => {
+    if (l.kind !== 'photo' || !l.src) return null;
+    const m = peopleReady(l.src);
+    const im = imageFor(l.src, redraw);
+    if (!m || !im) {
+      if (m === undefined) void peopleMask(l.src).then(() => redraw());
+      return null;
+    }
+    const b = layerBox(l, f);
+    const sig = `${l.src}|${l.cut ?? ''}|${l.molded ? 1 : 0}|${b.w.toFixed(1)}|${b.h.toFixed(1)}`;
+    const hit = autoSubjects.current.get(l.id);
+    if (hit?.sig === sig) return hit.geom.length ? hit.geom : null;
+    // la photo est posée « couvrante », centrée : le masque déborde de la couche de part et d'autre
+    const kk = Math.max(b.w / im.naturalWidth, b.h / im.naturalHeight);
+    const [sx, sy] = [b.w / (im.naturalWidth * kk), b.h / (im.naturalHeight * kk)];
+    const crop = { u0: 0.5 - 0.5 / sx, u1: 0.5 + 0.5 / sx, v0: 0.5 - 0.5 / sy, v1: 0.5 + 0.5 / sy };
+    const geom = subjectGeom(m, localRings(l), crop);
+    autoSubjects.current.set(l.id, { sig, geom });
+    return geom.length ? geom : null;
+  };
+  /**
+   * Ciseaux et scalpel, aimant allumé : si le tracé entoure à peu près une ou plusieurs personnes
+   * détectées (couvertes aux 3/5 et tracé pas beaucoup plus grand qu'elles, ou couvertes aux 85 %),
+   * la découpe prend leur contour. Sinon, ou aimant coupé, le tracé est gardé tel quel.
+   */
+  const snapToSubject = (l: Layer, lasso: Pt[], piece: MultiPolygon): MultiPolygon | null => {
+    const g = magnet ? autoSubject(l) : null;
+    if (!g) return null;
+    const cover = g.map((poly) => {
+      const a = geomArea([poly]);
+      return a > 0 ? geomArea(intersect(ringsOfGeom([poly]), [lasso])) / a : 0;
+    });
+    const area = Math.max(1e-9, geomArea(piece));
+    // entourée à peu près (aux 3/5, tracé pas trop large), ou entièrement (aux 85 %, même de loin)
+    const loose = g.filter((_, i) => cover[i]! >= 0.6);
+    const r1 = geomArea(loose) / area;
+    if (loose.length && r1 >= 0.45 && r1 <= 1.8) return loose;
+    const whole = g.filter((_, i) => cover[i]! >= 0.85);
+    return whole.length && geomArea(whole) / area >= 0.08 ? whole : null;
   };
 
   /** Aimante un point sur le contour détecté le plus proche, s'il est assez près. */
@@ -4846,10 +5152,16 @@ export function App() {
       const pa = geomArea(piece) * b.w * b.h;
       // une couche à peine effleurée n'est découpée que si elle est choisie
       if (pa < lassoArea * 1e-4 || (l !== sel && pa < lassoArea * 0.03)) continue;
-      // option Sujet : le tracé n'est qu'une zone, la découpe collera au sujet trouvé dedans
-      if (subjectOn) {
-        if (l.id !== selected) setSelected(l.id);
-        return subjectZone(l, local);
+      // aide continue : un tracé qui entoure à peu près une personne détectée colle à son contour
+      const snapped = snapToSubject(l, local, piece);
+      if (snapped) {
+        const rest = subtract(shape, ringsOfGeom(snapped));
+        if (geomArea(rest) * b.w * b.h >= lassoArea * 1e-4) {
+          if (l.id !== selected) setSelected(l.id);
+          detach(l, snapped, rest, 'sujet');
+          setToast('Découpe collée à la silhouette détectée. Pour garder ton tracé : Annuler, en haut, puis coupe l’aimant');
+          return;
+        }
       }
       const rest = subtract(shape, [local]);
       if (geomArea(rest) * b.w * b.h < lassoArea * 1e-4) {
@@ -4997,7 +5309,7 @@ export function App() {
       const r = x.views?.find((v) => v.view === x.view)?.ratio;
       return { ...layer, ...x, id: uid(), w: r ? layer.h * r : layer.w };
     });
-    update((d) => ({ ...d, layers: [...d.layers, layer, ...more] }));
+    update((d) => seatLayers({ ...d, layers: [...d.layers, layer, ...more] }, [layer.id]));
     setSelected(layer.id);
     setBubble(null);
     if (kind === 'shape') {
@@ -5028,7 +5340,7 @@ export function App() {
     const group = uid();
     const n = doc.guides.length || 1;
     const parts: Layer[] = gen.parts?.length
-      ? gen.parts.map((p, i) => ({ ...layer, id: i ? uid() : layer.id, name: `${gen.name} · ${p.name}`, anim: { ...anim, part: p.id, set: group }, guide: (guide + (p.tint ?? 0)) % n, link: group, ...(p.blend ? { blend: p.blend } : {}) }))
+      ? gen.parts.map((p, i) => ({ ...layer, id: i ? uid() : layer.id, name: `${gen.name} · ${p.name}`, anim: { ...anim, part: p.id, set: group }, guide: (guide + (p.tint ?? 0)) % n, link: group, ...partLayer(p) }))
       : [layer];
     update((d) => ({ ...d, layers: [...d.layers, ...parts] }));
     setSelected(layer.id);
@@ -5086,7 +5398,7 @@ export function App() {
     const m = Math.min(f.width, f.height);
     const maxW = (f.width / m) * 0.86;
     if (layer.w > maxW) [layer.w, layer.h] = [maxW, (maxW / layer.w) * layer.h];
-    update((d) => ({ ...d, layers: [...d.layers, layer] }));
+    update((d) => seatLayers({ ...d, layers: [...d.layers, layer] }, [layer.id]));
     setSelected(layer.id);
     // l'éditeur d'objet s'ouvre sur le contenu du texte
     setTool(lastEdit.current);
@@ -5104,7 +5416,7 @@ export function App() {
     patchMany([[l.id, textPatch(l, next)], ...others.map((o) => [o.id, textPatch(o, style)] as [string, Partial<Layer>])], history);
   };
   const textPatch = (l: Layer, next: Partial<TextStyle>): Partial<Layer> => {
-    const t = { ...l.text!, ...next };
+    const t = withShown({ ...l.text!, ...next }, fieldSrc);
     // enveloppe et prolongements : les lettres restent où elles sont, la boîte s'adapte autour
     if ('warp' in next || 'swashes' in next || 'molds' in next) return placeText(l, t);
     const [a, b] = [textCut(l.text!), textCut(t)];
@@ -5123,6 +5435,13 @@ export function App() {
     const [c, sn] = [Math.cos(r), Math.sin(r)];
     return { text: t, cut: undefined, grip: undefined, w: Math.max(0.01, b.bw * k), h: Math.max(0.01, b.bh * k), dx: l.dx + (ux * c - uy * sn) / f.width, dy: l.dy + (ux * sn + uy * c) / f.height };
   };
+  // les champs des textes suivent la campagne (sa date, son lieu…) ; un document gelé garde ses valeurs
+  useEffect(() => {
+    if (doc.frozen) return;
+    const stale = doc.layers.filter((l) => l.text && !l.molded && !l.locked && shownStale(l.text, fieldSrc));
+    if (stale.length) patchMany(stale.map((l) => [l.id, textPatch(l, {})] as [string, Partial<Layer>]), false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fieldSrc, doc.layers, doc.frozen]);
   const swashFrame = useRef(0);
   // Prolonger se range quand on change de texte ou d'outil
   useEffect(() => setSwash((s) => (s.on ? { ...s, on: false } : s)), [selected, tool]);
@@ -5676,6 +5995,15 @@ export function App() {
   const [charteOpen, setCharteOpen] = useState(false);
   /** la palette de la barre d'outils : charte, couleurs du document et blocs de la bibliothèque dans une rangée */
   const [palBar, setPalBar] = useState(false);
+  // la charte ou la palette ouvertes (fil d'Ariane compris) ferment aussi le panneau Animation
+  useEffect(() => {
+    if (charteOpen || palBar || layoutOpen) setAnimPanel(false);
+    if (charteOpen || palBar) setLayoutOpen(false);
+  }, [charteOpen, palBar, layoutOpen]);
+  // les onglets du bas s'excluent : ouvrir les attributs ou l'animation range la mise en page
+  useEffect(() => {
+    if (isEdit(tool) || animPanel) setLayoutOpen(false);
+  }, [isEdit(tool), animPanel]);
   const [palBlocks, setPalBlocks] = useState<ObjetEntry[]>([]);
   const [palFam, setPalFamRaw] = useState<'all' | Family>(() => readKey(FAM_KEY, ['all', ...FAMILIES], 'all'));
   const setPalFam = (f: 'all' | Family) => (setPalFamRaw(f), writeKey(FAM_KEY, f));
@@ -5736,11 +6064,26 @@ export function App() {
     saveCharte(to, out.charte);
     setToast(`${name} appliqué${a.field === 'tint' ? 'e' : ''} à toute la ${to === 'campaign' ? 'campagne' : 'marque'}`);
   };
+  // --- gabarit de la publication affichée : rangement, emplacements ---
+  const layoutRef = layoutOf(doc);
+  const layoutG = layoutRef ? gabarits.find((g) => g.id === layoutRef.id) : undefined;
+  const applyLayout = (g: Gabarit, params: GabaritParams | undefined) => {
+    update((d) => applyGabarit(d, g, params, f, reperes.frame));
+    setToast(`${doc.frozen ? 'Document gelé, rangé quand même' : 'Rangé'} dans « ${g.name} » (annulable)`);
+  };
+  const clearLayout = () => {
+    update((d) => withLayoutRef(d, undefined));
+    setToast('Sans gabarit : les objets restent où ils sont');
+  };
+  /** Objets posés sous un gabarit : chacun prend tout de suite l'emplacement libre qu'il élit. */
+  const seatLayers = (d: Doc, ids: string[]) => (layoutG ? seatNew(d, ids, layoutG, layoutRef?.p, f, reperes.frame) : d);
+  const setSlot = (id: string, role: ZoneRole | null) => {
+    update((d) => assignSlot(d, id, role, layoutG, layoutRef?.p, f, reperes.frame));
+    setToast(role ? `Emplacement : ${ROLE_NAMES[role]}` : 'Libre : le gabarit ne le range plus');
+  };
   const charteApi: CharteApi = { res: charteRes, mode: charteMode, guides: doc.guides, layer: sel ?? undefined, advanced: charteFine, campaign: !!docCampaign, brandEdit, act: charteAct };
-  /** Hauteur du tiroir de la charte, pour poser l'onglet des attributs au-dessus. */
-  const [charteH, setCharteH] = useState(0);
   useEffect(() => {
-    if ((!charteOpen && !palBar) || isEdit(tool)) return setCharteH(0);
+    if ((!charteOpen && !palBar && !layoutOpen) || isEdit(tool)) return setCharteH(0);
     let ro: ResizeObserver | null = null;
     const id = requestAnimationFrame(() => {
       const el = document.querySelector('aside.charte-drawer, aside.pal-bar');
@@ -5753,7 +6096,7 @@ export function App() {
       cancelAnimationFrame(id);
       ro?.disconnect();
     };
-  }, [charteOpen, palBar, tool, charteLevel]);
+  }, [charteOpen, palBar, layoutOpen, tool, charteLevel]);
   // tiroir du bas à onglets : la palette (par famille) ou les attributs, jamais les deux empilés
   const palShown = palBar && !isEdit(tool);
   const editOn = isEdit(tool);
@@ -5761,6 +6104,7 @@ export function App() {
     if (!editOn) return;
     setPalBar(false);
     setCharteOpen(false);
+    setLayoutOpen(false);
   }, [editOn]);
   // les blocs de la bibliothèque qui se donnent à un objet (pas les objets à poser)
   useEffect(() => {
@@ -6120,6 +6464,11 @@ export function App() {
     importFiles([new File([blob], name, { type: blob.type })]);
   };
 
+  /**
+   * Hauteur des onglets racine (Palette, Attributs, Animation) : posés sur le panneau ouvert, ou au bas de l'écran.
+   * Posés sur un panneau, aucun ne garde la marge de la barre d'accueil de l'iPhone : ils restent alignés.
+   */
+  const pullAt = (isEdit(tool) || animPanel ? bandH : 0) + charteH;
   /** Commandes de lecture : dans la barre d'animation, ou en tête du panneau Animation (la barre s'efface alors). */
   /** Lecture / pause : dans le bouton du coin (qui dépasse toujours de la barre) et en tête du panneau Animation. */
   const animPlayBtn = (
@@ -6211,27 +6560,31 @@ export function App() {
   /** Écran étroit, attributs ouverts : œil, verrou et squelette passent dans l'onglet Objet du panneau. */
   const objInPanel = isEdit(tool) && !!sel && sel.kind !== 'surface' && vp.w <= 540;
   /** Montrer ou cacher l'objet choisi : dans la barre d'édition du haut, à côté du squelette. */
-  const eyeBtn = sel && (
+  const allHidden = allObjects(doc).every((l) => !l.visible);
+  const allLocked = allObjects(doc).every((l) => l.locked);
+  const eyeBtn = (sel || docKeys) && (
     <button
-      className={`btn eye-btn ${sel.visible ? '' : 'on'}`}
-      aria-pressed={!sel.visible}
-      onClick={() => patchPicked({ visible: !sel.visible })}
-      title={sel.visible ? `Cacher « ${sel.name} »` : `Montrer « ${sel.name} » (caché)`}
-      aria-label={sel.visible ? 'Cacher' : 'Montrer'}
+      className={`btn eye-btn ${docKeys ? 'doc-alt' : sel && !sel.visible ? 'on' : ''}`}
+      aria-pressed={docKeys ? allHidden : !sel!.visible}
+      {...shiftTap('eye', (alt) => (alt ? toggleAllVisible() : sel && patchPicked({ visible: !sel.visible })))}
+      title={docKeys ? (allHidden ? 'Maj + œil : tout montrer' : 'Maj + œil : tout cacher') : sel!.visible ? `Cacher « ${sel!.name} »` : `Montrer « ${sel!.name} » (caché)`}
+      data-shift={allHidden ? 'tout montrer' : 'tout cacher'}
+      aria-label={docKeys ? (allHidden ? 'Tout montrer' : 'Tout cacher') : sel!.visible ? 'Cacher' : 'Montrer'}
     >
-      <Icon name={sel.visible ? 'eye' : 'eyeclosed'} />
+      <Icon name={docKeys ? (allHidden ? 'eye-all' : 'eyeclosed-all') : sel!.visible ? 'eye' : 'eyeclosed'} />
     </button>
   );
   /** Verrouiller ou libérer l'objet choisi : à côté de l'œil. Un essai de modification le fait clignoter. */
-  const lockBtn = sel && (
+  const lockBtn = (sel || docKeys) && (
     <button
-      className={`btn lock-btn ${sel.locked ? 'on' : ''} ${lockFx ? 'hit' : ''}`}
-      aria-pressed={!!sel.locked}
-      onClick={() => patchPicked({ locked: !sel.locked })}
-      title={sel.locked ? `Déverrouiller « ${sel.name} »` : `Verrouiller « ${sel.name} » : plus de modification`}
-      aria-label={sel.locked ? 'Déverrouiller' : 'Verrouiller'}
+      className={`btn lock-btn ${docKeys ? 'doc-alt' : sel?.locked ? 'on' : ''} ${lockFx ? 'hit' : ''}`}
+      aria-pressed={docKeys ? allLocked : !!sel!.locked}
+      {...shiftTap('lock', (alt) => (alt ? toggleAllLocked() : sel && patchPicked({ locked: !sel.locked })))}
+      title={docKeys ? (allLocked ? 'Maj + verrou : tout déverrouiller' : 'Maj + verrou : tout verrouiller') : sel!.locked ? `Déverrouiller « ${sel!.name} »` : `Verrouiller « ${sel!.name} » : plus de modification`}
+      data-shift={allLocked ? 'tout déverrouiller' : 'tout verrouiller'}
+      aria-label={docKeys ? (allLocked ? 'Tout déverrouiller' : 'Tout verrouiller') : sel!.locked ? 'Déverrouiller' : 'Verrouiller'}
     >
-      <Icon name={sel.locked ? 'lock' : 'unlock'} />
+      <Icon name={docKeys ? (allLocked ? 'unlock-all' : 'lock-all') : sel!.locked ? 'lock' : 'unlock'} />
     </button>
   );
   const startGuide = () => {
@@ -6260,6 +6613,7 @@ export function App() {
     patchMany(list, commit);
   };
   return (
+    <FieldsCtx.Provider value={fieldsEnv}>
     <div className={`atelier ${space ? 'in-space' : ''} ${rendu ? 'rendu' : ''} ${tips ? '' : 'no-tips'} ${lefty ? 'hand-left' : 'hand-right'}`} style={bubbleLeft ? ({ '--bubble-left': `${bubbleLeft + 8}px` } as React.CSSProperties) : undefined}>
       <canvas
         ref={canvasRef}
@@ -6376,7 +6730,7 @@ export function App() {
         (tool === 'move' || isEdit(tool)) &&
         (() => {
           // à côté du cadre de l'objet : sa hauteur, et l'ordre quand des objets à la même hauteur se recouvrent
-          const h = handlesOf(sel);
+          const h = handlesOf(sel, frameMates(sel));
           const pts = [...h.corners.map((c) => c.q), h.rot].map((p) => matrix.transformPoint(new DOMPoint(p.x, p.y)));
           const x0 = Math.min(...pts.map((p) => p.x));
           const x1 = Math.max(...pts.map((p) => p.x));
@@ -6480,7 +6834,8 @@ export function App() {
               <button
                 ref={dupRef}
                 className={`btn dup-drop ${dupHot ? 'hot' : ''} ${live.current.kind === 'move' ? 'armed' : ''} ${docKeys ? 'doc-alt' : ''} ${bubble === 'doc-copy' ? 'on' : ''}`}
-                onClick={() => (docKeys ? setBubble(bubble === 'doc-copy' ? null : 'doc-copy') : duplicate())}
+                {...shiftTap('dup', (alt) => (alt ? setBubble(bubble === 'doc-copy' ? null : 'doc-copy') : duplicate()))}
+                data-shift="copier la composition dans la campagne"
                 disabled={docKeys ? !project || !online : (!sel || sel.kind === 'surface') && live.current.kind !== 'move'}
                 title={docKeys ? 'Maj + Dupliquer : copier toute la composition dans sa campagne' : "Dupliquer : touche pour l'élément choisi, ou glisse un élément dessus (avec Maj : toute la composition)"}
                 aria-label={docKeys ? 'Copier la composition' : 'Dupliquer'}
@@ -6490,7 +6845,8 @@ export function App() {
               <button
                 ref={trashRef}
                 className={`btn trash ${trashHot ? 'hot' : ''} ${live.current.kind === 'move' ? 'armed' : ''} ${docKeys ? 'doc-alt' : ''} ${bubble === 'doc-reset' ? 'on' : ''}`}
-                onClick={() => (docKeys ? setBubble(bubble === 'doc-reset' ? null : 'doc-reset') : removeSelection())}
+                {...shiftTap('trash', (alt) => (alt ? setBubble(bubble === 'doc-reset' ? null : 'doc-reset') : removeSelection()))}
+                data-shift="réinitialiser tout le document"
                 disabled={docKeys ? false : (!sel || sel.kind === 'surface') && live.current.kind !== 'move'}
                 title={docKeys ? 'Maj + Corbeille : réinitialiser tout le document' : sel && sel.kind !== 'surface' ? `Corbeille : touche pour supprimer « ${sel.name} », ou glisse un élément dessus (avec Maj : tout le document)` : 'Corbeille : choisis un élément, ou glisse-le dessus (avec Maj : tout le document)'}
                 aria-label={docKeys ? 'Réinitialiser le document' : 'Corbeille'}
@@ -6530,6 +6886,24 @@ export function App() {
                   const cur = space ? campaign : (projects.find((x) => x.id === project?.id)?.campaign ?? campaign);
                   openSpace(cur && campaigns.some((c) => c.id === cur) ? cur : undefined);
                 }}
+                layout={
+                  space
+                    ? undefined
+                    : {
+                        open: layoutOpen,
+                        name: layoutG?.name,
+                        alert: layoutG && layoutRef && layoutG.version > layoutRef.v ? `nouvelle version de « ${layoutG.name} »` : undefined,
+                        toggle: () => {
+                          setPicking(false);
+                          setPalBar(false);
+                          setCharteOpen(false);
+                          setAnimPanel(false);
+                          // depuis les attributs : on les ferme pour montrer la page et ses emplacements
+                          if (isEdit(tool)) return (setTool('move'), setLayoutOpen(true));
+                          setLayoutOpen((o) => !o);
+                        },
+                      }
+                }
                 charte={
                   space
                     ? undefined
@@ -6793,8 +7167,9 @@ export function App() {
           {legends && (
             <div className="legend-layer" aria-hidden="true">
               {legends.map((t, i) => (
-                <span key={i} className={`legend-tag ${t.side}`} style={{ left: t.x, top: t.y }}>
+                <span key={i} className={`legend-tag ${t.side}`} style={{ left: t.x, top: t.y, ['--drop' as string]: `${t.drop ?? 0}px` }}>
                   {t.text}
+                  {t.shift && <em>Maj : {t.shift}</em>}
                 </span>
               ))}
             </div>
@@ -6872,15 +7247,21 @@ export function App() {
               className={`tb-fam ${tool === 'cut' ? 'on' : ''}`}
               active={tool === 'cut'}
               onActivate={() => setTool('cut')}
-              face={<Icon name={blade} />}
-              title={`Couper (C) : ${blade === 'scalpel' ? 'Scalpel' : 'Ciseaux'}`}
+              face={<Icon name={consumeOn ? 'consume' : blade} />}
+              title={`Couper (C) : ${consumeOn ? 'Consumer' : blade === 'scalpel' ? 'Scalpel' : 'Ciseaux'}`}
               toolsLabel="Outil"
               items={[
-                { key: 'scissors', icon: <Icon name="scissors" />, label: 'Ciseaux', hint: 'Trace un contour : le morceau se détache', group: 'Couper', on: blade === 'scissors' },
-                { key: 'scalpel', icon: <Icon name="scalpel" />, label: 'Scalpel', hint: 'Trace un contour : le morceau reste en place, lié à son objet', group: 'Couper', on: blade === 'scalpel' },
+                { key: 'scissors', icon: <Icon name="scissors" />, label: 'Ciseaux', hint: 'Trace un contour : le morceau se détache', group: 'Couper', on: !consumeOn && blade === 'scissors' },
+                { key: 'scalpel', icon: <Icon name="scalpel" />, label: 'Scalpel', hint: 'Trace un contour : le morceau reste en place, lié à son objet', group: 'Couper', on: !consumeOn && blade === 'scalpel' },
+                { key: 'consume', icon: <Icon name="consume" />, label: 'Consumer', hint: 'Appuie sur le fond : il se consume, les bords et l’objet résistent', group: 'Couper', on: consumeOn },
               ]}
               onPick={(k) => {
                 setTool('cut');
+                if (k === 'consume') {
+                  setConsumeOn(true);
+                  return;
+                }
+                setConsumeOn(false);
                 setBlade(k as 'scissors' | 'scalpel');
               }}
             />
@@ -6929,10 +7310,11 @@ export function App() {
           {/* onglet Palette, au même niveau que celui des attributs : la charte, le document et la bibliothèque ; l'un ou l'autre ouvert */}
           {!space && (
             <button
-              className={`pal-pull ${palShown ? 'open' : ''}`}
-              style={{ bottom: (isEdit(tool) ? bandH : 0) + charteH }}
+              className={`pal-pull ${palShown ? 'open' : ''} ${pullAt ? 'up' : ''}`}
+              style={{ bottom: pullAt }}
               onClick={() => {
                 setCharteOpen(false);
+                setAnimPanel(false);
                 if (palShown) return setPalBar(false);
                 if (isEdit(tool)) leaveTool();
                 setPalBar(true);
@@ -6952,8 +7334,8 @@ export function App() {
           {/* onglet du milieu du bas : tirer vers le haut montre les attributs avancés, rabattre les range (toucher aussi) */}
           {!space && (
             <button
-              className={`attr-pull ${isEdit(tool) ? 'open' : ''}`}
-              style={{ bottom: (isEdit(tool) ? bandH : 0) + charteH }}
+              className={`attr-pull ${isEdit(tool) ? 'open' : ''} ${pullAt ? 'up' : ''}`}
+              style={{ bottom: pullAt }}
               onPointerDown={(e) => {
                 (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
                 pullDrag.current = { y: e.clientY, done: false };
@@ -6986,7 +7368,56 @@ export function App() {
               <span className="attr-grip" aria-hidden="true" />
             </button>
           )}
+          {/* onglet racine Animation, après celui des attributs : la lecture, la frise (story-board) et les réglages des gestes */}
+          {!space && (
+            <button
+              className={`anim-pull ${animPanel ? 'open' : ''} ${pullAt ? 'up' : ''}`}
+              style={{ bottom: pullAt }}
+              onClick={() => {
+                if (animPanel) return setAnimPanel(false);
+                if (isEdit(tool)) leaveTool();
+                setPalBar(false);
+                setCharteOpen(false);
+                setLayoutOpen(false);
+                setAnimPanel(true);
+              }}
+              aria-expanded={animPanel}
+              aria-label="Animation"
+              title={animPanel ? 'Ranger l’animation' : 'Animation : lecture, frise (story-board) des gestes et des mouvements de l’objet choisi, et leurs réglages'}
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <rect x="3" y="5" width="18" height="14" rx="2.5" />
+                <path d="M3 9h18M3 15h18M7.5 5v4M12 5v4M16.5 5v4M7.5 15v4M12 15v4M16.5 15v4" />
+              </svg>
+            </button>
+          )}
+          {/* onglet racine Mise en page, après l'animation : le gabarit de la publication, ses réglages et ses emplacements */}
+          {!space && (
+            <button
+              className={`lay-pull ${layoutOpen ? 'open' : ''} ${pullAt ? 'up' : ''}`}
+              style={{ bottom: pullAt }}
+              onClick={() => {
+                if (layoutOpen) return setLayoutOpen(false);
+                if (isEdit(tool)) setTool('move');
+                setPalBar(false);
+                setCharteOpen(false);
+                setPicking(false);
+                setAnimPanel(false);
+                setLayoutOpen(true);
+              }}
+              aria-expanded={layoutOpen}
+              aria-label="Mise en page"
+              title={layoutOpen ? 'Ranger la mise en page' : layoutG ? `Mise en page : ${layoutG.name}` : 'Mise en page'}
+            >
+              <LayoutIcon />
+            </button>
+          )}
           {/* charte : tiroir du bas ; avec les attributs ouverts, une rangée de bulles posée au-dessus d'eux (on glisse de l'une aux autres) */}
+          {!space && layoutOpen && !charteOpen && !palBar && !isEdit(tool) && (
+            <div className="charte-dock" style={{ bottom: 0 }}>
+              <LayoutDrawer all={gabarits} f={f} current={layoutRef} onApply={applyLayout} onClear={clearLayout} onClose={() => setLayoutOpen(false)} />
+            </div>
+          )}
           {!space && (charteOpen || palBar) && !isEdit(tool) && (
             <div className="charte-dock" style={{ bottom: isEdit(tool) ? bandH : 0 }}>
               {palShown ? (
@@ -7085,37 +7516,27 @@ export function App() {
               }}
             />
           )}
-          {isEdit(tool) && sel && (
-            <CharteCtx.Provider value={charteApi}>
-            <CoupePanel
-              rename={(name) => patchLayer(sel.id, { name })}
-              objTools={
+          {/* onglet racine Animation : la lecture, la frise (story-board) de l'objet choisi et les réglages de ses gestes */}
+          {!space && animPanel && (
+            <AnimPanel
+              layer={sel ?? undefined}
+              doc={doc}
+              patch={(p, h) => sel && patchLayer(sel.id, p, h)}
+              onToast={(m, u) => {
+                setToast(m);
+                setToastUndo(!!u);
+              }}
+              onClose={() => setAnimPanel(false)}
+              head={
                 <>
-                  {eyeBtn}
-                  {lockBtn}
-                  {skel && boneBtn}
+                  {animPlayBtn}
+                  {animTransport}
                 </>
               }
-              patchText={(next, h) => patchText(sel, next, h)}
-              unmold={() => unmold(sel)}
-              group={{ act: groupAction(), n: picked.filter((x) => x.kind !== 'surface').length, run: toggleGroup }}
-              onMold={() => setTool('mold')}
-              simple={simple}
-              onSculpt={() => {
-                setSwash((w) => ({ ...w, mode: 'relief' }));
-                setTool('mold');
-              }}
-              layer={sel}
-              doc={doc}
-              f={f}
-              patch={(p, h) => patchPicked(p, h)}
-              targetAt={layerAtScreen}
-              patchOther={(id, p) => patchLayer(id, p)}
-              onDoc={update}
-              anim={
+              frise={
                 <Frise
                   layers={doc.layers}
-                  selected={sel.id}
+                  selected={sel?.id ?? null}
                   timing={timing}
                   t={animT % total}
                   onSeek={(t) => {
@@ -7153,6 +7574,40 @@ export function App() {
                   }}
                 />
               }
+            />
+          )}
+          {isEdit(tool) && sel && (
+            <CharteCtx.Provider value={charteApi}>
+            <CoupePanel
+              rename={(name) => patchLayer(sel.id, { name })}
+              slot={
+                layoutG && sel.kind !== 'surface'
+                  ? { choices: slotChoices(layoutG, sel, doc.layers), value: sel.role !== undefined ? sel.role : (guessRoles(itemsOf(doc.layers, f), f).get(sel.id) ?? null), set: (r) => setSlot(sel.id, r) }
+                  : undefined
+              }
+              objTools={
+                <>
+                  {eyeBtn}
+                  {lockBtn}
+                  {skel && boneBtn}
+                </>
+              }
+              patchText={(next, h) => patchText(sel, next, h)}
+              unmold={() => unmold(sel)}
+              group={{ act: groupAction(), n: picked.filter((x) => x.kind !== 'surface').length, run: toggleGroup }}
+              onMold={() => setTool('mold')}
+              simple={simple}
+              onSculpt={() => {
+                setSwash((w) => ({ ...w, mode: 'relief' }));
+                setTool('mold');
+              }}
+              layer={sel}
+              doc={doc}
+              f={f}
+              patch={(p, h) => patchPicked(p, h)}
+              targetAt={layerAtScreen}
+              patchOther={(id, p) => patchLayer(id, p)}
+              onDoc={update}
               onClose={() => setTool('move')}
               onWizard={(t) => {
                 setWizardTab((w) => ({ t, n: w.n + 1 }));
@@ -7363,37 +7818,33 @@ export function App() {
                   )}
                 </>
               )}
-              {tool === 'cut' && (
+              {tool === 'cut' && consumeOn && (
                 <>
-                  <button
-                    className={`btn small ${subjectOn ? 'on' : ''}`}
-                    onClick={() => {
-                      setSubjectOn(!subjectOn);
-                      setSubjectErase(false);
-                      subject.current = null;
-                    }}
-                    title="Coller au sujet : après le tracé, la découpe se resserre sur le personnage ou l'objet entouré (le modèle de 30 Mo se charge au premier usage)"
-                  >
-                    <Icon name="subject" />
+                  <button className={`btn small ${consumeGuard ? '' : 'on'}`} onClick={() => setConsumeGuard(false)} title="Consumer : appuie sur ce qu'il faut retirer, plus longtemps pour aller plus loin">
+                    <Icon name="consume" />
                   </button>
-                  {subjectOn && subject.current && (
-                    <button
-                      className="btn small"
-                      onClick={() => {
-                        subject.current = null;
-                        redraw();
-                      }}
-                      title="Abandonner : la photo reste entière"
-                    >
-                      <Icon name="undo" />
-                    </button>
-                  )}
-                  {!(subjectOn && subject.current) && (
-                    <button className={`btn small ${magnet ? 'on' : ''}`} onClick={() => setMagnet(!magnet)} title="Lignes magnétiques : les ciseaux suivent les contours détectés">
-                      <Icon name="magnet" />
-                    </button>
-                  )}
-                  {magnet && !(subjectOn && subject.current) && (
+                  <button className={`btn small ${consumeGuard ? 'on' : ''}`} onClick={() => setConsumeGuard(true)} title="Protéger : trace sur ce qu'il faut garder, ou touche un objet pour qu'il soit reconnu (modèle de 30 Mo chargé au premier usage)">
+                    <Icon name="guard" />
+                  </button>
+                  <button className="btn small" disabled={!consume.current?.history.length} onClick={consumeUndo} title="Revenir avant la dernière pression">
+                    <Icon name="undo" />
+                  </button>
+                  <button className="btn small" disabled={!consume.current} onClick={consumeReset} title="Tout reprendre : rien n'est consumé ni protégé">
+                    <Icon name="paint-reset" />
+                  </button>
+                  <Knob label="Vitesse" value={(consumeSpeed - 0.25) / 1.75} onChange={(v) => setConsumeSpeed(Math.round((0.25 + v * 1.75) * 20) / 20)} />
+                  <Knob label="Résistance" value={consumeEdges} onChange={(v) => setConsumeEdges(Math.round(v * 20) / 20)} />
+                  <button className="btn small on" disabled={!consume.current} onClick={consumeApply} title="Valider : ce qui a brûlé quitte l'image (Annuler, en haut, le rend)">
+                    <Icon name="apply" />
+                  </button>
+                </>
+              )}
+              {tool === 'cut' && !consumeOn && (
+                <>
+                  <button className={`btn small ${magnet ? 'on' : ''}`} onClick={() => setMagnet(!magnet)} title="Lignes magnétiques : les ciseaux suivent les contours détectés, et le contour des personnes">
+                    <Icon name="magnet" />
+                  </button>
+                  {magnet && (
                     <>
                       <button className={`btn small mode-btn ${modePick ? 'on' : ''}`} onClick={() => setModePick(!modePick)} title={`Mode de détection : ${EDGE_MODES.find((x) => x[0] === edgeMode)![1]}`}>
                         <Icon name={`edge-${edgeMode}`} />
@@ -7871,14 +8322,14 @@ export function App() {
                   <p>
                     Réinitialiser tout le document ? {doc.targets && doc.targets.length > 1 ? `Les ${doc.targets.length} publications repartent` : 'La page repart'} d’une page vierge ; formats, marges et palette restent. « Annuler » le rétablit.
                   </p>
-                  <button className="row danger" onClick={resetDocument}>
+                  <button className="row danger" {...shiftTap('reset', () => resetDocument())}>
                     <Icon name="doc-reset" /> Réinitialiser le document
                   </button>
                 </>
               ) : (
                 <>
                   <p>Copier toute la composition{project ? ` « ${project.title} »` : ''}, avec ses publications, dans sa campagne ?</p>
-                  <button className="row primary" onClick={() => void copyDocument()}>
+                  <button className="row primary" {...shiftTap('copy', () => void copyDocument())}>
                     <Icon name="doc-copy" /> Créer la copie
                   </button>
                 </>
@@ -7988,6 +8439,15 @@ export function App() {
                 current={currentPub}
                 activity={activity}
                 onApply={applyPublication}
+                layout={{
+                  all: gabarits,
+                  current: layoutG?.id,
+                  onPick: (id) => {
+                    const g = gabarits.find((x) => x.id === id);
+                    if (g) applyLayout(g, undefined);
+                    else clearLayout();
+                  },
+                }}
                 guides={
                   <div className="pub-guides">
                     <button className="ab-link" onClick={() => setBubble('prefs')} title="Repères (½ ⅓, φ, ✕), densité et points d'accroche : un réglage global, le même pour tous les documents, dans les Préférences">
@@ -8318,15 +8778,16 @@ export function App() {
           {tool === 'edge' && (!sel || sel.kind === 'surface') && <div className="status">Sélectionne une photo ou une forme pour régler ses bords</div>}
           {tool === 'material' && !sel && <div className="status">Sélectionne une photo ou une forme pour choisir sa matière</div>}
           {(tool === 'transform' || tool === 'coat' || tool === 'filter') && !sel && <div className="status">Sélectionne une photo ou une forme pour la modifier</div>}
-          {!sel && tool === 'cut' && magnet && <div className="status">Sélectionne une image : ses contours guideront les ciseaux</div>}
+          {!sel && tool === 'cut' && magnet && !consumeOn && <div className="status">Sélectionne une image : ses contours guideront les ciseaux</div>}
+          {!sel && tool === 'cut' && consumeOn && <div className="status">{consumeStatus(undefined)}</div>}
           {sel && !((tool === 'paint' || tool === 'stamp') && sel.front && needsSupport) && (
             <div className="status">
               {tool === 'paint' && !(sel.front && needsSupport) && `Peinture dans « ${sel.name} »`}
               {tool === 'stamp' && `Tampon « ${stampOf(stampId).name} » dans « ${sel.name} » : touche pour imprimer, ${stampSow ? 'glisse pour semer' : 'glisse pour essuyer'}`}
-              {tool === 'cut' && subjectOn && subject.current && subjectStatus(sel)}
+              {tool === 'cut' && consumeOn && consumeStatus(sel)}
               {tool === 'cut' &&
-                !(subjectOn && subject.current) &&
-                `Trace un contour : le morceau ${blade === 'scalpel' ? 'reste en place, lié à la couche touchée' : 'se détache de la couche touchée'}${magnet ? `, aimanté sur les contours de « ${sel.name} »` : ''}${subjectOn ? ', puis resserré sur le sujet entouré' : ''}`}
+                !consumeOn &&
+                `Trace un contour : le morceau ${blade === 'scalpel' ? 'reste en place, lié à la couche touchée' : 'se détache de la couche touchée'}${magnet ? `, aimanté sur les contours de « ${sel.name} »` : ''} ; autour d'une personne, il colle à sa silhouette`}
               {tool === 'filter' &&
                 `« ${sel.name} » · ${sel.kind === 'photo' ? [lookOf(sel.look?.style)?.name ?? 'photo originale', fxOf(sel.look?.draw?.id)?.name].filter(Boolean).join(' + ') : 'les filtres sont réservés aux photos'}`}
               {(tool === 'transform' || tool === 'coat') &&
@@ -8479,6 +8940,7 @@ export function App() {
         </div>
       )}
     </div>
+    </FieldsCtx.Provider>
   );
 }
 
@@ -8490,7 +8952,7 @@ export function App() {
 function Dial({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const last = useRef(0);
-  const set = (e: React.PointerEvent) => {
+  const set = (e: RPointerEvent) => {
     const r = ref.current!.getBoundingClientRect();
     let a = Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) + Math.PI / 2;
     if (a > Math.PI) a -= 2 * Math.PI;
@@ -8527,7 +8989,7 @@ function Dial({ label, value, onChange }: { label: string; value: number; onChan
 function LevelRail({ len, value, onChange, onStart }: { len: number; value: number; onChange: (v: number) => void; onStart: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [on, setOn] = useState(false);
-  const set = (e: React.PointerEvent) => {
+  const set = (e: RPointerEvent) => {
     const r = ref.current!.getBoundingClientRect();
     // les bornes sont à 8 px des bouts : le curseur s'y arrête
     let v = Math.max(0, Math.min(1, 1 - (e.clientY - r.top - 8) / (r.height - 16)));
@@ -8570,7 +9032,7 @@ function LevelRail({ len, value, onChange, onStart }: { len: number; value: numb
 
 function VSlider({ label, value, onChange, center, onActive }: { label: string; value: number; onChange: (v: number) => void; center?: boolean; onActive?: (on: boolean) => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  const set = (e: React.PointerEvent) => {
+  const set = (e: RPointerEvent) => {
     const r = ref.current!.getBoundingClientRect();
     let v = Math.max(0, Math.min(1, 1 - (e.clientY - r.top) / r.height));
     // curseur à deux sens : le neutre aimante le doigt
@@ -8951,7 +9413,7 @@ function LampPanel({
   const ph = pw / ar;
   const ox = (W - pw) / 2;
   const oy = (H - ph) / 2;
-  const set = (e: React.PointerEvent) => {
+  const set = (e: RPointerEvent) => {
     const r = ref.current!.getBoundingClientRect();
     const x = ((e.clientX - r.left) / r.width) * W;
     const y = ((e.clientY - r.top) / r.height) * H;

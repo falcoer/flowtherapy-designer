@@ -13,7 +13,11 @@ const PATHS: Record<string, string> = {
   calendar: 'M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4 10h16M8 3v4M16 3v4',
   fit: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
   scissors: 'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.1 7.9 20 18M8.1 16.1 20 6',
-  scalpel: 'M3 21 13.5 10.5M13.5 10.5l3-3c1.7-1.7 3.8-2.6 4.5-2-.6 2-2.5 4.5-4.5 6.5l-1.5 1.5zM11 13l2 2',
+  // image dont un coin se consume : bord rongé, une flamme au front
+  consume: 'M14 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M14 4c.5 1.5-1 2 0 3.5s2.5 0 3 1.5 2 1 3 2.5M17.5 2.5c1.4 1.2 2 2.4 1.2 3.6-.5.8-1.7.8-2.1 0-.3-.6 0-1.3.4-1.7M4 16l5-5 4 4 2-2 5 5',
+  guard: 'M12 3l7 3v5c0 4.6-3 8.3-7 10-4-1.7-7-5.4-7-10V6zM9 12l2 2 4-4',
+  apply: 'M5 12.5l4.5 4.5L19 7.5',
+    scalpel: 'M3 21 13.5 10.5M13.5 10.5l3-3c1.7-1.7 3.8-2.6 4.5-2-.6 2-2.5 4.5-4.5 6.5l-1.5 1.5zM11 13l2 2',
   'stamp-wipe': 'M4 8h7v7H4zM11 11.5h9M11 14h6M11 9h4',
   'stamp-sow': 'M5 6l1 2 2 .5-2 1-1 2-1-2-2-1 2-.5zM14 4l.8 1.5 1.7.4-1.7.8-.8 1.6-.8-1.6-1.7-.8 1.7-.4zM11 13l1 2 2 .5-2 1-1 2-1-2-2-1 2-.5zM19 12l.8 1.5 1.7.4-1.7.8-.8 1.6-.8-1.6-1.7-.8 1.7-.4zM3 20c5-2 13-2 18-4',
   spill: 'M10 4H4v16h6M10 4c6 .5 10 3.8 10 8s-4 7.5-10 8M10 8v.01M10 16v.01M6 12h10M12.5 12l2.5-3M12.5 12l2.5 3M16 12l1.5-1.5M16 12l1.5 1.5',
@@ -74,7 +78,9 @@ const PATHS: Record<string, string> = {
   'matter-glitter': 'M12 3l1.8 4.600L18.5 9l-4.7 1.600L12 15l-1.8-4.400L5.5 9l4.7-1.400zM18.5 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8zM5.5 15.500l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.500L3.4 17.600l1.5-.6z',
   'brush-glitter': 'M4 14h.01M6.5 9.500h.01M8 17.500h.01M9.5 13h.01M11 6.500h.01M12 10h.01M13 16h.01M6 20h.01M14 12c3-.5 5.5-2 7-5M15 16.500c2.5 0 4.5-.8 6-2.500M12.5 20c2 .3 4-.2 5.5-1.2',
   presets: 'M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M16 5v4M10 10v4M18 15v4',
-  'brush-burn': 'M12 21c-4 0-6-3-6-6 0-4 3-5 3-9 2 1 3 3 3 5 1-1 2-2 2-4 2 2 4 5 4 8 0 3-2 6-6 6zM12 21c-1.5 0-2.5-1-2.5-2.5S11 16 11 14c1.5 1 3.5 2.5 3.5 4.5S13.5 21 12 21z',
+  // brûlure : une feuille dont le coin est consumé, bord déchiqueté doublé de sa marge roussie (pas de flamme : c'est le Feu)
+  'brush-burn': 'M19 8.5V3H5v18h4.5c.3-1.1 1-1.6 2-1.5.2-1.200.9-1.800 2-1.700 0-1.300.8-2 2-2 .1-1.300.9-2 2-2 0-1.200.6-1.900 1.500-2.300zM7.3 18.200c.6-.9 1.300-1.100 2.100-1 .3-1.100 1-1.600 2-1.600.1-1.200.900-1.900 2-2 .2-1.200.900-1.900 2-2 .1-1 .600-1.600 1.400-1.900',
+  'brush-plant': 'M12 22v-8M12 14l-4-3M12 12.5l4-3.5M12 3c4.5 0 7 2.6 7 5.6S16.5 13 12 13 5 11.6 5 8.6 7.5 3 12 3z',
   'brush-branch': 'M12 21v-7M12 14l-5-4M12 14l4-6M7 10l-3 1M7 10V6M16 8l4 1M16 8l-1-4M12 14l5 2',
   'brush-hair': 'M4 20c2-6 3-11 3-16M8 20c1-6 2-10 4-15M12 20c1-5 3-9 6-13M16 20c1-4 2-6 5-9',
   mold: 'M6 6c-3 3-3 8 1 10s4 5 8 4 5-4 3-8-4-3-5-5-4-4-7-1zM13 11l7-7M20 4h-3.5M20 4v3.5',
@@ -150,6 +156,16 @@ const DROP = 'M12 3c3 4.5 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 3-6.5 6-11z';
  * ou pleine (`goutte-pleine`, acrylique), pour dire à la fois comment on dépose et quoi.
  */
 export function Icon({ name }: { name: string }) {
+  // « -all » (Maj + œil, Maj + verrou) : l'icône en double, une copie derrière l'autre, pour « tous les objets »
+  if (name.endsWith('-all') && PATHS[name.slice(0, -4)]) {
+    const d = PATHS[name.slice(0, -4)]!;
+    return (
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d={d} transform="translate(6.5 0.5) scale(0.72)" strokeWidth="2.2" opacity="0.5" />
+        <path d={d} transform="translate(0.5 6.5) scale(0.72)" strokeWidth="2.4" />
+      </svg>
+    );
+  }
   const [base, mark] = name.split('+');
   if (mark) {
     return (

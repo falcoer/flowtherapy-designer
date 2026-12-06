@@ -22,7 +22,7 @@ node -v                                        # Node 22.13 ou plus récent requ
    sudo useradd --system --home /opt/ft-designer ftdesigner
    sudo git clone https://github.com/falcoer/flowtherapy-designer /opt/ft-designer
    sudo apt install -y python3-pil   # vignettes de la bibliothèque de l'atelier, au build
-   cd /opt/ft-designer && sudo npm ci && sudo npm run build
+   cd /opt/ft-designer && sudo bash -c 'NODE_AUTH_TOKEN=$(sed -n "s/^NODE_AUTH_TOKEN=//p" /etc/ft-designer.env | tail -1) npm ci' && sudo npm run build   # NODE_AUTH_TOKEN (read:packages) dans /etc/ft-designer.env, voir « Mise à jour »
    sudo PLAYWRIGHT_BROWSERS_PATH=/opt/ft-designer/.browsers npx playwright-core install --with-deps chromium   # exports PNG/PDF
    sudo mkdir -p /srv/ft-designer/cache /srv/ft-designer/ateliers && sudo cp -r library /srv/ft-designer/
    sudo chown -R ftdesigner /srv/ft-designer
@@ -53,11 +53,14 @@ node -v                                        # Node 22.13 ou plus récent requ
 
 L'atelier est servi à la racine (`https://designer.flowtherapymusic.com/`) ; l'ancien éditeur YAML reste sous `/editeur/`.
 
+**Claude (MCP)** : le serveur expose `https://designer.flowtherapymusic.com/mcp` (Streamable HTTP, lecture seule). Chacun crée son jeton dans Préférences › Claude, puis l'ajoute comme connecteur personnalisé dans claude.ai (en-tête `x-api-key`, ou `Authorization: Bearer …` ailleurs). Le rendu des compositions pour Claude ouvre l'atelier compilé dans le Chromium des exports : il faut donc ce Chromium (étape 3). Une page reste ouverte 5 minutes par personne après son dernier appel. Les jetons vivent dans `comptes.sqlite` (empreinte seulement).
+
 `deploy/Caddyfile` sert pour un serveur sans reverse proxy existant ; `deploy/nginx.conf` pour un serveur qui a déjà nginx.
 
 7. **Mise à jour** :
    ```bash
-   cd /opt/ft-designer && sudo git pull && sudo npm ci && sudo npm run build && sudo systemctl restart ft-designer
+   cd /opt/ft-designer && sudo git pull && sudo bash -c 'NODE_AUTH_TOKEN=$(sed -n "s/^NODE_AUTH_TOKEN=//p" /etc/ft-designer.env | tail -1) npm ci' && sudo npm run build && sudo systemctl restart ft-designer
    ```
+   Les paquets des formes (`@falcoer/shape-kit`, `@falcoer/engine-*`, `@falcoer/forms-*`) viennent de GitHub Packages (dépôts `flowtherapy-designer-shape-engines` et `flowtherapy-designer-forms-*`) : `npm ci` lit le jeton `NODE_AUTH_TOKEN` (droit `read:packages`) rangé dans `/etc/ft-designer.env`, lu sur sa seule ligne : le fichier est fait pour systemd (valeurs sans guillemets, comme `FTD_MAIL_FROM`), on ne le charge donc pas en entier avec `.`.
 
 Taille des imports : Caddy limite à 200 Mo par requête (`request_body max_size`), comme le serveur.

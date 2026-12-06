@@ -77,7 +77,41 @@ describe('voiture', () => {
     expect(cutOf({ ...set('offroad'), yaw: 180 }, 'rims').length).toBeGreaterThan(20);
     expect(cutOf({ ...set('offroad'), spare: 0, yaw: 180 }, 'rims')).not.toBe(cutOf({ ...set('offroad'), yaw: 180 }, 'rims'));
     // l'aileron change la silhouette
-    expect(cutOf({ ...set('sport'), yaw: 90, pitch: 0 }, 'body')).not.toBe(cutOf({ ...set('sport'), spoiler: 0, yaw: 90, pitch: 0 }, 'body'));
+    expect(cutOf({ ...set('sport'), yaw: 90, pitch: 0 }, 'trim')).not.toBe(cutOf({ ...set('sport'), spoiler: 0, yaw: 90, pitch: 0 }, 'trim'));
+  });
+
+  it('la lumière : ombre portée à l’opposé de la lampe, ombre de contact, reflets et ombres propres', () => {
+    const lit = (light: { x: number; y: number }) => ({ each: () => [], light });
+    const at = (part: string, ctx: object, a: Record<string, unknown> = {}) => g.cut({ ...newAnim(g), ...a, part } as never, 0, () => 0, ctx as never);
+    expect(g.lit).toBe(true);
+    // toute nouvelle voiture garde la place de son ombre dans sa boîte ; les anciennes gardent leurs proportions
+    expect(newAnim(g).room).toBe(1);
+    expect(g.ratio({ ...newAnim(g), room: 0 } as never)).not.toBe(g.ratio(newAnim(g) as never));
+    for (const p of ['shadow', 'contact', 'shine', 'shade']) expect(at(p, lit({ x: -1, y: 0 })).length, p).toBeGreaterThan(20);
+    // l'ombre portée change de côté avec la lampe
+    const xs = (d: string) => [...d.matchAll(/[ML](-?[\d.]+) /g)].map((m) => Number(m[1]));
+    const mid = (d: string) => xs(d).reduce((a, b) => a + b, 0) / xs(d).length;
+    const left = at('shadow', lit({ x: -1, y: 0 }), { yaw: 0 });
+    const right = at('shadow', lit({ x: 1, y: 0 }), { yaw: 0 });
+    expect(mid(left)).toBeGreaterThan(mid(right));
+    // sans ombre au sol, ni portée ni de contact ; les reflets restent
+    expect(at('shadow', lit({ x: -1, y: 0 }), { shadow: 0 })).toBe('');
+    expect(at('contact', lit({ x: -1, y: 0 }), { shadow: 0 })).toBe('');
+    expect(at('shine', lit({ x: -1, y: 0 }), { shadow: 0 }).length).toBeGreaterThan(20);
+    // pièces à plat, ombres et reflets fondus
+    const parts = Object.fromEntries(g.parts!.map((p) => [p.id, p]));
+    expect(parts.shadow!.blend).toBe('multiply');
+    expect(parts.shine!.blend).toBe('screen');
+    expect(g.parts!.every((p) => p.flat)).toBe(true);
+  });
+
+  it('de face, le pneu ne perce pas l’aile', () => {
+    const sp = g.presets!.find((p) => p.id === 'sport')!.set;
+    // vu de face un peu d'en haut, les pneus ne se voient qu'en bas, sous le bouclier
+    const ys = [...cutOf({ ...sp, yaw: 0, pitch: 14 }, 'tires').matchAll(/[ML]-?[\d.]+ (-?[\d.]+)/g)].map((m) => Number(m[1]));
+    const body = [...cutOf({ ...sp, yaw: 0, pitch: 14 }, 'body').matchAll(/[ML]-?[\d.]+ (-?[\d.]+)/g)].map((m) => Number(m[1]));
+    const [top, bottom] = [Math.min(...body), Math.max(...body)];
+    if (ys.length) expect(Math.min(...ys)).toBeGreaterThan(top + 0.7 * (bottom - top));
   });
 
   it('planches', { timeout: 120000 }, () => {

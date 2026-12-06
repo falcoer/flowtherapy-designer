@@ -520,7 +520,8 @@ describe('dans le navigateur', () => {
   describe('vague tirée d’un trait', () => {
     const place = (x0: number, x1: number) => `
       const anim = await import('/src/anim.ts');
-      const gm = await import('/src/gesture-match.ts');
+      // un paquet du moteur, servi par vite sous /@id/
+      const gm = await import('/@id/@falcoer/engine-gesture/gesture-match');
       model.setAnchorMargin(0.06);
       const wave = anim.SHAPE_GENERATORS.wave;
       const pts = Array.from({ length: 200 }, (_, i) => { const t = i / 199; return { x: ${x0} + (${x1} - ${x0}) * t, y: 150 - 25 * Math.abs(Math.sin(Math.PI * 3 * t)) }; });

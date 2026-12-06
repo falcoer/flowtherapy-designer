@@ -3,7 +3,7 @@ import { burnLayers, paintStroke, paintWash, type Target } from './brush';
 import type { Flames } from './fire';
 import { paintPass, passKind } from './fresh';
 import { drawBlurred, rng } from './brush';
-import { pathToRings, ringsOfGeom, ringsToPath, simplifyRing, type Ring, insideRings, unionAll } from './cut';
+import { pathToRings, ringsOfGeom, ringsToPath, simplifyRing, type Ring, insideRings, unionAll } from '@falcoer/shape-kit/cut';
 import { isSilhouette, silhouetteRings } from './silhouettes';
 import { textCut, textEpoch } from './text';
 import { animCut, carved, generatorOf, posed } from './anim';
@@ -18,7 +18,7 @@ import { keepLinks, type LinkShapes } from './links';
 import { fillEpoch, shapedFill } from './gradient';
 export { linkShapes } from './links';
 import { applyLook, lookGuides, lookOf } from './looks';
-import { applyPixelFx, fxOn, hasPixelFx, hexRGB, opacityOf, type Fx, type FxId } from './fx';
+import { applyPixelFx, castsShadow, fxOn, hasPixelFx, hexRGB, opacityOf, type Fx, type FxId } from './fx';
 
 /**
  * Rendu de la scène sur un canevas 2D. Chaque couche est dessinée dans sa
@@ -424,7 +424,11 @@ function strokeGuides(l: Layer, doc: Doc): string {
   const hit = strokeGuideKeys.get(l.strokes);
   if (hit && hit.guides === doc.guides) return hit.key;
   const used = new Set<number>([0]);
-  for (const s of l.strokes) used.add(s.guide);
+  for (const s of l.strokes) {
+    used.add(s.guide);
+    // raccord d'une autre couleur : sa couleur de départ compte aussi
+    if (s.join?.g !== undefined) used.add(s.join.g);
+  }
   const key = JSON.stringify([...used].sort((a, b) => a - b).map((i) => [i, doc.guides[i] ?? null]));
   strokeGuideKeys.set(l.strokes, { guides: doc.guides, key });
   return key;
@@ -1031,6 +1035,133 @@ function drawExtrude(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Forma
   ctx.restore();
 }
 
+/** Masque de découpe (`Layer.clipMask`) : une pièce d'ensemble, hors fond, qui découpe les autres pièces de son ensemble. */
+export const clipMaskOf = (l: Layer) => !!l.clipMask && !!l.link && l.kind !== 'surface';
+/** Masques visibles qui découpent `l` (pièces de son ensemble marquées masque) ; vide quand rien ne la découpe. */
+export const clippersOf = (l: Layer, layers: Layer[]) =>
+  l.link && !clipMaskOf(l) && l.kind !== 'surface' ? layers.filter((x) => x.link === l.link && x.visible && clipMaskOf(x)) : [];
+/** Le point (x, y) de la page est-il dans la part visible d'une pièce découpée par ses masques ? */
+export const insideClippers = (masks: Layer[], f: Format, x: number, y: number, rings: (m: Layer) => Ring[]) => {
+  // percer : la découpe troue les pièces
+  if (masks.some((m) => holeMaskOf(m) && insideRings(rings(m), x, y))) return false;
+  const keep = masks.filter((m) => !holeMaskOf(m));
+  if (!keep.length) return true;
+  if (keep.some((m) => !invertOf(m) && insideRings(rings(m), x, y))) return true;
+  // les masques inversés d'un ensemble ne font qu'une plaque, percée de toutes leurs fenêtres
+  const inv = keep.filter(invertOf);
+  return inv.length > 0 && x >= 0 && y >= 0 && x <= f.width && y <= f.height && !inv.some((m) => insideRings(rings(m), x, y));
+};
+/** Masque qui perce : sa découpe troue les autres pièces de l'ensemble, lui-même ne se dessine pas. */
+export const holeMaskOf = (l: Layer) => l.clipMask === 'hole';
+
+/** Ensemble découpé : ses masques (dans l'ordre du dessin) et les pièces qu'ils découpent. */
+interface ClipSet {
+  masks: Layer[];
+  mates: Layer[];
+}
+const clipBuffers: HTMLCanvasElement[] = [];
+const clipMaskBuffers: HTMLCanvasElement[] = [];
+const CLIP_MARK = '\u0000clip:';
+
+/**
+ * Pièces découpées par un masque : elles sont rendues à part, toutes ensemble, juste au-dessus du dernier masque
+ * de leur ensemble, puis gardées seulement dans la découpe des masques (l'union quand il y en a plusieurs).
+ */
+function drawClipSet(ctx: CanvasRenderingContext2D, g: ClipSet, doc: Doc, f: Format, o: DrawOptions) {
+  const W = ctx.canvas.width;
+  const H = ctx.canvas.height;
+  const c = (clipBuffers[depth] ??= document.createElement('canvas'));
+  c.width = W;
+  c.height = H;
+  const bx = c.getContext('2d')!;
+  bx.setTransform(ctx.getTransform());
+  depth++;
+  try {
+    drawLayers(bx, { ...doc, layers: g.mates }, f, { ...o, focus: undefined });
+    const keep = g.masks.filter((k) => !holeMaskOf(k));
+    const holes = g.masks.filter(holeMaskOf);
+    bx.save();
+    bx.fillStyle = '#000';
+    if (keep.length === 1) {
+      bx.globalCompositeOperation = 'destination-in';
+      bx.fill(maskPath2D(keep[0]!, f), 'evenodd');
+    } else if (keep.length > 1) {
+      const m = (clipMaskBuffers[depth - 1] ??= document.createElement('canvas'));
+      m.width = W;
+      m.height = H;
+      const mx = m.getContext('2d')!;
+      mx.setTransform(ctx.getTransform());
+      mx.fillStyle = '#000';
+      for (const k of keep) mx.fill(maskPath2D(k, f), 'evenodd');
+      bx.save();
+      bx.globalCompositeOperation = 'destination-in';
+      bx.setTransform(1, 0, 0, 1, 0, 0);
+      bx.drawImage(m, 0, 0);
+      bx.restore();
+      m.width = 0;
+    }
+    // percer : chaque découpe troue les pièces
+    bx.globalCompositeOperation = 'destination-out';
+    for (const k of holes) bx.fill(maskPath2D(k, f), 'evenodd');
+    bx.restore();
+    // bord et lueur des masques : par-dessus les pièces découpées, le long de la découpe
+    const edged = g.masks.filter((k) => (k.border && k.border.width > 0) || k.glow);
+    if (edged.length) drawLayers(bx, { ...doc, layers: edged.map((k) => ({ ...k, hollow: true, height: 0, extrude: 0, opacity: 1, blend: undefined })) }, f, { ...o, focus: undefined });
+  } finally {
+    depth--;
+  }
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(c, 0, 0);
+  ctx.restore();
+}
+
+/**
+ * Masques de découpe de la page : l'ordre de dessin où chaque masque perd son bord et sa lueur (reportés au-dessus
+ * des pièces découpées), suivi d'une marque qui pose son ensemble découpé ; les pièces découpées en sont retirées.
+ */
+function clipOrder(order: Layer[], layers: Layer[], hit = false): { order: Layer[]; sets: Map<string, ClipSet> } {
+  const sets = new Map<string, ClipSet>();
+  if (!order.some(clipMaskOf)) return { order, sets };
+  // un masque qui perce sans pièce à trouer ne garde que son bord et sa lueur
+  const bare = (l: Layer) => (!hit && clipMaskOf(l) && holeMaskOf(l) ? { ...l, hollow: true, height: 0, extrude: 0 } : l);
+  const byLink = new Map<string, ClipSet>();
+  for (const l of order) {
+    if (!l.link) continue;
+    const masks = clippersOf(l, layers);
+    if (!masks.length) continue;
+    let g = byLink.get(l.link);
+    if (!g) byLink.set(l.link, (g = { masks: order.filter((x) => masks.includes(x)), mates: [] }));
+    g.mates.push(l);
+  }
+  if (!byLink.size) return { order: order.map(bare), sets };
+  const out: Layer[] = [];
+  for (const l of order) {
+    const g = l.link ? byLink.get(l.link) : undefined;
+    if (!g) {
+      out.push(bare(l));
+      continue;
+    }
+    if (g.mates.includes(l)) continue;
+    // un masque qui perce ne se dessine pas (son bord et sa lueur passent avec l'ensemble découpé)
+    if (!g.masks.includes(l) || hit) out.push(l);
+    else if (!holeMaskOf(l)) out.push({ ...l, border: undefined, glow: undefined });
+    if (l === g.masks[g.masks.length - 1]) {
+      if (hit) {
+        out.push(...g.mates);
+        continue;
+      }
+      const id = CLIP_MARK + l.link;
+      sets.set(id, g);
+      out.push({ ...l, id });
+    }
+  }
+  return { order: out, sets };
+}
+
+/** Ordre de dessin tel que la page le montre, masques de découpe compris : les pièces découpées juste au-dessus du dernier masque de leur ensemble (pour le toucher). */
+export const clippedOrder = (layers: Layer[]) => clipOrder(renderOrder(layers), layers, true).order;
+
 export function drawLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: DrawOptions) {
   // les formes qui suivent la lumière la lisent ici, le temps de ce dessin : un rendu hors de la page (vignette, export)
   // rend ensuite la main à la page ouverte (posée par l'atelier avec setLitScene)
@@ -1057,7 +1188,11 @@ function paintLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: Draw
   ctx.beginPath();
   ctx.rect(0, 0, f.width, f.height);
   ctx.clip();
-  const order = renderOrder(doc.layers).filter((l) => l.visible && opacityOf(l) > 0);
+  // masques de découpe : les pièces découpées se dessinent ensemble, au-dessus du dernier masque de leur ensemble
+  const { order, sets: clipSets } = clipOrder(
+    renderOrder(doc.layers).filter((l) => l.visible && opacityOf(l) > 0),
+    doc.layers,
+  );
   // couches déjà posées (hors fond) : les suivantes y projettent leur ombre, raccourcie de leur hauteur
   const below: Array<{ l: Layer; path: Path2D; box: Box }> = [];
   let pageShadows = false;
@@ -1081,7 +1216,12 @@ function paintLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: Draw
     // les couches plus basses les recouvrent là où elles sont
     if (!pageShadows && l.kind !== 'surface') {
       pageShadows = true;
-      for (const x of order) if (x.kind !== 'surface' && !drafting.has(x.id) && shadowLevel(x) > 0.001 && opacityOf(x) >= 1 && !(o.bones && bonesOf(x) && x.anim?.kind !== 'rig')) castShadow(ctx, x, doc, f, o, maskPath2D(x, f), shadowLevel(x));
+      for (const x of order) if (x.kind !== 'surface' && !clipSets.has(x.id) && !drafting.has(x.id) && shadowLevel(x) > 0.001 && opacityOf(x) >= 1 && castsShadow(x) && !(o.bones && bonesOf(x) && x.anim?.kind !== 'rig')) castShadow(ctx, x, doc, f, o, maskPath2D(x, f), shadowLevel(x));
+    }
+    const clipSet = clipSets.get(l.id);
+    if (clipSet) {
+      drawClipSet(ctx, clipSet, doc, f, o);
+      continue;
     }
     // aperçu rapide : la couche réglée en ce moment, sans ombre ni détails (aussi dans son tampon, quand elle est translucide)
     const quick = drafting.has(l.id);
@@ -1185,7 +1325,7 @@ function paintLayers(ctx: CanvasRenderingContext2D, doc: Doc, f: Format, o: Draw
     // seules les couches que l'ombre peut toucher sont visitées : chaque découpe est un masque
     // à rastériser, très coûteux sans carte graphique quand il y en a des dizaines par image
     const box = boxOf(l, f, minSide);
-    if (!quick && l.kind !== 'surface' && shadowLevel(l) > 0.001) {
+    if (!quick && l.kind !== 'surface' && shadowLevel(l) > 0.001 && castsShadow(l)) {
       below.forEach((B, i) => {
         const dh = shadowLevel(l) - Math.max(0, levelOf(B.l));
         if (dh <= 0.001) return;
@@ -2081,7 +2221,7 @@ const GLOW_BEHIND = new Set<string>();
  * dans une image à part, recalculée seulement quand la forme, la lueur, la couleur ou le zoom changent.
  * Déplacer l'objet ne la recalcule pas : l'image suit sa boîte.
  */
-const glowCache = new Map<string, { c: HTMLCanvasElement; x: number; y: number; w: number; h: number }>();
+const glowCache = new Map<string, { c: HTMLCanvasElement; back?: HTMLCanvasElement; x: number; y: number; w: number; h: number }>();
 function drawGlow(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Format, o: DrawOptions, behind: boolean) {
   const gl = l.glow;
   if (!gl || GLOW_BEHIND.has(gl.style) !== behind) return;
@@ -2104,13 +2244,48 @@ function drawGlow(ctx: CanvasRenderingContext2D, l: Layer, doc: Doc, f: Format, 
     gx.setTransform(S, 0, 0, S, -(bb.x0 - pad) * S, -(bb.y0 - pad) * S);
     paintGlow(gx, l, doc, f, { ...o, scale: S }, gl);
     if (!(gl.style in EDGE_ELEMENTS)) tintGlow(gx, l, doc.guides[gl.guide], f);
-    hit = { c, x: bb.x0 - pad, y: bb.y0 - pad, w: c.width / S, h: c.height / S };
+    hit = { c, back: gl.style === 'neon' ? neonBacking(c, w * S) : undefined, x: bb.x0 - pad, y: bb.y0 - pad, w: c.width / S, h: c.height / S };
     // une seule image par lueur et par passe : on oublie l'ancienne
     for (const k of glowCache.keys()) if (k.startsWith(JSON.stringify([l.id, behind]).slice(0, -1) + ',')) glowCache.delete(k);
     glowCache.set(key, hit);
     if (glowCache.size > 64) glowCache.delete(glowCache.keys().next().value!);
   }
+  if (hit.back) {
+    // néon : le fond s'assombrit d'abord sous la lueur, de sa propre couleur (Produit) : sur un fond vif (le rouge d'une
+    // affiche), la lueur ne s'y noie plus ; sur un fond sombre, rien ne change ; sur un fond clair, un voile de sa teinte
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.drawImage(hit.back, bb.x0 - pad, bb.y0 - pad, hit.w, hit.h);
+    ctx.restore();
+  }
   ctx.drawImage(hit.c, bb.x0 - pad, bb.y0 - pad, hit.w, hit.h);
+  if (hit.back) {
+    // et la lumière s'ajoute (Lumière) : sur un fond sombre, la lueur ressort au lieu de s'y éteindre
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = 0.45;
+    ctx.drawImage(hit.c, bb.x0 - pad, bb.y0 - pad, hit.w, hit.h);
+    ctx.restore();
+  }
+}
+
+/**
+ * Ombre d'un néon : sa lueur à demi-résolution, élargie et floutée, plus sombre et plus saturée (posée en Produit).
+ * Le cœur blanc du tube y devient la teinte du néon : le fond s'assombrit aussi sous les lettres.
+ */
+function neonBacking(c: HTMLCanvasElement, wPx: number): HTMLCanvasElement {
+  const b = document.createElement('canvas');
+  b.width = Math.max(1, Math.ceil(c.width / 2));
+  b.height = Math.max(1, Math.ceil(c.height / 2));
+  const x = b.getContext('2d')!;
+  if (typeof (x as { filter?: unknown }).filter === 'string') x.filter = `blur(${Math.max(1, wPx * 0.9)}px) saturate(1.6) brightness(0.55)`;
+  x.drawImage(c, 0, 0, b.width, b.height);
+  x.filter = 'none';
+  // l'ombre ne monte pas au noir : elle garde le fond lisible
+  x.globalCompositeOperation = 'destination-in';
+  x.fillStyle = 'rgba(0,0,0,0.75)';
+  x.fillRect(0, 0, b.width, b.height);
+  return b;
 }
 
 /**
@@ -2122,7 +2297,12 @@ function tintGlow(gx: CanvasRenderingContext2D, l: Layer, g: Guide | undefined, 
   const b = layerBox(l, f);
   const m = new DOMMatrix().translate(b.cx, b.cy).rotate(((l.rot ?? 0) * 180) / Math.PI);
   const box = { x0: -b.w / 2, y0: -b.h / 2, x1: b.w / 2, y1: b.h / 2 };
-  let paint: CanvasPattern | CanvasGradient | null = shapedFill(gx, g, box, l.grad, m);
+  // le dégradé doit couvrir toute la lueur : au-delà de sa marge, elle gardait sa couleur d'origine (le milieu du dégradé),
+  // une bavure d'une autre teinte au bout des lettres qui débordent le plus (le D et le r d'un titre en arche)
+  const T0 = gx.getTransform();
+  const reach = Math.max(gx.canvas.width, gx.canvas.height) / Math.max(1e-6, Math.hypot(T0.a, T0.b));
+  const pad = Math.min(4, reach / Math.max(1e-6, Math.min(b.w, b.h)));
+  let paint: CanvasPattern | CanvasGradient | null = shapedFill(gx, g, box, l.grad, m, pad);
   if (!paint) {
     // comme la surface : de haut en bas dans la boîte de l'objet
     const a = m.transformPoint(new DOMPoint(0, box.y0));

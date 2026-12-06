@@ -1,5 +1,5 @@
 import type { CharView, Layer } from './model';
-import { pathToRings } from './cut';
+import { pathToRings } from '@falcoer/shape-kit/cut';
 import { fitJoints, newRig, jointsText, rigJoints } from './stickers';
 
 /**

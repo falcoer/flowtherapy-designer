@@ -1,17 +1,22 @@
 import path from 'node:path';
-import { mkdir, readFile, rename } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { Accounts, isLogoKey, normEmail, ROLES, type ActivityProfile, type CampaignInput, type Target, type LogoVariant, type Role, type TeamOfUser } from './accounts.js';
 import { Ateliers } from './ateliers.js';
-import { cookie, readCookie, registerAuth, type AuthConfig } from './auth.js';
+import { cookie, readCookie, registerAuth, SESSION_COOKIE, sessionValue, type AuthConfig } from './auth.js';
 import { Exporter, type ExportKind } from './export.js';
 import { invitationMail, proposalMail, reviewMail, type Mail, type Mailer } from './mail.js';
 import { Library } from './library.js';
+import { JobQueue, type Job } from './jobs.js';
+import { Segmenter } from './segment.js';
+import { createHash } from 'node:crypto';
 import { fetchLink } from './link-fetch.js';
 import { FontInstaller, installedFonts } from './fonts.js';
 import { CACHE_PROFILES, type CacheProfile } from './media.js';
+import { registerMcp } from './mcp.js';
+import { AtelierRenderer } from './render.js';
 import { Postiz, PostizError, POSTIZ_PROVIDERS, postizOutcome, settlePending, type PostizConfig, type PostizMedia } from './postiz.js';
 
 export interface AppOptions {
@@ -48,6 +53,8 @@ export interface AppOptions {
   postiz?: PostizConfig;
   /** Intervalle de relecture des publications chez Postiz (0 : jamais ; 10 min par défaut). */
   postizSyncMs?: number;
+  /** Modèles de découpe (encoder.onnx, decoder.onnx de MobileSAM). Par défaut : FTD_MODELS, sinon <bibliothèque>/../modeles. */
+  modelsRoot?: string;
 }
 
 declare module 'fastify' {
@@ -84,7 +91,26 @@ export async function buildApp(opts: AppOptions) {
     return s;
   };
   const exporter = new Exporter(lib, { webFonts: opts.webFonts, chromiumPath: opts.chromiumPath });
+  // rendu des compositions pour Claude (MCP) : l'atelier compilé, ouvert dans le Chromium des exports
+  const selfUrl = () => {
+    const a = app.server.address();
+    if (!a || typeof a === 'string') return null;
+    const host = a.address === '::' || a.address === '0.0.0.0' ? '127.0.0.1' : a.family === 'IPv6' ? `[${a.address}]` : a.address;
+    return `http://${host}:${a.port}`;
+  };
+  const renderer = opts.atelierDist
+    ? new AtelierRenderer({
+        launch: () => exporter.launch(),
+        baseUrl: selfUrl,
+        cookies: (as) => [
+          ...(opts.auth ? [{ name: SESSION_COOKIE, value: sessionValue({ email: as.email, ...(as.name ? { name: as.name } : {}) }, opts.auth.sessionSecret) }] : []),
+          { name: TEAM_COOKIE, value: as.team },
+        ],
+        headers: !opts.auth && opts.password ? { authorization: 'Basic ' + Buffer.from(`ft:${opts.password}`).toString('base64') } : undefined,
+      })
+    : null;
   app.addHook('onClose', async () => {
+    await renderer?.close();
     await exporter.close();
     lib.index.close();
     accounts.close();
@@ -111,7 +137,7 @@ export async function buildApp(opts: AppOptions) {
   } else if (opts.password) {
     const expected = 'Basic ' + Buffer.from(`ft:${opts.password}`).toString('base64');
     app.addHook('onRequest', async (req, reply) => {
-      if (req.url === '/api/health') return;
+      if (req.url === '/api/health' || req.url.split('?')[0] === '/mcp') return;
       if (req.headers.authorization !== expected) {
         reply.header('WWW-Authenticate', 'Basic realm="FT Designer"').code(401).send('Authentification requise');
       }
@@ -206,6 +232,30 @@ export async function buildApp(opts: AppOptions) {
   app.put<{ Body: unknown }>('/api/me/presets', async (req, reply) => {
     const who = presetsOwner(req);
     return who ? { ok: true, presets: accounts.setUserPresets(who, req.body) } : reply.code(401).send({ error: 'Connexion requise' });
+  });
+  // jetons personnels de Claude (MCP) : chacun les siens, chacun lié à l'activité active à sa création
+  const mcpUrl = () => `${(opts.auth?.publicUrl ?? opts.publicUrl ?? selfUrl() ?? 'http://localhost:4310').replace(/\/$/, '')}/mcp`;
+  app.get('/api/me/tokens', async (req, reply) => {
+    const who = presetsOwner(req);
+    if (!who) return reply.code(401).send({ error: 'Connexion requise' });
+    const names = new Map(accounts.teams().map((t) => [t.id, t.name]));
+    return { url: mcpUrl(), rendering: !!renderer, tokens: accounts.tokens(who).map((t) => ({ ...t, teamName: names.get(t.team) ?? t.team })) };
+  });
+  app.post<{ Body: { name?: string } }>('/api/me/tokens', async (req, reply) => {
+    const who = presetsOwner(req);
+    if (!who) return reply.code(401).send({ error: 'Connexion requise' });
+    if (!req.team) return reply.code(403).send({ error: 'Tu ne fais partie d’aucune équipe' });
+    try {
+      const { token, info } = accounts.createToken(who, req.team.id, req.body?.name ?? 'Claude');
+      return { ok: true, token, url: mcpUrl(), info: { ...info, teamName: req.team.name } };
+    } catch (err) {
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+  });
+  app.delete<{ Params: { id: string } }>('/api/me/tokens/:id', async (req, reply) => {
+    const who = presetsOwner(req);
+    if (!who) return reply.code(401).send({ error: 'Connexion requise' });
+    return accounts.revokeToken(who, req.params.id) ? { ok: true } : reply.code(404).send({ error: 'Jeton introuvable' });
   });
   app.post<{ Body: { team?: string } }>('/api/me/team', async (req, reply) => {
     const t = teamsOfReq(req).find((x) => x.id === req.body?.team);
@@ -446,6 +496,13 @@ export async function buildApp(opts: AppOptions) {
     app.addHook('onClose', async () => clearInterval(timer));
   }
   // --- fiches des éléments : copies et fiches cachées, réglées par les administrateurs ---
+  // --- gabarits de mise en page : ceux du site (administrateurs), puis ceux de la marque ---
+  app.get('/api/gabarits', async (req) => ({ gabarits: accounts.gabarits(req.team?.id) }));
+  app.put<{ Params: { id: string }; Body: Record<string, unknown> }>('/api/gabarits/:id', { preHandler: adminOnly }, async (req) => ({
+    ok: true,
+    gabarit: accounts.putGabarit({ ...req.body, id: req.params.id, scope: 'global', team: undefined }, req.user?.email),
+  }));
+  app.delete<{ Params: { id: string } }>('/api/gabarits/:id', { preHandler: adminOnly }, async (req) => (accounts.deleteGabarit(req.params.id), { ok: true }));
   app.get('/api/elements', async () => accounts.elements());
   app.put<{ Body: unknown }>('/api/elements', { preHandler: adminOnly }, async (req) => ({ ok: true, elements: accounts.setElements(req.body, req.user?.email) }));
 
@@ -637,6 +694,13 @@ export async function buildApp(opts: AppOptions) {
       return reply.code(400).send({ error: (err as Error).message });
     }
     if (!created.length) return reply.code(400).send({ error: 'Aucun fichier reçu' });
+    // dès l'entrée dans la bibliothèque, ses objets sont découpés en tâche de fond (file d'attente)
+    // (le chemin rendu par l'import est relatif au dossier de l'élément, celui de l'atelier à la bibliothèque)
+    for (const el of created as Array<{ type?: string; source?: string; title?: string; id?: string }>) {
+      if (el.type !== 'image' || !el.source || !el.id || !/\.(jpe?g|png|webp)$/i.test(el.source)) continue;
+      const rel = el.source.includes('/') ? el.source : `images/${el.id}/${el.source}`;
+      void queueObjects(`/files/${rel}`, path.join(lib.root, rel), el.title ?? el.id, ownerOf(req));
+    }
     return { created };
   });
 
@@ -676,6 +740,156 @@ export async function buildApp(opts: AppOptions) {
   });
 
   /** Importer un lien : le fichier au bout du lien (ou l'image d'aperçu d'une page), relayé tel quel. */
+  /**
+   * Masques des personnes d'une image (outil Consumer de l'atelier) : calculés une fois par le navigateur,
+   * rangés ici sous l'empreinte SHA-1 de l'adresse de l'image, et relus ensuite sans rien recalculer.
+   * Reconstructibles : dans le cache, pas dans la bibliothèque.
+   */
+  const masksDir = path.join(lib.cacheRoot, 'masques');
+  const maskFile = (key: string) => (/^[a-f0-9]{40}$/.test(key) ? path.join(masksDir, `${key}.png`) : null);
+  app.addContentTypeParser('image/png', { parseAs: 'buffer', bodyLimit: 2 * 1024 * 1024 }, (_req, body, done) => done(null, body));
+  app.get<{ Params: { key: string } }>('/api/masques/:key', { preHandler: needs('viewer') }, async (req, reply) => {
+    const file = maskFile(req.params.key);
+    if (!file) return reply.code(400).send({ error: 'Clé de masque invalide' });
+    try {
+      const data = await readFile(file);
+      return reply.type('image/png').header('Cache-Control', 'private, max-age=31536000, immutable').send(data);
+    } catch {
+      return reply.code(404).send({ error: 'Pas encore de masque pour cette image' });
+    }
+  });
+  app.put<{ Params: { key: string }; Body: Buffer }>('/api/masques/:key', { preHandler: needs('viewer') }, async (req, reply) => {
+    const file = maskFile(req.params.key);
+    if (!file) return reply.code(400).send({ error: 'Clé de masque invalide' });
+    const body = req.body;
+    const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    if (!Buffer.isBuffer(body) || body.length < 16 || !body.subarray(0, 8).equals(PNG)) return reply.code(400).send({ error: 'Le masque doit être une image PNG' });
+    await mkdir(masksDir, { recursive: true });
+    // écrit à côté puis renommé : une lecture ne voit jamais un fichier à moitié écrit
+    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+    await writeFile(tmp, body);
+    await rename(tmp, file);
+    return { ok: true };
+  });
+
+  // --- Tâches de fond : file d'attente des analyses d'images (une à la fois), suivie par les administrateurs ---
+  const jobs = new JobQueue(path.join(lib.cacheRoot, 'taches.json'), Math.max(1, Number(process.env.FTD_JOBS) || 1));
+  const segmenter = new Segmenter(opts.modelsRoot ?? process.env.FTD_MODELS ?? path.join(path.dirname(path.resolve(opts.libraryRoot)), 'modeles'));
+  const analysesDir = path.join(lib.cacheRoot, 'analyses');
+  const objectsFile = (key: string) => path.join(masksDir, `${key}.objets.json`);
+  /** Clé d'une image : la même que celle de l'atelier (empreinte de son adresse). */
+  const srcKey = (src: string) => createHash('sha1').update(`v1|${src}`).digest('hex');
+  const exists = (f: string) => readFile(f).then(() => true, () => false);
+  jobs.register('objets', async (job, ctx) => {
+    if (!(await segmenter.available())) throw new Error('Modèle de découpe absent du serveur (encoder.onnx et decoder.onnx dans le dossier des modèles)');
+    const t0 = Date.now();
+    const r = await segmenter.segment(String(job.input.file), (p, step) => ctx.report(p, step), () => ctx.cancelled());
+    if (!r) return;
+    await mkdir(masksDir, { recursive: true });
+    const out = objectsFile(String(job.input.key));
+    await writeFile(`${out}.tmp`, JSON.stringify(r));
+    await rename(`${out}.tmp`, out);
+    return { objets: r.objects.length, secondes: Math.round((Date.now() - t0) / 100) / 10 };
+  });
+  const ownerOf = (req: FastifyRequest) => ({ owner: req.user?.email ?? 'local', ownerName: req.user?.name, team: req.team?.name });
+  /** Analyse d'une image déjà sur le serveur (bibliothèque) : mise en file si son résultat n'existe pas. */
+  const queueObjects = async (src: string, file: string, title: string, who: { owner: string; ownerName?: string; team?: string }, again = false) => {
+    const key = srcKey(src);
+    if (!again && (await exists(objectsFile(key)))) return null;
+    return jobs.add({ kind: 'objets', title, key, input: { file, key, src }, ...who });
+  };
+  const jobView = (j: Job) => ({ id: j.id, kind: j.kind, title: j.title, state: j.state, progress: j.progress, step: j.step, error: j.error, rank: jobs.rank(j.id), result: j.result, createdAt: j.createdAt, startedAt: j.startedAt, finishedAt: j.finishedAt });
+
+  /** Objets découpés d'une image (masques séparés), une fois l'analyse faite. */
+  app.get<{ Params: { key: string } }>('/api/masques/:key/objets', { preHandler: needs('viewer') }, async (req, reply) => {
+    if (!/^[a-f0-9]{40}$/.test(req.params.key)) return reply.code(400).send({ error: 'Clé invalide' });
+    // pas « immutable » : « Tout réanalyser » remplace le résultat sous la même adresse
+    try {
+      return reply.type('application/json').header('Cache-Control', 'private, no-cache').send(await readFile(objectsFile(req.params.key)));
+    } catch {
+      return reply.code(404).send({ error: 'Pas encore analysée' });
+    }
+  });
+
+  /**
+   * Demande l'analyse d'une image : champs `key` (empreinte de son adresse) et `title`, puis le fichier
+   * (l'atelier l'envoie réduite). Déjà analysée : { ready: true } ; sinon la tâche en file (une seule par image).
+   */
+  app.post('/api/analyses', { preHandler: needs('viewer'), bodyLimit: 12 * 1024 * 1024 }, async (req, reply) => {
+    const fields: Record<string, string> = {};
+    let data: Buffer | null = null;
+    try {
+      for await (const part of req.parts()) {
+        if (part.type === 'field') fields[part.fieldname] = String(part.value);
+        else data = await part.toBuffer();
+      }
+    } catch (err) {
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+    const key = fields.key ?? '';
+    if (!/^[a-f0-9]{40}$/.test(key)) return reply.code(400).send({ error: 'Clé invalide' });
+    if (await exists(objectsFile(key))) return { ready: true };
+    if (!data) return reply.code(400).send({ error: 'Aucune image reçue' });
+    await mkdir(analysesDir, { recursive: true });
+    const file = path.join(analysesDir, `${key}.jpeg`);
+    try {
+      const sharp = (await import('sharp')).default;
+      // bornée à 1024 px : le modèle n'en voit pas plus
+      await sharp(data).rotate().resize(1024, 1024, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toFile(file);
+    } catch {
+      return reply.code(400).send({ error: 'Image illisible' });
+    }
+    const job = await jobs.add({ kind: 'objets', title: (fields.title || 'image').slice(0, 120), key, input: { file, key }, ...ownerOf(req) });
+    return { job: jobView(job) };
+  });
+
+  /** État d'une tâche (pour celui qui l'attend) : progression, rang dans la file. */
+  app.get<{ Params: { id: string } }>('/api/taches/:id', { preHandler: needs('viewer') }, async (req, reply) => {
+    const j = jobs.get(req.params.id);
+    return j ? jobView(j) : reply.code(404).send({ error: 'Tâche inconnue' });
+  });
+  /** Écran administrateur : toutes les tâches, avec leur propriétaire et le détail. */
+  app.get('/api/taches', { preHandler: adminOnly }, async () => ({
+    model: await segmenter.available(),
+    jobs: (await jobs.list()).map((j) => ({ ...jobView(j), owner: j.owner, ownerName: j.ownerName, team: j.team, key: j.key })),
+  }));
+  app.delete<{ Params: { id: string } }>('/api/taches/:id', { preHandler: adminOnly }, async (req, reply) => (jobs.cancel(req.params.id) ? { ok: true } : reply.code(409).send({ error: 'Cette tâche n’est plus en cours' })));
+  /** Relancer une tâche échouée ou annulée. */
+  app.post<{ Params: { id: string } }>('/api/taches/:id/relancer', { preHandler: adminOnly }, async (req, reply) => {
+    const j = jobs.get(req.params.id);
+    if (!j || (j.state !== 'failed' && j.state !== 'cancelled')) return reply.code(409).send({ error: 'Rien à relancer' });
+    return { job: jobView(await jobs.add({ kind: j.kind, title: j.title, key: j.key, input: j.input, owner: j.owner, ownerName: j.ownerName, team: j.team })) };
+  });
+
+  /**
+   * Réanalyser les images (administrateurs) : toutes les images de la bibliothèque et celles envoyées
+   * par l'atelier. `mode` « manquantes » (défaut) ne met en file que celles sans résultat ; « toutes »
+   * refait aussi les autres (après un changement de modèle). Une image déjà en file n'est pas doublée.
+   */
+  app.post<{ Body: { mode?: string } }>('/api/taches/reanalyser', { preHandler: adminOnly }, async (req) => {
+    const again = req.body?.mode === 'toutes';
+    const who = ownerOf(req);
+    let queued = 0;
+    let skipped = 0;
+    const count = (j: Job | null) => (j ? queued++ : skipped++);
+    for (const el of await lib.elements()) {
+      if (el.type !== 'image' || !el.source || !/\.(jpe?g|png|webp)$/i.test(el.source)) continue;
+      count(await queueObjects(`/files/${el.source}`, path.join(lib.root, el.source), el.title ?? el.id, who, again));
+    }
+    const sent = await readdir(analysesDir).catch(() => [] as string[]);
+    for (const f of sent) {
+      const key = /^([a-f0-9]{40})\.jpeg$/.exec(f)?.[1];
+      if (!key) continue;
+      if (!again && (await exists(objectsFile(key)))) {
+        skipped++;
+        continue;
+      }
+      const prev = (await jobs.list()).find((j) => j.key === key);
+      count(await jobs.add({ kind: 'objets', title: prev?.title ?? `image ${key.slice(0, 8)}`, key, input: { file: path.join(analysesDir, f), key }, ...who }));
+    }
+    return { queued, skipped };
+  });
+
   app.get<{ Querystring: { url?: string } }>('/api/link', { preHandler: needs('viewer') }, async (req, reply) => {
     try {
       const f = await fetchLink(req.query.url ?? '');
@@ -992,6 +1206,34 @@ export async function buildApp(opts: AppOptions) {
     } catch (err) {
       return reply.code(404).send({ error: (err as Error).message.includes('ENOENT') ? 'Composition introuvable' : (err as Error).message });
     }
+  });
+
+  // --- Claude : serveur MCP (lecture et rendu), jeton personnel ---
+  registerMcp(app, {
+    accounts,
+    lib,
+    storesOf,
+    renderer,
+    profileOf,
+    fonts: async () => {
+      let builtin: Array<{ id: string; family: string; tags?: string[] }> = [];
+      if (opts.atelierDist)
+        try {
+          builtin = (JSON.parse(await readFile(path.join(opts.atelierDist, 'library', 'index.json'), 'utf8')) as { fonts?: typeof builtin }).fonts ?? [];
+        } catch {
+          /* index absent */
+        }
+      const ids = new Set(builtin.map((f) => f.id));
+      return [
+        ...builtin.map((f) => ({ id: f.id, family: f.family, ...(f.tags?.length ? { tags: f.tags } : {}) })),
+        ...installedFonts(lib)
+          .filter((f) => !ids.has(f.id))
+          .map((f) => ({ id: f.id, family: f.family, ...(f.tags.length ? { tags: f.tags } : {}), installed: true })),
+      ];
+    },
+    isAdmin: (email) => admins.includes(email.toLowerCase()),
+    authOn: !!opts.auth,
+    version: opts.version,
   });
 
   // fichiers sources de la bibliothèque (images, polices...)

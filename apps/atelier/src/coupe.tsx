@@ -1,4 +1,6 @@
 import { ViewRow } from './views-ui';
+import type { SlotChoice } from './gabarits-ui';
+import type { ZoneRole } from '@ftd/core';
 import { CharteBadge, CharteField, charteAttrs } from './charte-ui';
 import type { Format } from '@ftd/core';
 import { cloneElement, useEffect, useRef, useState } from 'react';
@@ -12,8 +14,9 @@ import { presetOf } from './stickers';
 import { ChoiceDial, ShapeFace } from './shape-dial';
 import { Barrel, useBarrel } from './barrel';
 import { GEN_DEFAULTS, LAYER_BLENDS, ROUNDED_RADIUS, SKINS, VOLUMES, bevelLift, guideColor, bevelSoftName, bevelSoftOf, volumeName, type Doc, type Layer } from './model';
-import { ensureFont, lettersOf, fontFamily, fontsFor, fontOf, leanOf, loadFonts, WARPS, withLean, type TextStyle, type WarpKind } from './text';
-import { lettersPicked } from './stickers/letters';
+import { ensureFont, lettersOf, shownOf, fontFamily, fontsFor, fontOf, leanOf, loadFonts, WARPS, withLean, type TextStyle, type WarpKind } from './text';
+import { lettersPicked } from '@falcoer/forms-textes/letters';
+import { FieldArea } from './fields-ui';
 import { AlignGlyph, TextContent, useLazyText, WarpGlyph, weightName } from './textbar';
 import { TiltPad } from './tilt';
 import { borderDefaults } from './targets';
@@ -120,6 +123,7 @@ const HINTS: Record<string, [string, string]> = {
   plexi: ['', 'transparent, couleur franche'],
   ice: ['', 'givrée, fêlures'],
   smoke: ['', 'volutes, on voit à travers'],
+  haze: ['', 'de la brume au nuage, volume éclairé'],
   hologram: ['', 'irisé, lignes de balayage'],
   greyboard: ['', 'carton compact gris, fibres serrées'],
   bristol: ['', 'papier blanc lisse, grain léger'],
@@ -287,7 +291,7 @@ const SECTIONS: Array<{ sec: Section; name: string; role: string; empty: string;
 ];
 
 /** Onglets du panneau des attributs : l'objet lui-même (Texte, Forme ou Image), son support, ses bords, son volume. */
-export type AttrTab = 'main' | 'support' | 'edge' | 'depth' | 'anim' | 'obj';
+export type AttrTab = 'obj' | 'main' | 'support' | 'edge' | 'depth';
 const TAB_KEY = 'ftd-atelier-attr-tab';
 /** Section d'origine (forme qu'on vient de poser, double toucher) → onglet. */
 const tabOfSec = (sec?: Section): AttrTab => (sec === 'support' || sec === 'coat' ? 'support' : sec === 'edge' ? 'edge' : sec === 'depth' ? 'depth' : 'main');
@@ -300,6 +304,7 @@ const tabOfSec = (sec?: Section): AttrTab => (sec === 'support' || sec === 'coat
  */
 export function CoupePanel({
   rename,
+  slot,
   objTools,
   patchText,
   unmold,
@@ -319,7 +324,6 @@ export function CoupePanel({
   targetAt,
   patchOther,
   onDoc,
-  anim,
   onImageDrop,
   onImageDrag,
   onLibHover,
@@ -333,12 +337,12 @@ export function CoupePanel({
   onLibHover?: (x: number | null, y?: number) => void;
   /** Lâchée dans la bibliothèque : le réglage y devient un bloc ; true si elle y a été prise. */
   onLibDrop?: (p: SlotPayload, from: Layer, x: number, y: number, name: string) => boolean;
-  /** Onglet Animation : la frise générale (animations propres des stickers, consignes de mouvement), reçoit les réglages du sticker choisi. */
-  anim?: React.ReactElement<{ settings?: (act: Act | null) => React.ReactNode }>;
-  /** Écran étroit : boutons de l'objet (œil, verrou, squelette) repris dans l'onglet Objet. */
+  /** Boutons de l'objet (œil, verrou, squelette), repris dans l'onglet Objet. */
   objTools?: React.ReactNode;
   /** Renomme l'objet (le nom se lit dans le pad Objet). */
   rename?: (name: string) => void;
+  /** Emplacement du gabarit de la publication (absent sans gabarit) : les choix, le rôle actuel ou deviné, le changer. */
+  slot?: { choices: SlotChoice[]; value: ZoneRole | null; set: (role: ZoneRole | null) => void };
   /** Retouche du texte (police, graisse) : les lettres gardent leur place sur la page. */
   patchText?: (next: Partial<TextStyle>, history: boolean) => void;
   /** Retire le modelage : la forme, le texte ou le cadre d'origine reviennent. */
@@ -375,9 +379,10 @@ export function CoupePanel({
   onDoc?: (fn: (d: Doc) => Doc) => void;
 }) {
   const surface = l.kind === 'surface';
-  const narrow = useNarrow();
   const mainOn = l.kind === 'text' || l.kind === 'shape' || l.kind === 'photo';
+  // l'onglet Objet en tête, sur tous les écrans : nom, œil, verrou, squelette et options de l'objet (l'animation a son propre panneau)
   const tabs: Array<[AttrTab, string]> = [
+    ...(surface ? [] : [['obj', 'Objet'] as [AttrTab, string]]),
     ...(mainOn ? [['main', secLabel('image', l)] as [AttrTab, string]] : []),
     ['support', 'Support'],
     ...(surface
@@ -385,16 +390,13 @@ export function CoupePanel({
       : ([
           ['edge', 'Bord'],
           ['depth', 'Volume'],
-          ...(anim ? [['anim', 'Animation']] : []),
         ] as Array<[AttrTab, string]>)),
-    // écran étroit : l'œil, le verrou, le squelette et les options de l'objet ont leur onglet, au lieu de se tasser à côté des réglages
-    ...(narrow && !surface ? [['obj', 'Objet'] as [AttrTab, string]] : []),
   ];
   const [tabRaw, setTabRaw] = useState<AttrTab>(() => {
     if (openOn) return tabOfSec(openOn.sec);
     try {
       const t = localStorage.getItem(TAB_KEY);
-      return t === 'support' || t === 'edge' || t === 'depth' || t === 'anim' || t === 'obj' ? t : 'main';
+      return t === 'support' || t === 'edge' || t === 'depth' || t === 'obj' ? t : 'main';
     } catch {
       return 'main';
     }
@@ -680,8 +682,18 @@ export function CoupePanel({
   // surface inversée (masque) : la surface couvre la page, la découpe devient une fenêtre
   const inverted = !!l.invert && !hollow && (l.kind === 'shape' || l.kind === 'text' || l.kind === 'photo');
   const setInvert = (on: boolean) => {
-    patch({ invert: on || undefined, ...(on ? { hollow: undefined } : {}) });
+    patch({ invert: on || undefined, ...(on ? { hollow: undefined, ...(l.clipMask === 'hole' ? { clipMask: true as const } : {}) } : {}) });
     onToast(on ? 'Surface inversée : elle couvre la page, la découpe devient une fenêtre' : 'Surface remise dans la découpe', true);
+  };
+  // masque de découpe : l'objet découpe les autres pièces de son ensemble
+  const mates = l.link && l.kind !== 'surface' ? doc.layers.filter((x) => x.link === l.link && x.id !== l.id).length : 0;
+  const setClipMask = (on: boolean | 'hole') => {
+    if (on === 'hole') {
+      patch({ clipMask: 'hole', invert: undefined });
+      return onToast('Percer : la découpe troue les autres pièces de l’ensemble', true);
+    }
+    patch({ clipMask: on || undefined });
+    onToast(on ? (l.invert ? 'Masque de découpe : l’ensemble ne se voit plus que hors de la fenêtre' : 'Masque de découpe : l’ensemble ne se voit plus que dans cet objet') : 'Masque de découpe retiré', true);
   };
   /**
    * Menu de côté des onglets Forme, Texte et Image, toujours là (à droite sur tablette) : proportions libres,
@@ -722,6 +734,19 @@ export function CoupePanel({
             )}
           </label>
         )}
+        {slot && (
+          <label className="cp-row ap-slot" title="Emplacement du gabarit">
+            <span>Emplacement</span>
+            <select value={slot.value ?? ''} onChange={(e) => slot.set((e.target.value || null) as ZoneRole | null)} aria-label="Emplacement du gabarit">
+              {slot.choices.map((c) => (
+                <option key={c.role ?? 'libre'} value={c.role ?? ''} disabled={c.off}>
+                  {c.label}
+                  {c.taken ? ` ⇄ ${c.taken}` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label className="cp-row" title="Proportions libres : la boîte s’étire sans garder le rapport largeur / hauteur.">
           <span>Proportions libres</span>
           <input type="checkbox" checked={!!l.free} onChange={(e) => patch({ free: e.target.checked || undefined })} />
@@ -757,6 +782,20 @@ export function CoupePanel({
             <output>{group.act === 'split' ? 'oui' : 'non'}</output>
           </label>
         )}
+        {mates > 0 && (
+          <label className="cp-row" title="Masque de découpe : les autres pièces de l’ensemble ne se voient plus que dans la découpe de cet objet (hors de sa fenêtre s’il est en surface inversée). Sa surface reste dessous, son bord et sa lueur passent par-dessus.">
+            <span>Masque de découpe</span>
+            <input type="checkbox" checked={!!l.clipMask} onChange={(e) => setClipMask(e.target.checked)} />
+            <output>{l.clipMask ? 'oui' : 'non'}</output>
+          </label>
+        )}
+        {mates > 0 && l.clipMask && (
+          <label className="cp-row" title="Percer : la découpe de cet objet troue les autres pièces de l’ensemble, qui laissent voir ce qui est dessous (le ciel, le fond). L’objet lui-même ne se dessine plus, seuls son bord et sa lueur restent.">
+            <span>Percer</span>
+            <input type="checkbox" checked={l.clipMask === 'hole'} onChange={(e) => setClipMask(e.target.checked ? 'hole' : true)} />
+            <output>{l.clipMask === 'hole' ? 'oui' : 'non'}</output>
+          </label>
+        )}
         {l.molded && unmold && (
           <button className="chip primary ap-unmold" onClick={unmold} title={l.kind === 'text' ? 'Le texte retrouve ses lettres' : l.kind === 'photo' ? 'La photo retrouve son cadre' : 'La forme retrouve son dessin d’origine'}>
             Annuler le modelage
@@ -786,8 +825,6 @@ export function CoupePanel({
   const formAnim = l.anim && !l.cut && generatorOf(l.anim) && !generatorOf(l.anim)?.on ? l.anim : undefined;
   const animForm = formAnim && <AnimRows l={l} doc={doc} anim={formAnim} act={null} live={liveAnim} patch={patch} sections />;
 
-  // sur écran étroit, les options de l'objet passent dans l'onglet Objet
-  const side = narrow ? null : sidePlate;
   let body: React.ReactNode = null;
   if (tab === 'obj')
     body = (
@@ -800,7 +837,6 @@ export function CoupePanel({
     body = (
       <>
         <TextTab key={l.id} text={l.text} locked={!!l.molded} onChange={patchText} typeNow={typeNow === l.id} onTyped={() => setTypeNow(null)} />
-        {side}
         {fxCard}
         {focused && attrsOf(focused)}
         {moldBar}
@@ -813,7 +849,6 @@ export function CoupePanel({
         <div className="ap-shape-row">
           {it && (genOf(l) || l.shape === 'rounded') && <div className={`ap-shape ${l.molded ? 'ap-locked' : ''}`}>{<Attrs bare layer={l} doc={doc} item={{ ...it, locked: false }} patch={patch} />}</div>}
           {animForm}
-          {side}
         </div>
         {fxCard}
         {focused && attrsOf(focused)}
@@ -825,7 +860,6 @@ export function CoupePanel({
       <>
         <div className="ap-shape-row">
           {card('image', 'Filtre')}
-          {side}
         </div>
         {(l.kind === 'photo' || (l.kind === 'shape' && !(l.anim && !['views', 'rig'].includes(l.anim.kind)))) && <ViewRow l={l} patch={patch} onToast={(t) => onToast(t, true)} />}
         {fxCard}
@@ -833,21 +867,6 @@ export function CoupePanel({
         {moldBar}
       </>
     );
-  } else if (tab === 'anim' && anim) {
-    const mine = animOf(l);
-    // ici seulement les réglages du geste choisi : la forme se règle dans l'onglet Forme
-    // un objet habillé d'un squelette n'a pas d'onglet Forme pour ses os : son gras se règle ici, sans geste choisi
-    body = cloneElement(anim, {
-      settings: mine
-        ? (act: Act | null) =>
-            act || mine.kind === 'rig' ? (
-              <div className="cp-attrs">
-                {mine.kind === 'rig' && !act && l.kind === 'photo' && <ViewRow l={l} patch={patch} onToast={(t) => onToast(t, true)} />}
-                <AnimRows l={l} doc={doc} anim={mine} act={act} live={liveAnim} patch={patch} />
-              </div>
-            ) : null
-        : undefined,
-    });
   } else if (tab === 'support') {
     const v = varnishOf(l);
     const vi = v ? (l.fx ?? []).indexOf(v) : -1;
@@ -1114,17 +1133,79 @@ export function CoupePanel({
   );
 }
 
-/** Écran étroit (téléphone en portrait) : même seuil que le panneau compacté des styles. */
-const NARROW = '(max-width: 540px)';
-function useNarrow() {
-  const [n, setN] = useState(() => typeof matchMedia !== 'undefined' && matchMedia(NARROW).matches);
-  useEffect(() => {
-    const m = matchMedia(NARROW);
-    const on = () => setN(m.matches);
-    m.addEventListener('change', on);
-    return () => m.removeEventListener('change', on);
-  }, []);
-  return n;
+/**
+ * Panneau Animation, onglet racine à côté des Attributs : en tête la lecture et la durée de la vidéo, puis la frise
+ * (story-board) de l'objet choisi, ses gestes posés et ses consignes de mouvement ; les réglages du geste choisi
+ * s'ouvrent sous sa ligne.
+ */
+export function AnimPanel({
+  layer: l,
+  doc,
+  patch,
+  onToast,
+  onClose,
+  frise,
+  head,
+}: {
+  /** L'objet choisi (aucun : la frise attend qu'on en touche un). */
+  layer?: Layer;
+  doc: Doc;
+  patch: (p: Partial<Layer>, history?: boolean) => void;
+  onToast: (m: string, undo?: boolean) => void;
+  onClose: () => void;
+  /** La frise générale : elle reçoit ici les réglages du sticker choisi. */
+  frise: React.ReactElement<{ settings?: (act: Act | null) => React.ReactNode }>;
+  /** Commandes de lecture, montrées seules tant qu'aucun objet n'est choisi. */
+  head: React.ReactNode;
+}) {
+  const step = useRef(0);
+  // un geste de potard = un pas d'annulation
+  const live = (p: Partial<Layer>) => {
+    const now = performance.now();
+    patch(p, now - step.current > 700);
+    step.current = now;
+  };
+  const mine = l && l.kind !== 'surface' ? animOf(l) : undefined;
+  const target = l && l.kind !== 'surface' ? l : undefined;
+  // ici seulement les réglages du geste choisi : la forme se règle dans l'onglet Forme des attributs
+  // un objet habillé d'un squelette n'a pas d'onglet Forme pour ses os : son gras se règle ici, sans geste choisi
+  const body = cloneElement(frise, {
+    settings:
+      target && mine
+        ? (act: Act | null) =>
+            act || mine.kind === 'rig' ? (
+              <div className="cp-attrs">
+                {mine.kind === 'rig' && !act && target.kind === 'photo' && <ViewRow l={target} patch={patch} onToast={(t) => onToast(t, true)} />}
+                <AnimRows l={target} doc={doc} anim={mine} act={act} live={live} patch={patch} />
+              </div>
+            ) : null
+        : undefined,
+  });
+  return (
+    <aside className="coupe with-list ap ap-anim-root" aria-label="Animation">
+      <div className="ap-grid">
+        <div className="ap-right">
+          <div className="ap-tabs" role="tablist">
+            <button role="tab" aria-selected className="ap-tab on">
+              Animation{target ? ` · ${target.name}` : ''}
+            </button>
+            <button className="ap-close" onClick={onClose} aria-label="Fermer">
+              ×
+            </button>
+          </div>
+          <div className="ap-pane ap-anim" role="tabpanel">
+            {!target && (
+              <>
+                <div className="fr-head anim-head">{head}</div>
+                <p className="ap-hint ap-pick">Choisis un objet sur la page, ou avec le pad Objet, pour poser ses gestes et ses mouvements sur la frise.</p>
+              </>
+            )}
+            {body}
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
 }
 
 /** Un emplacement (vernis, matière, bord) : sa pastille à gauche, ses réglages à côté. */
@@ -1214,17 +1295,11 @@ function TextTab({
     onChange({ content: v }, first.current);
     first.current = false;
   });
-  const area = useRef<HTMLTextAreaElement>(null);
+  const [focusTick, setFocusTick] = useState(0);
   useEffect(() => {
     if (!typeNow || locked) return;
-    const id = setTimeout(() => {
-      onTyped();
-      const a = area.current;
-      if (!a || document.activeElement === a) return;
-      a.focus();
-      a.select();
-    }, 60);
-    return () => clearTimeout(id);
+    onTyped();
+    setFocusTick((n) => n + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typeNow, locked]);
   const live = useStep(onChange);
@@ -1233,18 +1308,15 @@ function TextTab({
   const lead = t.leading ?? 1.1;
   const variable = fontOf(t.font).files.some((x) => x.weightMax);
   return (
-    <div className={`ap-text ${locked ? 'ap-locked' : ''}`} aria-disabled={locked || undefined}>
-      <textarea
-        ref={area}
+    <div className={`ap-text ${locked ? 'ap-locked' : ''}`} aria-disabled={locked || undefined} onFocus={(e) => (e.target as HTMLElement).closest('.fa-edit') && (first.current = true)}>
+      <FieldArea
         className="ap-area"
-        rows={Math.min(4, Math.max(2, lines))}
         value={draft}
         disabled={locked}
-        spellCheck
-        placeholder="Votre texte (Entrée pour une nouvelle ligne)"
+        focusNow={focusTick}
+        placeholder="Votre texte"
         style={{ fontFamily: `${fontFamily(t.font)}, Inter, sans-serif`, fontWeight: t.weight, fontStyle: t.italic ? 'italic' : 'normal', textAlign: t.align }}
-        onFocus={() => (first.current = true)}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={setDraft}
       />
       <div className="ap-tools">
       <div className="ap-ctl">
@@ -1422,7 +1494,7 @@ function AnimRows({ l, doc, anim: base, act, live, patch, sections }: { l: Layer
     if (p.type === 'letters') {
       // toutes les lettres, ou une seule : un cercle à glisser comme la teinte ; une autre lettre = un autre geste posé
       // (un glissé = un seul pas d'annulation, comme un potard)
-      const chars = lettersOf(l.text?.content ?? '');
+      const chars = lettersOf(l.text ? shownOf(l.text) : '');
       const at = v === 'all' ? -1 : ([...lettersPicked(v, chars.length)][0] ?? -1);
       return <LetterDial key={p.key} label={p.name} chars={chars} value={at} onPick={(i) => put(i < 0 ? 'all' : String(i))} />;
     }
@@ -1523,7 +1595,7 @@ function FontDialog({ text: t, onPick, onClose }: { text: TextStyle; onPick: (id
       window.removeEventListener('keydown', key);
     };
   }, [onClose]);
-  const sample = (t.content || 'Aa').split('\n')[0]!.slice(0, 18);
+  const sample = (shownOf(t) || 'Aa').split('\n')[0]!.slice(0, 18);
   return (
     <div className="color-dialog font-dialog" role="dialog" aria-label="Police">
       <button className="lamp-close cd-close" onClick={onClose} aria-label="Fermer">
@@ -1649,7 +1721,7 @@ function useStep(onChange: (next: Partial<TextStyle>, history: boolean) => void)
 /** Disposition du texte : enveloppe et courbure, espacement des lettres, interligne. */
 function TextLayout({ text: t, onChange }: { text: TextStyle; onChange: (next: Partial<TextStyle>, history: boolean) => void }) {
   const live = useStep(onChange);
-  const lines = t.content.split('\n').length;
+  const lines = shownOf(t).split('\n').length;
   const lead = t.leading ?? 1.1;
   return (
     <>

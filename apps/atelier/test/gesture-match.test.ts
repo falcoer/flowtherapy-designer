@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newAnim, SHAPE_GENERATORS } from '../src/anim';
-import { extentOf, rankGenerators, readGesture, type EdgeSet } from '../src/gesture-match';
+import { extentOf, rankGenerators, readGesture, type EdgeSet } from '@falcoer/engine-gesture/gesture-match';
 import { GENERATORS } from '../src/stickers';
 
 const wave = SHAPE_GENERATORS.wave!;

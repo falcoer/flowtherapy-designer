@@ -1,7 +1,7 @@
 import type { MultiPolygon } from 'polygon-clipping';
 import wasmLoaderUrl from '@mediapipe/tasks-vision/vision_wasm_module_internal.js?url&no-inline';
 import wasmBinaryUrl from '@mediapipe/tasks-vision/vision_wasm_module_internal.wasm?url&no-inline';
-import { intersect, type Ring } from './cut';
+import { intersect, type Ring } from '@falcoer/shape-kit/cut';
 import type { Pt } from './model';
 import { contours } from './text';
 

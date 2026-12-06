@@ -1,4 +1,4 @@
-import { ringsToPath } from './cut';
+import { ringsToPath } from '@falcoer/shape-kit/cut';
 import { fxOf, isMaterial } from './fx';
 import type { Doc } from './model';
 import { unpackDoc } from './pubs';

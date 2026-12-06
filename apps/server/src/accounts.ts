@@ -1,8 +1,9 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { PlanPostiz, PostizConfig, PostizTeamState } from './postiz.js';
-import { cleanCatalog, cleanCharte, cleanElementStore, type Charte, cleanUserPresets, type Catalog, type ElementStore, type UserPresets } from '@ftd/core';
+import { SEED_GABARITS, cleanGabarit, type Gabarit, cleanCatalog, cleanCharte, cleanElementStore, type Charte, cleanUserPresets, type Catalog, type ElementStore, type UserPresets } from '@ftd/core';
 
 /**
  * Comptes et équipes : qui peut entrer, dans quelles équipes, avec quel rôle.
@@ -15,6 +16,18 @@ import { cleanCatalog, cleanCharte, cleanElementStore, type Charte, cleanUserPre
  */
 
 export type Role = 'owner' | 'editor' | 'viewer';
+/** Ce qu'un jeton personnel permet : lecture seule pour l'instant (étape 1 du MCP). */
+export type TokenScope = 'read';
+export interface TokenInfo {
+  id: string;
+  team: string;
+  name: string;
+  scope: TokenScope;
+  created: string;
+  used?: string;
+}
+const MAX_TOKENS = 10;
+const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 export const ROLES: readonly Role[] = ['owner', 'editor', 'viewer'];
 
 export interface Team {
@@ -423,6 +436,15 @@ export class Accounts {
         email TEXT NOT NULL, emoji TEXT NOT NULL, at TEXT NOT NULL,
         PRIMARY KEY (message, email, emoji)
       );
+      CREATE TABLE IF NOT EXISTS gabarits (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, family TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'global',
+        team TEXT, data TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
+        created TEXT NOT NULL, updated TEXT NOT NULL, by TEXT
+      );
+      CREATE TABLE IF NOT EXISTS tokens (
+        id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, email TEXT NOT NULL, team TEXT NOT NULL,
+        name TEXT NOT NULL, scope TEXT NOT NULL, created TEXT NOT NULL, used TEXT
+      );
     `);
     // colonnes ajoutées après coup : fiche d'activité, logo, photo de profil
     this.addColumn('teams', 'profile', 'TEXT');
@@ -432,6 +454,9 @@ export class Accounts {
     this.addColumn('users', 'picture', 'TEXT');
     // étapes de validation inscrites dans la conversation : proposed | approved | changes
     this.addColumn('messages', 'kind', 'TEXT');
+    // gabarits de départ, versés une fois dans une base qui n'en a aucun
+    const n = this.db.prepare('SELECT COUNT(*) AS n FROM gabarits').get() as Row;
+    if (!Number(n.n)) for (const g of SEED_GABARITS) this.putGabarit(g);
   }
 
   private addColumn(table: string, column: string, type: string) {
@@ -481,7 +506,7 @@ export class Accounts {
   /** Supprime l'équipe et tout ce que la base en garde : membres, campagnes, votes, messages (et leurs réactions). */
   deleteTeam(id: string) {
     if (!this.team(id)) throw new Error('Équipe introuvable');
-    for (const sql of ['DELETE FROM votes WHERE team = ?', 'DELETE FROM messages WHERE team = ?', 'DELETE FROM campaigns WHERE team = ?', 'DELETE FROM members WHERE team = ?', 'DELETE FROM teams WHERE id = ?'])
+    for (const sql of ['DELETE FROM votes WHERE team = ?', 'DELETE FROM tokens WHERE team = ?', 'DELETE FROM messages WHERE team = ?', 'DELETE FROM campaigns WHERE team = ?', 'DELETE FROM members WHERE team = ?', 'DELETE FROM teams WHERE id = ?'])
       this.db.prepare(sql).run(id);
   }
 
@@ -561,6 +586,41 @@ export class Accounts {
       .prepare("INSERT INTO settings (key, value, updated, by) VALUES ('catalog', ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated = excluded.updated, by = excluded.by")
       .run(JSON.stringify(c), new Date().toISOString(), by ?? null);
     return c;
+  }
+
+  /* ---------- gabarits de mise en page ---------- */
+
+  /** Gabarits proposés à une équipe : ceux du site, puis ceux de sa marque. */
+  gabarits(team?: string): Gabarit[] {
+    const rows = this.db.prepare("SELECT data, version, updated, by, scope, team FROM gabarits WHERE scope = 'global' OR team = ? ORDER BY family, scope, name").all(team ?? '') as Row[];
+    const out: Gabarit[] = [];
+    for (const r of rows) {
+      try {
+        out.push(cleanGabarit({ ...JSON.parse(String(r.data)), version: Number(r.version), updated: r.updated, by: r.by ?? undefined, scope: r.scope, team: r.team ?? undefined }));
+      } catch {
+        /* gabarit abîmé : ignoré */
+      }
+    }
+    return out;
+  }
+
+  /** Crée ou remplace un gabarit ; sa version monte à chaque changement (les publications qui l'utilisent se voient proposer la nouvelle). */
+  putGabarit(raw: unknown, by?: string): Gabarit {
+    const g = cleanGabarit(raw);
+    const now = new Date().toISOString();
+    const old = this.db.prepare('SELECT version FROM gabarits WHERE id = ?').get(g.id) as Row | undefined;
+    const version = old ? Number(old.version) + 1 : 1;
+    const { version: _v, updated: _u, by: _b, scope: _s, team: _t, ...data } = g;
+    this.db
+      .prepare(
+        'INSERT INTO gabarits (id, name, family, scope, team, data, version, created, updated, by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, family = excluded.family, scope = excluded.scope, team = excluded.team, data = excluded.data, version = excluded.version, updated = excluded.updated, by = excluded.by',
+      )
+      .run(g.id, g.name, g.family, g.scope ?? 'global', g.team ?? null, JSON.stringify(data), version, now, now, by ?? null);
+    return { ...g, version, updated: now, ...(by ? { by } : {}) };
+  }
+
+  deleteGabarit(id: string) {
+    if (!this.db.prepare('DELETE FROM gabarits WHERE id = ?').run(id).changes) throw new Error('Gabarit introuvable');
   }
 
   /** Fiches des éléments réglées par les gérants : copies des fiches d'origine et fiches cachées. */
@@ -687,6 +747,46 @@ export class Accounts {
         .prepare('SELECT t.id, t.name, t.created, m.role FROM members m JOIN teams t ON t.id = m.team WHERE m.email = ? ORDER BY m.invited, t.name')
         .all(normEmail(email)) as Row[]
     ).map((r) => ({ id: String(r.id), name: String(r.name), created: String(r.created), role: r.role as Role }));
+  }
+
+  // --- jetons personnels : Claude (MCP) agit au nom d'un membre, dans une activité ---
+
+  /** Crée un jeton ; sa valeur n'est donnée qu'une fois (seule son empreinte est gardée). */
+  createToken(email: string, team: string, name: string, scope: TokenScope = 'read'): { token: string; info: TokenInfo } {
+    const e = normEmail(email);
+    if (this.tokens(e).length >= MAX_TOKENS) throw new Error(`Au plus ${MAX_TOKENS} jetons : retire d'abord un ancien`);
+    const id = randomBytes(6).toString('hex');
+    const token = `ftd_${randomBytes(24).toString('base64url')}`;
+    const created = new Date().toISOString();
+    const label = str(name, 60) || 'Claude';
+    this.db.prepare('INSERT INTO tokens (id, hash, email, team, name, scope, created) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, tokenHash(token), e, team, label, scope, created);
+    return { token, info: { id, team, name: label, scope, created } };
+  }
+
+  /** Jetons d'une personne (sans leur valeur). */
+  tokens(email: string): TokenInfo[] {
+    return (this.db.prepare('SELECT id, team, name, scope, created, used FROM tokens WHERE email = ? ORDER BY created').all(normEmail(email)) as Row[]).map((r) => ({
+      id: String(r.id),
+      team: String(r.team),
+      name: String(r.name),
+      scope: r.scope as TokenScope,
+      created: String(r.created),
+      ...(r.used ? { used: String(r.used) } : {}),
+    }));
+  }
+
+  revokeToken(email: string, id: string): boolean {
+    return this.db.prepare('DELETE FROM tokens WHERE id = ? AND email = ?').run(id, normEmail(email)).changes > 0;
+  }
+
+  /** À qui appartient ce jeton (et note son usage, à la minute près). */
+  tokenOwner(token: string): { id: string; email: string; team: string; scope: TokenScope } | null {
+    if (!/^ftd_[\w-]{20,64}$/.test(token)) return null;
+    const r = this.db.prepare('SELECT id, email, team, scope, used FROM tokens WHERE hash = ?').get(tokenHash(token)) as Row | undefined;
+    if (!r) return null;
+    const now = new Date().toISOString();
+    if (!r.used || String(r.used).slice(0, 16) !== now.slice(0, 16)) this.db.prepare('UPDATE tokens SET used = ? WHERE id = ?').run(now, String(r.id));
+    return { id: String(r.id), email: String(r.email), team: String(r.team), scope: r.scope as TokenScope };
   }
 
   roleIn(team: string, email: string): Role | undefined {

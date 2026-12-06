@@ -3,15 +3,23 @@ import { useRef, useState } from 'react';
 /** Petits dessins des potards : ce que règle chacun (repère 16 × 16, centré sur 8,8). */
 const KNOB_GLYPHS: Array<[RegExp, string, boolean?]> = [
   [/^seuil/i, 'M8 2.5a5.5 5.5 0 0 0 0 11z M8 2.5a5.5 5.5 0 0 1 0 11 5.5 5.5 0 0 1 0-11z', true],
+  [/^vitesse/i, 'M2 5h6M4 8h7M2 11h6M11 4.5 14 8l-3 3.5'],
+  [/^résistance/i, 'M8 2l5 2v3.5c0 3.2-2.1 5.6-5 6.5-2.9-.9-5-3.3-5-6.5V4z'],
   [/^lissage/i, 'M2 11c2-1 2-5 4-5s2 3 4 3 3-4 4-5'],
   [/^densit/i, 'M4 4h.01M8 4h.01M12 4h.01M4 8h.01M8 8h.01M12 8h.01M4 12h.01M8 12h.01M12 12h.01'],
   [/^écart/i, 'M5.5 8h.01M10.5 8h.01M3 5.5 1.5 8 3 10.5M13 5.5 14.5 8 13 10.5'],
   [/^ramification/i, 'M8 14V8M8 8 4.5 3.5M8 8l3.5-4.5M8 10.5 5 8.5M8 10l3-2.5'],
   [/^chaos/i, 'M2 10l2.5-5 2 7 2.5-9 2 8 2-4 1 2'],
-  [/^taille noyau/i, 'M8 6.3a1.7 1.7 0 1 1 0 3.4 1.7 1.7 0 0 1 0-3.4zM8 2.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11z'],
+  // nœud : un disque d'où part une ramification de chaque côté
+  [/^taille (du )?n(oyau|œud)/i, 'M8 5.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8zM5.6 8H3.6M3.6 8 1.8 5.8M3.6 8 1.8 10.2M10.4 8h2M12.4 8l1.8-2.2M12.4 8l1.8 2.2'],
+  // port d'une plante : un arbre
+  [/^port/i, 'M8 14V8.5M8 10.5 5.5 8.5M8 9.5l2.5-2M8 2.5a4.5 3.8 0 1 1 0 7.6 4.5 3.8 0 0 1 0-7.6z'],
   [/^longueur/i, 'M4 13.5c1-3.5 1-7 0-11M8 13.5V2.5M12 13.5c-1-3.5-1-7 0-11'],
   [/^frisure/i, 'M2 9c0-3 3-3 3 0s3 3 3 0 3-3 3 0 3 3 3 0'],
-  [/^roussi/i, 'M8 14c-2.6 0-4-1.8-4-3.9 0-1.9 1.2-3 1.9-4.5.4 1 1 1.6 1.6 1.8C7.3 5.3 8 3.6 9.5 2c.4 2.6 2.5 4.4 2.5 7.2 0 2.9-1.6 4.8-4 4.8zM8 14c-1 0-1.6-.8-1.6-1.7 0-1.1 1-1.7 1.6-2.8.6 1.1 1.6 1.7 1.6 2.8 0 .9-.6 1.7-1.6 1.7z'],
+  // flammes : trois langues de feu sur une ligne de braise
+  [/^flamme/i, 'M2.5 14h11M5 14c-1.4-1.5-1.2-3.2.2-5.3.3 1 .8 1.6 1.4 2M8 14c-1.9-2.3-1.6-5.5 0-10.5 1.6 5 1.9 8.2 0 10.5M11 14c1.4-1.5 1.2-3.2-.2-5.3-.3 1-.8 1.6-1.4 2'],
+  // roussi : bord de feuille déchiqueté doublé de sa marge brunie
+  [/^roussi/i, 'M3 2.5h6.5l-1 2.2 1.6 1.6-1.4 2 1.8 1.6-1.2 2.1 1.4 1.5-.9 1H3zM12 3.5l-.8 1.8 1.2 1.4-1 1.8 1.4 1.4-.9 1.8 1 1.5'],
   [/^mélange/i, 'M6 3.5a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM10 4.5a4 4 0 1 1 0 8 4 4 0 0 1 0-8z'],
   [/^dessin/i, 'M3 13l.8-3L10.5 3.3l2.2 2.2L6 12.2zM9.3 4.5l2.2 2.2'],
   [/^intensit/i, 'M8 2.5c2.8 3.6 4 5.6 4 7.5a4 4 0 0 1-8 0c0-1.9 1.2-3.9 4-7.5z'],
