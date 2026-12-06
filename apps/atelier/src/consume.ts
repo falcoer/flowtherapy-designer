@@ -31,6 +31,8 @@ export interface ConsumeField {
   burnt: Uint8Array;
   /** 1 : protégé (jamais consumé). */
   guard: Uint8Array;
+  /** Personnes détectées d'office, 0..1 : elles résistent fort (sans être intouchables, la détection peut se tromper). */
+  hold: Float32Array;
   /** Instant où le pixel a brûlé (secondes, horloge de la session), pour les braises. */
   at: Float32Array;
 }
@@ -142,7 +144,7 @@ export function makeField(rgba: Uint8ClampedArray, w: number, h: number): Consum
         }
       edge[y * w + x] = Math.min(1, m / hi);
     }
-  return { w, h, col, inside, edge, burnt: new Uint8Array(n), guard: new Uint8Array(n), at: new Float32Array(n) };
+  return { w, h, col, inside, edge, burnt: new Uint8Array(n), guard: new Uint8Array(n), hold: new Float32Array(n), at: new Float32Array(n) };
 }
 
 /** Pixels d'un disque (centre et rayon en pixels de la grille), dans la grille. */
@@ -215,7 +217,9 @@ function cost(F: ConsumeField, P: Press, j: number) {
   const c = Math.sqrt(dl * dl + da * da + db * db) / P.tol;
   // au-delà de la tolérance, le contraste ralentit vite ; le bord s'y ajoute
   const over = Math.max(0, c - 1);
-  return 1 + E * (24 * e * e + 4 * e + 10 * over * over + 4 * over);
+  // une personne détectée tient environ quarante fois plus longtemps que le fond, quelle que soit la Résistance
+  const p = F.hold[j]!;
+  return 1 + E * (24 * e * e + 4 * e + 10 * over * over + 4 * over) + 40 * p * p;
 }
 
 /**
@@ -285,6 +289,27 @@ export function guardMask(F: ConsumeField, m: { w: number; h: number; data: Floa
   return n;
 }
 
+/**
+ * Personnes détectées (masque de l'image entière) posées sur la grille. `sx`, `sy` : part de l'image
+ * que montre la boîte de la couche (une photo la couvre, centrée : 1 sur un côté, moins sur l'autre).
+ */
+export function holdMask(F: ConsumeField, m: { w: number; h: number; data: Float32Array }, sx = 1, sy = 1) {
+  let n = 0;
+  for (let y = 0; y < F.h; y++)
+    for (let x = 0; x < F.w; x++) {
+      const u = 0.5 + ((x + 0.5) / F.w - 0.5) * sx;
+      const v = 0.5 + ((y + 0.5) / F.h - 0.5) * sy;
+      const mx = Math.min(m.w - 1, Math.max(0, Math.floor(u * m.w)));
+      const my = Math.min(m.h - 1, Math.max(0, Math.floor(v * m.h)));
+      const p = m.data[my * m.w + mx]!;
+      // en dessous d'un tiers, c'est du bruit : rien
+      const k = p < 0.35 ? 0 : Math.min(1, (p - 0.35) / 0.45);
+      F.hold[y * F.w + x] = k;
+      if (k > 0.5) n++;
+    }
+  return n;
+}
+
 /** Part de la couche consumée (0..1). */
 export function burntShare(F: ConsumeField) {
   let a = 0;
@@ -318,7 +343,12 @@ export function paintPreview(F: ConsumeField, img: ImageData, now: number) {
       continue;
     }
     if (!F.burnt[i]) {
-      d[o + 3] = 0;
+      // personne détectée : un voile vert léger, plus pâle que le protégé à la main
+      const p = F.hold[i]!;
+      d[o] = 46;
+      d[o + 1] = 170;
+      d[o + 2] = 90;
+      d[o + 3] = p > 0.5 ? 70 : 0;
       continue;
     }
     const age = now - F.at[i]!;

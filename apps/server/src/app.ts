@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { mkdir, readFile, rename } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
@@ -728,6 +728,38 @@ export async function buildApp(opts: AppOptions) {
   });
 
   /** Importer un lien : le fichier au bout du lien (ou l'image d'aperçu d'une page), relayé tel quel. */
+  /**
+   * Masques des personnes d'une image (outil Consumer de l'atelier) : calculés une fois par le navigateur,
+   * rangés ici sous l'empreinte SHA-1 de l'adresse de l'image, et relus ensuite sans rien recalculer.
+   * Reconstructibles : dans le cache, pas dans la bibliothèque.
+   */
+  const masksDir = path.join(lib.cacheRoot, 'masques');
+  const maskFile = (key: string) => (/^[a-f0-9]{40}$/.test(key) ? path.join(masksDir, `${key}.png`) : null);
+  app.addContentTypeParser('image/png', { parseAs: 'buffer', bodyLimit: 2 * 1024 * 1024 }, (_req, body, done) => done(null, body));
+  app.get<{ Params: { key: string } }>('/api/masques/:key', { preHandler: needs('viewer') }, async (req, reply) => {
+    const file = maskFile(req.params.key);
+    if (!file) return reply.code(400).send({ error: 'Clé de masque invalide' });
+    try {
+      const data = await readFile(file);
+      return reply.type('image/png').header('Cache-Control', 'private, max-age=31536000, immutable').send(data);
+    } catch {
+      return reply.code(404).send({ error: 'Pas encore de masque pour cette image' });
+    }
+  });
+  app.put<{ Params: { key: string }; Body: Buffer }>('/api/masques/:key', { preHandler: needs('viewer') }, async (req, reply) => {
+    const file = maskFile(req.params.key);
+    if (!file) return reply.code(400).send({ error: 'Clé de masque invalide' });
+    const body = req.body;
+    const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    if (!Buffer.isBuffer(body) || body.length < 16 || !body.subarray(0, 8).equals(PNG)) return reply.code(400).send({ error: 'Le masque doit être une image PNG' });
+    await mkdir(masksDir, { recursive: true });
+    // écrit à côté puis renommé : une lecture ne voit jamais un fichier à moitié écrit
+    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+    await writeFile(tmp, body);
+    await rename(tmp, file);
+    return { ok: true };
+  });
+
   app.get<{ Querystring: { url?: string } }>('/api/link', { preHandler: needs('viewer') }, async (req, reply) => {
     try {
       const f = await fetchLink(req.query.url ?? '');

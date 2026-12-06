@@ -112,7 +112,8 @@ import { anchorKind, loadMarkColors, marksOfFrame, markColor, pinKind, saveMarkC
 import { MarkLegend } from './marks-ui';
 import { noteRender, RenderStats, setStatsPref, statsPref } from './render-stats';
 import type { MultiPolygon } from 'polygon-clipping';
-import { advance, burntAlpha, burntShare, CONSUME_SIZE, fan, guardDisc, guardMask, ignite, makeField, paintPreview, sweep, type ConsumeField, type Press } from './consume';
+import { advance, burntAlpha, burntShare, CONSUME_SIZE, fan, guardDisc, guardMask, holdMask, ignite, makeField, paintPreview, sweep, type ConsumeField, type Press } from './consume';
+import { peopleMask, preparePeople } from './people';
 import { maskImage, segmentSubject, setSubjectImage, SUBJECT_SIZE, subjectGeom, type SubjectCrop, type SubjectMask, type SubjectStroke } from './subject';
 import {
   borderOut,
@@ -1726,6 +1727,8 @@ export function App() {
     raf: number;
     cool?: number;
     recog?: 'busy';
+    /** Personnes détectées d'office : en cours, ou nombre de pixels de la grille qu'elles couvrent. */
+    people?: 'busy' | number;
     /** Change à chaque annulation ou reprise : une reconnaissance lancée avant ne s'applique plus. */
     gen: number;
   } | null>(null);
@@ -4856,6 +4859,11 @@ export function App() {
     setSubjectErase(false);
   };
 
+  // les personnes des photos de la page sont cherchées en tâche de fond, une fois par image (masque rangé pour plus tard)
+  const photoSrcs = [...new Set(doc.layers.flatMap((x) => (x.kind === 'photo' && x.src ? [x.src] : [])))].join('\n');
+  useEffect(() => {
+    if (photoSrcs) preparePeople(photoSrcs.split('\n'));
+  }, [photoSrcs]);
   // --- Couper › Consumer : le fond part en fumée, les bords et l'objet tiennent ---
   /** Grille d'une couche pour la flamme : la couche à plat, dans sa découpe (le reste n'existe pas). */
   const consumeKey = (l: Layer) => {
@@ -4882,8 +4890,21 @@ export function App() {
     const img = document.createElement('canvas');
     img.width = w;
     img.height = h;
-    const C = { layer: l.id, key, F, img, data: new ImageData(w, h), press: null, history: [], t0: performance.now() / 1000, raf: 0, gen: 0 };
+    const C: NonNullable<typeof consume.current> = { layer: l.id, key, F, img, data: new ImageData(w, h), press: null, history: [], t0: performance.now() / 1000, raf: 0, gen: 0 };
     consume.current = C;
+    // les personnes de la photo résistent d'office : masque préparé à l'entrée de l'image dans la page, sinon calculé ici
+    const im = l.kind === 'photo' && l.src ? imageFor(l.src, redraw) : null;
+    if (l.src && im) {
+      const kk = Math.max(b.w / im.naturalWidth, b.h / im.naturalHeight);
+      const [sx, sy] = [b.w / (im.naturalWidth * kk), b.h / (im.naturalHeight * kk)];
+      C.people = 'busy';
+      void peopleMask(l.src).then((m) => {
+        if (consume.current !== C) return;
+        C.people = m ? holdMask(C.F, m, sx, sy) : 0;
+        consumePaint();
+        redraw();
+      });
+    }
     return C;
   };
   /** Horloge de la session (secondes). */
@@ -5077,9 +5098,11 @@ export function App() {
     if (!l || l.kind === 'surface') return 'Touche une image : elle sera détourée en consumant ce qui l’entoure';
     const C = consume.current;
     if (C?.recog) return 'Reconnaissance de l’objet… (la première fois, le modèle de 30 Mo se télécharge)';
+    if (C?.people === 'busy' && C.layer === l.id) return 'Recherche des personnes de l’image… (la première fois, le modèle de 16 Mo se télécharge)';
     if (consumeGuard) return 'Protéger : trace sur ce qu’il faut garder, ou touche un objet pour qu’il soit reconnu et protégé';
     if (!C || C.layer !== l.id) return `Appuie sur ce qu’il faut retirer de « ${l.name} » : plus tu tiens, plus la flamme avance ; les bords et ce qui contraste résistent`;
-    return `${Math.round(burntShare(C.F) * 100)} % consumé : appuie encore par petites pressions, puis valide (✓)`;
+    const who = typeof C.people === 'number' && C.people > 0 ? ' ; les personnes trouvées (voile vert) résistent' : '';
+    return `${Math.round(burntShare(C.F) * 100)} % consumé : appuie encore par petites pressions, puis valide (✓)${who}`;
   };
 
   /** Couches visibles posées au-dessus d'une couche (elles la cachent). */

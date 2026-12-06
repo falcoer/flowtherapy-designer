@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advance, burntAlpha, fan, guardDisc, ignite, makeField, sweep } from '../src/consume';
+import { advance, burntAlpha, fan, guardDisc, holdMask, ignite, makeField, sweep } from '../src/consume';
 
 /** Image 64 × 64 : fond gris uni, un disque rouge au centre (l'objet à garder). */
 function scene(w = 64, h = 64) {
@@ -89,5 +89,19 @@ describe('Consumer : validation', () => {
     }
     const a = burntAlpha(F);
     for (let y = 10; y < 50; y++) expect(a[(y * 64 + 20) * 4 + 3]).toBe(0);
+  });
+});
+
+describe('Consumer : personnes détectées', () => {
+  it('une personne détectée résiste longtemps sans être intouchable', () => {
+    const F = scene();
+    // la « personne » : la moitié droite de l'image, de même couleur que le fond
+    holdMask(F, { w: 2, h: 1, data: new Float32Array([0, 1]) });
+    const P = ignite(F, 4, 4, 2, { edges: 0.7 });
+    advance(F, P, 40, 1);
+    expect(F.burnt[4 * 64 + 20]).toBe(1);
+    expect(F.burnt[4 * 64 + 40]).toBe(0);
+    advance(F, P, 4000, 2);
+    expect(F.burnt[4 * 64 + 40]).toBe(1);
   });
 });
