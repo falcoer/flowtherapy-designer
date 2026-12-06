@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { mkdir, readFile, rename } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
@@ -9,6 +9,9 @@ import { cookie, readCookie, registerAuth, SESSION_COOKIE, sessionValue, type Au
 import { Exporter, type ExportKind } from './export.js';
 import { invitationMail, proposalMail, reviewMail, type Mail, type Mailer } from './mail.js';
 import { Library } from './library.js';
+import { JobQueue, type Job } from './jobs.js';
+import { Segmenter } from './segment.js';
+import { createHash } from 'node:crypto';
 import { fetchLink } from './link-fetch.js';
 import { FontInstaller, installedFonts } from './fonts.js';
 import { CACHE_PROFILES, type CacheProfile } from './media.js';
@@ -50,6 +53,8 @@ export interface AppOptions {
   postiz?: PostizConfig;
   /** Intervalle de relecture des publications chez Postiz (0 : jamais ; 10 min par défaut). */
   postizSyncMs?: number;
+  /** Modèles de découpe (encoder.onnx, decoder.onnx de MobileSAM). Par défaut : FTD_MODELS, sinon <bibliothèque>/../modeles. */
+  modelsRoot?: string;
 }
 
 declare module 'fastify' {
@@ -689,6 +694,13 @@ export async function buildApp(opts: AppOptions) {
       return reply.code(400).send({ error: (err as Error).message });
     }
     if (!created.length) return reply.code(400).send({ error: 'Aucun fichier reçu' });
+    // dès l'entrée dans la bibliothèque, ses objets sont découpés en tâche de fond (file d'attente)
+    // (le chemin rendu par l'import est relatif au dossier de l'élément, celui de l'atelier à la bibliothèque)
+    for (const el of created as Array<{ type?: string; source?: string; title?: string; id?: string }>) {
+      if (el.type !== 'image' || !el.source || !el.id || !/\.(jpe?g|png|webp)$/i.test(el.source)) continue;
+      const rel = el.source.includes('/') ? el.source : `images/${el.id}/${el.source}`;
+      void queueObjects(`/files/${rel}`, path.join(lib.root, rel), el.title ?? el.id, ownerOf(req));
+    }
     return { created };
   });
 
@@ -728,6 +740,126 @@ export async function buildApp(opts: AppOptions) {
   });
 
   /** Importer un lien : le fichier au bout du lien (ou l'image d'aperçu d'une page), relayé tel quel. */
+  /**
+   * Masques des personnes d'une image (outil Consumer de l'atelier) : calculés une fois par le navigateur,
+   * rangés ici sous l'empreinte SHA-1 de l'adresse de l'image, et relus ensuite sans rien recalculer.
+   * Reconstructibles : dans le cache, pas dans la bibliothèque.
+   */
+  const masksDir = path.join(lib.cacheRoot, 'masques');
+  const maskFile = (key: string) => (/^[a-f0-9]{40}$/.test(key) ? path.join(masksDir, `${key}.png`) : null);
+  app.addContentTypeParser('image/png', { parseAs: 'buffer', bodyLimit: 2 * 1024 * 1024 }, (_req, body, done) => done(null, body));
+  app.get<{ Params: { key: string } }>('/api/masques/:key', { preHandler: needs('viewer') }, async (req, reply) => {
+    const file = maskFile(req.params.key);
+    if (!file) return reply.code(400).send({ error: 'Clé de masque invalide' });
+    try {
+      const data = await readFile(file);
+      return reply.type('image/png').header('Cache-Control', 'private, max-age=31536000, immutable').send(data);
+    } catch {
+      return reply.code(404).send({ error: 'Pas encore de masque pour cette image' });
+    }
+  });
+  app.put<{ Params: { key: string }; Body: Buffer }>('/api/masques/:key', { preHandler: needs('viewer') }, async (req, reply) => {
+    const file = maskFile(req.params.key);
+    if (!file) return reply.code(400).send({ error: 'Clé de masque invalide' });
+    const body = req.body;
+    const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    if (!Buffer.isBuffer(body) || body.length < 16 || !body.subarray(0, 8).equals(PNG)) return reply.code(400).send({ error: 'Le masque doit être une image PNG' });
+    await mkdir(masksDir, { recursive: true });
+    // écrit à côté puis renommé : une lecture ne voit jamais un fichier à moitié écrit
+    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+    await writeFile(tmp, body);
+    await rename(tmp, file);
+    return { ok: true };
+  });
+
+  // --- Tâches de fond : file d'attente des analyses d'images (une à la fois), suivie par les administrateurs ---
+  const jobs = new JobQueue(path.join(lib.cacheRoot, 'taches.json'), Math.max(1, Number(process.env.FTD_JOBS) || 1));
+  const segmenter = new Segmenter(opts.modelsRoot ?? process.env.FTD_MODELS ?? path.join(path.dirname(path.resolve(opts.libraryRoot)), 'modeles'));
+  const analysesDir = path.join(lib.cacheRoot, 'analyses');
+  const objectsFile = (key: string) => path.join(masksDir, `${key}.objets.json`);
+  /** Clé d'une image : la même que celle de l'atelier (empreinte de son adresse). */
+  const srcKey = (src: string) => createHash('sha1').update(`v1|${src}`).digest('hex');
+  const exists = (f: string) => readFile(f).then(() => true, () => false);
+  jobs.register('objets', async (job, ctx) => {
+    if (!(await segmenter.available())) throw new Error('Modèle de découpe absent du serveur (encoder.onnx et decoder.onnx dans le dossier des modèles)');
+    const t0 = Date.now();
+    const r = await segmenter.segment(String(job.input.file), (p, step) => ctx.report(p, step), () => ctx.cancelled());
+    if (!r) return;
+    await mkdir(masksDir, { recursive: true });
+    const out = objectsFile(String(job.input.key));
+    await writeFile(`${out}.tmp`, JSON.stringify(r));
+    await rename(`${out}.tmp`, out);
+    return { objets: r.objects.length, secondes: Math.round((Date.now() - t0) / 100) / 10 };
+  });
+  const ownerOf = (req: FastifyRequest) => ({ owner: req.user?.email ?? 'local', ownerName: req.user?.name, team: req.team?.name });
+  /** Analyse d'une image déjà sur le serveur (bibliothèque) : mise en file si son résultat n'existe pas. */
+  const queueObjects = async (src: string, file: string, title: string, who: { owner: string; ownerName?: string; team?: string }) => {
+    const key = srcKey(src);
+    if (await exists(objectsFile(key))) return null;
+    return jobs.add({ kind: 'objets', title, key, input: { file, key, src }, ...who });
+  };
+  const jobView = (j: Job) => ({ id: j.id, kind: j.kind, title: j.title, state: j.state, progress: j.progress, step: j.step, error: j.error, rank: jobs.rank(j.id), result: j.result, createdAt: j.createdAt, startedAt: j.startedAt, finishedAt: j.finishedAt });
+
+  /** Objets découpés d'une image (masques séparés), une fois l'analyse faite. */
+  app.get<{ Params: { key: string } }>('/api/masques/:key/objets', { preHandler: needs('viewer') }, async (req, reply) => {
+    if (!/^[a-f0-9]{40}$/.test(req.params.key)) return reply.code(400).send({ error: 'Clé invalide' });
+    try {
+      return reply.type('application/json').header('Cache-Control', 'private, max-age=31536000, immutable').send(await readFile(objectsFile(req.params.key)));
+    } catch {
+      return reply.code(404).send({ error: 'Pas encore analysée' });
+    }
+  });
+
+  /**
+   * Demande l'analyse d'une image : champs `key` (empreinte de son adresse) et `title`, puis le fichier
+   * (l'atelier l'envoie réduite). Déjà analysée : { ready: true } ; sinon la tâche en file (une seule par image).
+   */
+  app.post('/api/analyses', { preHandler: needs('viewer'), bodyLimit: 12 * 1024 * 1024 }, async (req, reply) => {
+    const fields: Record<string, string> = {};
+    let data: Buffer | null = null;
+    try {
+      for await (const part of req.parts()) {
+        if (part.type === 'field') fields[part.fieldname] = String(part.value);
+        else data = await part.toBuffer();
+      }
+    } catch (err) {
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+    const key = fields.key ?? '';
+    if (!/^[a-f0-9]{40}$/.test(key)) return reply.code(400).send({ error: 'Clé invalide' });
+    if (await exists(objectsFile(key))) return { ready: true };
+    if (!data) return reply.code(400).send({ error: 'Aucune image reçue' });
+    await mkdir(analysesDir, { recursive: true });
+    const file = path.join(analysesDir, `${key}.jpeg`);
+    try {
+      const sharp = (await import('sharp')).default;
+      // bornée à 1024 px : le modèle n'en voit pas plus
+      await sharp(data).rotate().resize(1024, 1024, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toFile(file);
+    } catch {
+      return reply.code(400).send({ error: 'Image illisible' });
+    }
+    const job = await jobs.add({ kind: 'objets', title: (fields.title || 'image').slice(0, 120), key, input: { file, key }, ...ownerOf(req) });
+    return { job: jobView(job) };
+  });
+
+  /** État d'une tâche (pour celui qui l'attend) : progression, rang dans la file. */
+  app.get<{ Params: { id: string } }>('/api/taches/:id', { preHandler: needs('viewer') }, async (req, reply) => {
+    const j = jobs.get(req.params.id);
+    return j ? jobView(j) : reply.code(404).send({ error: 'Tâche inconnue' });
+  });
+  /** Écran administrateur : toutes les tâches, avec leur propriétaire et le détail. */
+  app.get('/api/taches', { preHandler: adminOnly }, async () => ({
+    model: await segmenter.available(),
+    jobs: (await jobs.list()).map((j) => ({ ...jobView(j), owner: j.owner, ownerName: j.ownerName, team: j.team, key: j.key })),
+  }));
+  app.delete<{ Params: { id: string } }>('/api/taches/:id', { preHandler: adminOnly }, async (req, reply) => (jobs.cancel(req.params.id) ? { ok: true } : reply.code(409).send({ error: 'Cette tâche n’est plus en cours' })));
+  /** Relancer une tâche échouée ou annulée. */
+  app.post<{ Params: { id: string } }>('/api/taches/:id/relancer', { preHandler: adminOnly }, async (req, reply) => {
+    const j = jobs.get(req.params.id);
+    if (!j || (j.state !== 'failed' && j.state !== 'cancelled')) return reply.code(409).send({ error: 'Rien à relancer' });
+    return { job: jobView(await jobs.add({ kind: j.kind, title: j.title, key: j.key, input: j.input, owner: j.owner, ownerName: j.ownerName, team: j.team })) };
+  });
+
   app.get<{ Querystring: { url?: string } }>('/api/link', { preHandler: needs('viewer') }, async (req, reply) => {
     try {
       const f = await fetchLink(req.query.url ?? '');

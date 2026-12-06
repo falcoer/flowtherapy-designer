@@ -3,6 +3,8 @@ import { useRef, useState } from 'react';
 /** Petits dessins des potards : ce que règle chacun (repère 16 × 16, centré sur 8,8). */
 const KNOB_GLYPHS: Array<[RegExp, string, boolean?]> = [
   [/^seuil/i, 'M8 2.5a5.5 5.5 0 0 0 0 11z M8 2.5a5.5 5.5 0 0 1 0 11 5.5 5.5 0 0 1 0-11z', true],
+  [/^vitesse/i, 'M2 5h6M4 8h7M2 11h6M11 4.5 14 8l-3 3.5'],
+  [/^résistance/i, 'M8 2l5 2v3.5c0 3.2-2.1 5.6-5 6.5-2.9-.9-5-3.3-5-6.5V4z'],
   [/^lissage/i, 'M2 11c2-1 2-5 4-5s2 3 4 3 3-4 4-5'],
   [/^densit/i, 'M4 4h.01M8 4h.01M12 4h.01M4 8h.01M8 8h.01M12 8h.01M4 12h.01M8 12h.01M12 12h.01'],
   [/^écart/i, 'M5.5 8h.01M10.5 8h.01M3 5.5 1.5 8 3 10.5M13 5.5 14.5 8 13 10.5'],
