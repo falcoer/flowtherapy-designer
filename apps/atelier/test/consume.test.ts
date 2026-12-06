@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import { advance, burntAlpha, fan, guardDisc, ignite, makeField, sweep } from '../src/consume';
+
+/** Image 64 × 64 : fond gris uni, un disque rouge au centre (l'objet à garder). */
+function scene(w = 64, h = 64) {
+  const px = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      const inDisc = (x - 32) ** 2 + (y - 32) ** 2 < 12 ** 2;
+      px.set(inDisc ? [210, 40, 40, 255] : [128, 128, 128, 255], o);
+    }
+  return makeField(px, w, h);
+}
+const count = (a: Uint8Array) => a.reduce((s, v) => s + v, 0);
+
+describe('Consumer', () => {
+  it('une pression plus longue consume davantage', () => {
+    const F = scene();
+    const P = ignite(F, 4, 4, 2, { edges: 0.7 });
+    advance(F, P, 10, 0);
+    const short = count(F.burnt);
+    advance(F, P, 20, 0.5);
+    expect(count(F.burnt)).toBeGreaterThan(short);
+  });
+
+  it('le fond uni part, l’objet contrasté résiste', () => {
+    const F = scene();
+    const P = ignite(F, 4, 4, 2, { edges: 0.7 });
+    advance(F, P, 120, 1);
+    // tout le fond est atteint (le coin opposé brûle) mais le centre du disque rouge tient
+    expect(F.burnt[60 * 64 + 60]).toBe(1);
+    expect(F.burnt[32 * 64 + 32]).toBe(0);
+  });
+
+  it('sans bords (réglage à 0), la flamme traverse tout', () => {
+    const F = scene();
+    const P = ignite(F, 4, 4, 2, { edges: 0 });
+    advance(F, P, 120, 1);
+    expect(F.burnt[32 * 64 + 32]).toBe(1);
+  });
+
+  it('une zone protégée ne brûle jamais', () => {
+    const F = scene();
+    guardDisc(F, 50, 10, 5, true);
+    const P = ignite(F, 4, 4, 2, { edges: 0 });
+    advance(F, P, 1000, 1);
+    expect(F.burnt[10 * 64 + 50]).toBe(0);
+    expect(F.burnt[60 * 64 + 4]).toBe(1);
+  });
+
+  it('glisser étend le foyer ; le consumé sort en alpha', () => {
+    const F = scene();
+    const P = ignite(F, 4, 4, 2, { edges: 0.7 });
+    advance(F, P, 1, 0);
+    fan(F, P, 4, 58, 2);
+    advance(F, P, 1, 0);
+    expect(F.burnt[58 * 64 + 4]).toBe(1);
+    const a = burntAlpha(F);
+    expect(a[(58 * 64 + 4) * 4 + 3]).toBeGreaterThan(128);
+    expect(a[(32 * 64 + 32) * 4 + 3]).toBe(0);
+  });
+});
+
+describe('Consumer : miettes', () => {
+  it('un petit îlot coupé du reste brûle avec lui, pas l’objet', () => {
+    const F = scene();
+    // tout brûle sauf le disque et un îlot de 2 × 2 pixels
+    for (let i = 0; i < F.burnt.length; i++) {
+      const x = i % 64;
+      const y = (i - x) / 64;
+      const inDisc = (x - 32) ** 2 + (y - 32) ** 2 < 12 ** 2;
+      const crumb = x >= 5 && x < 7 && y >= 5 && y < 7;
+      F.burnt[i] = inDisc || crumb ? 0 : 1;
+    }
+    expect(sweep(F, 1)).toBe(4);
+    expect(F.burnt[5 * 64 + 5]).toBe(1);
+    expect(F.burnt[32 * 64 + 32]).toBe(0);
+  });
+});

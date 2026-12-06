@@ -3635,6 +3635,8 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .hand-right .side.tools-bar .fan-at { left: auto; right: calc(100% + 8px); }
 .hand-left .side.tools-bar .fan-at { right: auto; left: calc(100% + 8px); }
 .atelier .side.tools-bar:has(.fan-at) { z-index: 4; }
+/* éventail de la barre de droite ouvert : la barre de gauche passe dessous (sur téléphone, l'éventail s'étend jusqu'à elle) */
+.atelier:has(.side.tools-bar .fan-at) .side:not(.tools-bar) { z-index: 3; }
 .atelier .side.tools-bar .fan-left .fan-group { width: 88px; }
 
 /* Maj sans texte, flèche plus grande ; « ? » même disque juste dessous, les deux enveloppes se rejoignent (barre dessous) */
