@@ -40,6 +40,8 @@ export interface ConsumeField {
 export interface ConsumeOptions {
   /** Poids des bords et des contrastes : 0 = la flamme ne les voit pas, 1 = ils la retiennent fort. */
   edges: number;
+  /** Portée de la cendre traversable autour de la pointe (pixels de la grille) ; défaut : ASH_REACH rayons. */
+  reach?: number;
 }
 
 /** Foyer d'une pression : distances provisoires, tas ouvert, couleur de référence. */
@@ -51,7 +53,16 @@ export interface Press {
   ref: [number, number, number];
   tol: number;
   opts: ConsumeOptions;
+  /**
+   * Cendre que ce foyer peut traverser : seulement autour de la pointe (et du chemin qu'elle a suivi).
+   * Ailleurs, ce qui a déjà brûlé ne porte pas le feu : une nouvelle pression repart de là où on
+   * appuie, pas de tout le bord de ce qui est déjà consumé.
+   */
+  near: Uint8Array;
 }
+
+/** Portée de la cendre traversable autour de la pointe, en rayons de pointe. */
+export const ASH_REACH = 3;
 
 class Heap {
   k = new Float64Array(1024);
@@ -186,13 +197,16 @@ function reference(F: ConsumeField, x: number, y: number, r: number) {
 export function ignite(F: ConsumeField, x: number, y: number, r: number, opts: ConsumeOptions): Press {
   const { ref, tol } = reference(F, x, y, r);
   const dist = new Float64Array(F.w * F.h).fill(Infinity);
-  const P: Press = { dist, heap: new Heap(), budget: 0, ref, tol, opts };
+  const P: Press = { dist, heap: new Heap(), budget: 0, ref, tol, opts, near: new Uint8Array(F.w * F.h) };
   fan(F, P, x, y, r);
   return P;
 }
 
 /** La pointe glisse : le foyer s'étend sous elle (sans changer de couleur de référence). */
 export function fan(F: ConsumeField, P: Press, x: number, y: number, r: number) {
+  disc(F, x, y, Math.max(r, P.opts.reach ?? r * ASH_REACH), (i) => {
+    P.near[i] = 1;
+  });
   disc(F, x, y, r, (i) => {
     if (!F.inside[i] || F.guard[i]) return;
     // le foyer part du budget déjà dépensé : ce qu'il touche maintenant brûle tout de suite
@@ -207,8 +221,9 @@ export function fan(F: ConsumeField, P: Press, x: number, y: number, r: number) 
 /** Coût (temps) pour brûler le pixel j. */
 function cost(F: ConsumeField, P: Press, j: number) {
   if (!F.inside[j] || F.guard[j]) return Infinity;
-  // la cendre se traverse vite : le feu repart d'une zone consumée vers son bord
-  if (F.burnt[j]) return 0.6;
+  // la cendre se traverse vite près de la pointe (le feu repart de là vers le bord le plus proche) ;
+  // plus loin elle ne porte pas le feu
+  if (F.burnt[j]) return P.near[j] ? 0.6 : Infinity;
   const E = P.opts.edges;
   const e = F.edge[j]!;
   const dl = F.col[j * 3]! - P.ref[0];

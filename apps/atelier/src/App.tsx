@@ -4721,6 +4721,8 @@ export function App() {
   const consumeNow = () => performance.now() / 1000 - (consume.current?.t0 ?? 0);
   /** Rayon du foyer (pixels de la grille). */
   const consumeRadius = (F: ConsumeField) => Math.max(2, Math.max(F.w, F.h) * 0.012);
+  /** Cendre traversable autour du doigt : au moins 3 rayons de pointe, et environ un doigt à l'écran (36 px). */
+  const consumeReach = (F: ConsumeField, l: Layer) => Math.max(consumeRadius(F) * 3, (36 * F.w) / Math.max(1, layerBox(l, f).w * scale));
   const consumePaint = () => {
     const C = consume.current;
     if (!C) return;
@@ -4775,7 +4777,7 @@ export function App() {
       return;
     }
     const now = consumeNow();
-    C.press = { p: ignite(C.F, q.x, q.y, consumeRadius(C.F), { edges: consumeEdges }), last: now, start: now, at: p, force, rate: Math.max(C.F.w, C.F.h) * 0.14 * consumeSpeed };
+    C.press = { p: ignite(C.F, q.x, q.y, consumeRadius(C.F), { edges: consumeEdges, reach: consumeReach(C.F, hit) }), last: now, start: now, at: p, force, rate: Math.max(C.F.w, C.F.h) * 0.14 * consumeSpeed };
     cancelAnimationFrame(C.raf);
     C.raf = requestAnimationFrame(consumeLoop);
   };

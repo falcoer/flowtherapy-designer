@@ -104,4 +104,24 @@ describe('Consumer : personnes détectées', () => {
     advance(F, P, 4000, 2);
     expect(F.burnt[4 * 64 + 40]).toBe(1);
   });
+  it('une nouvelle pression repart de la pointe, pas de tout le bord déjà consumé', () => {
+    // fond uni : une première pression dans le coin, puis une seconde posée au milieu de la cendre
+    const px = new Uint8ClampedArray(64 * 64 * 4);
+    for (let i = 0; i < 64 * 64; i++) px.set([128, 128, 128, 255], i * 4);
+    const F = makeField(px, 64, 64);
+    advance(F, ignite(F, 0, 0, 2, { edges: 0.7 }), 20, 0);
+    const before = F.burnt.slice();
+    const P = ignite(F, 1, 1, 2, { edges: 0.7 });
+    advance(F, P, 14, 1);
+    // avant : la flamme traversait toute la cendre et rongeait tout son bord ; maintenant rien
+    // ne brûle loin de la pointe (le bord de la cendre est hors de portée)
+    let far = 0;
+    for (let i = 0; i < F.burnt.length; i++) if (F.burnt[i] && !before[i] && Math.hypot((i % 64) - 1, Math.floor(i / 64) - 1) > 2 * 3 + 1) far++;
+    expect(far).toBe(0);
+    // posée au bord de la cendre, elle mord à cet endroit seulement
+    const Q = ignite(F, 14, 14, 2, { edges: 0.7 });
+    advance(F, Q, 8, 2);
+    expect(F.burnt[17 * 64 + 17]).toBe(1);
+    expect(F.burnt[0 * 64 + 26]).toBe(0);
+  });
 });
