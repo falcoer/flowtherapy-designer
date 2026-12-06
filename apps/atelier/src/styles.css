@@ -3710,7 +3710,7 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .fan-fam + .fan-fam .fan-head::before { content: ''; position: absolute; left: 0; bottom: 0; width: 110px; height: 1px; background: var(--line); transform-origin: left bottom; transform: rotate(-45deg); pointer-events: none; }
 .fan-stacked .fan-fam .fan-item { width: 58px; }
 .fan-head { display: block; position: relative; width: 100%; height: 78px; flex: none; }
-.fan-head > span { position: absolute; left: 24px; bottom: 6px; transform-origin: left bottom; transform: rotate(-45deg); white-space: nowrap; font-size: 10px; line-height: 1; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.fan-head > span { position: absolute; left: 43px; bottom: 6px; transform-origin: left bottom; transform: rotate(-45deg); white-space: nowrap; font-size: 10px; line-height: 1; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .fan-head.flat { height: auto; padding: 6px 12px 2px; font-size: 10px; line-height: 1.2; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .fan-stacked .fan-tools { flex: none; margin-top: 4px; padding: 2px 0 0; border-top: 2px solid var(--line); background: color-mix(in srgb, var(--accent-soft) 35%, transparent); border-radius: 0 0 18px 18px; }
 .fan-stacked .fan-tools { display: flex; align-items: stretch; min-height: 60px; }
@@ -3719,11 +3719,13 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 @keyframes fan-ask { 50% { box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 14px 2px color-mix(in srgb, var(--accent) 45%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .fan-stacked .fan-tools.ask { animation: none; } }
 .fan-stacked .fan-tools .fan-head { width: 64px; height: auto; min-height: 56px; flex: none; }
+.fan-stacked .fan-tools .fan-head > span { left: 24px; }
 .fan-stacked .fan-trow { display: flex; gap: 2px; justify-content: flex-end; flex: 1; }
 @media (max-width: 600px) {
   .fan-stacked { max-width: calc(100vw - 80px); }
   .fan-stacked .fan-col { padding-right: 30px; }
   .fan-stacked .fan-fam .fan-item { width: 46px; padding-left: 0; padding-right: 0; }
+  .fan-stacked .fan-fam .fan-head > span { left: 37px; }
   .fan-stacked .fan-fam .fan-item small { font-size: 9px; max-width: 46px; letter-spacing: -0.02em; }
 }
 
@@ -4016,12 +4018,13 @@ body[data-charte-drag='textStyle'] [data-charte-kind='textStyle'] { box-shadow: 
 .fan-stacked .fan-col { min-width: min(407px, calc(var(--fan-w, 100vw) - 12px)); }
 .fan-stacked.paged { width: var(--fan-w, calc(100vw - 96px)); }
 /* titres inclinés à 45° comme les colonnes de l'iPad, en bande qui défile ; la famille montrée en teinte, soulignée */
-.fan-tabs { display: flex; align-items: flex-end; gap: 0; flex: none; height: 82px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; touch-action: pan-x; padding: 0 72px 0 6px; border-bottom: 1px solid var(--line); -webkit-mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 16px), transparent); }
+.fan-tabs { display: flex; align-items: flex-end; gap: 0; flex: none; height: 82px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; touch-action: pan-x; padding: 0 90px 0 6px; border-bottom: 1px solid var(--line); -webkit-mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 16px), transparent); }
 .fan-tabs::-webkit-scrollbar { display: none; }
-.fan-tab { flex: none; position: relative; width: 46px; height: 82px; padding: 0; border: 0; background: transparent; cursor: pointer; color: var(--muted); }
-.fan-tab > span { position: absolute; left: 18px; bottom: 8px; transform-origin: left bottom; transform: rotate(-45deg); white-space: nowrap; font-size: 10px; line-height: 1; letter-spacing: 0.04em; text-transform: uppercase; }
-.fan-tab + .fan-tab::before { content: ''; position: absolute; left: 0; bottom: 0; width: 110px; height: 1px; background: var(--line); transform-origin: left bottom; transform: rotate(-45deg); pointer-events: none; }
-.fan-tab::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 0; height: 3px; border-radius: 2px; background: transparent; }
+.fan-tab { flex: none; position: relative; width: 128px; height: 82px; margin-right: -82px; padding: 0; border: 0; background: transparent; cursor: pointer; color: var(--muted); clip-path: polygon(0 100%, 46px 100%, 100% 0, 82px 0); }
+/* bande en parallélogramme (le toucher suit la diagonale) ; le titre centré entre ses deux diagonales */
+.fan-tab > span { position: absolute; left: 37px; bottom: 6px; transform-origin: left bottom; transform: rotate(-45deg); white-space: nowrap; font-size: 10px; line-height: 1; letter-spacing: 0.04em; text-transform: uppercase; }
+.fan-tab + .fan-tab::before { content: ''; position: absolute; left: 1px; bottom: 0; width: 118px; height: 1px; background: var(--line); transform-origin: left bottom; transform: rotate(-45deg); pointer-events: none; }
+.fan-tab::after { content: ''; position: absolute; left: 8px; width: 30px; bottom: 0; height: 3px; border-radius: 2px; background: transparent; }
 .fan-tab.on { color: var(--accent); }
 .fan-tab.on > span { font-weight: 700; }
 .fan-tab.on::after { background: var(--accent); }
