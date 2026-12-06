@@ -46,7 +46,7 @@ export function styleCaption(s: string, style: CaptionStyle): string {
 const EMOJIS = ['🎶', '🎵', '🎸', '🥁', '🎹', '🎤', '🎧', '🎷', '🎺', '🎻', '🔥', '✨', '💫', '⭐', '🌙', '☀️', '🌈', '🌊', '🌿', '🌸', '❤️', '💜', '💛', '🧡', '🙌', '👏', '🤘', '💃', '🕺', '🎉', '🥳', '🍻', '🍷', '📍', '📅', '🕗', '🎟️', '👉', '⬇️', '✅', '📣', '📸', '🎬', '🙏', '😍', '😎', '🤩', '😉'];
 
 /** Barre au-dessus d'un texte d'accompagnement : gras, italique, émojis, à l'endroit du curseur. */
-export function CaptionTools(p: { area: RefObject<HTMLTextAreaElement | null>; value: string; onChange: (v: string) => void; disabled?: boolean }) {
+export function CaptionTools(p: { area: RefObject<Pick<HTMLTextAreaElement, 'selectionStart' | 'selectionEnd' | 'focus' | 'setSelectionRange'> | null>; value: string; onChange: (v: string) => void; disabled?: boolean }) {
   const [emojis, setEmojis] = useState(false);
   const range = () => {
     const el = p.area.current;
@@ -65,7 +65,9 @@ export function CaptionTools(p: { area: RefObject<HTMLTextAreaElement | null>; v
   const style = (s: CaptionStyle) => {
     const [a, b] = range();
     if (a === b) return;
-    put(styleCaption(p.value.slice(a, b), s), a, b, true);
+    // les champs ({date}…) gardent leur écriture : seul le texte autour change de style
+    const part = p.value.slice(a, b);
+    put(part.split(/(\{[^{}\n]{1,40}\})/).map((x, i) => (i % 2 ? x : styleCaption(x, s))).join(''), a, b, true);
   };
   return (
     <div className="cap-tools">

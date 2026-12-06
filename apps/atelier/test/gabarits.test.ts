@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SEED_GABARITS } from '@ftd/core';
-import { applyGabarit, assignSlot, layoutOf, slotChoices, withLayoutRef, zoneAt } from '../src/gabarits-ui';
+import { applyGabarit, assignSlot, seatNew, layoutOf, slotChoices, withLayoutRef, zoneAt } from '../src/gabarits-ui';
 import { formatOf, layerBox, setAnchorFrames, type Doc, type Layer } from '../src/model';
 
 const f = formatOf('a4');
@@ -51,5 +51,19 @@ describe('gabarits dans l’atelier', () => {
     expect(sw.layers.find((l) => l.id === 'b')!.role).toBe('titre');
     expect(sw.layers.find((l) => l.id === 'a')!.role).toBe('infos');
     expect(assignSlot(d, 'b', null, g, undefined, f, 'repartition').layers.find((l) => l.id === 'b')!.role).toBeNull();
+  });
+
+  it('pose un nouvel objet dans l’emplacement libre qu’il élit, jamais sur un occupé', () => {
+    const d = applyGabarit(doc([layer('titre', 'text', 0.6, 0.15)]), g, undefined, f, 'repartition');
+    const before = d.layers[0]!;
+    const withInfos = { ...d, layers: [...d.layers, layer('neuf', 'text', 0.3, 0.05)] };
+    const out = seatNew(withInfos, ['neuf'], g, undefined, f, 'repartition');
+    const neuf = out.layers.find((l) => l.id === 'neuf')!;
+    expect(neuf.role).toBe('infos');
+    expect(zoneAt(g, undefined, f, 'text', layerBox(neuf, f).cx, layerBox(neuf, f).cy)).toBe('infos');
+    expect(out.layers[0]).toEqual(before);
+    // l'emplacement des infos est pris : le suivant reste où il est
+    const again = { ...out, layers: [...out.layers, layer('autre', 'text', 0.3, 0.05)] };
+    expect(seatNew(again, ['autre'], g, undefined, f, 'repartition')).toBe(again);
   });
 });

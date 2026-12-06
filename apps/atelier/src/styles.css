@@ -3531,13 +3531,15 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
  * d'accueil seulement quand ils sont au bas de l'écran ; posés sur un panneau (.up), plus de marge. Avant, l'onglet
  * Palette gardait cette marge (34 px sur iPhone) quand le panneau des attributs était ouvert et dépassait.
  */
-.attr-pull, .pal-pull, .anim-pull { position: absolute; left: 50%; z-index: 13; width: 72px; height: calc(32px + env(safe-area-inset-bottom, 0px)); padding: 0 0 env(safe-area-inset-bottom, 0px); border: 0; border-radius: 14px 14px 0 0; background: var(--chrome-solid); color: var(--muted); box-shadow: 0 -2px 10px rgba(0,0,0,0.12); }
-.attr-pull.up, .pal-pull.up, .anim-pull.up { height: 32px; padding-bottom: 0; }
-.attr-pull.open, .pal-pull.open, .anim-pull.open { color: var(--accent); box-shadow: none; }
-.attr-pull:hover, .pal-pull:hover, .anim-pull:hover { color: var(--accent); }
-.attr-pull { transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
-/* onglet Animation : à droite de celui des attributs, comme la Palette à sa gauche */
-.anim-pull { transform: translateX(calc(-50% + 80px)); display: grid; place-items: center; }
+.attr-pull, .pal-pull, .anim-pull, .lay-pull { position: absolute; left: 50%; z-index: 13; width: 72px; height: calc(32px + env(safe-area-inset-bottom, 0px)); padding: 0 0 env(safe-area-inset-bottom, 0px); border: 0; border-radius: 14px 14px 0 0; background: var(--chrome-solid); color: var(--muted); box-shadow: 0 -2px 10px rgba(0,0,0,0.12); }
+.attr-pull.up, .pal-pull.up, .anim-pull.up, .lay-pull.up { height: 32px; padding-bottom: 0; }
+.attr-pull.open, .pal-pull.open, .anim-pull.open, .lay-pull.open { color: var(--accent); box-shadow: none; }
+.attr-pull:hover, .pal-pull:hover, .anim-pull:hover, .lay-pull:hover { color: var(--accent); }
+.attr-pull { transform: translateX(calc(-50% - 40px)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* quatre onglets centrés ensemble : Palette, Attributs, Animation, Mise en page */
+.anim-pull { transform: translateX(calc(-50% + 40px)); display: grid; place-items: center; }
+.lay-pull { transform: translateX(calc(-50% + 120px)); display: grid; place-items: center; }
+.lay-pull .gb-crumb-icon { width: 20px; height: 22px; }
 .attr-pull .attr-grip { width: 30px; height: 3px; border-radius: 2px; background: currentColor; opacity: 0.6; }
 /* rappel d'une forme reconnue : flotte au-dessus du panneau des attributs, sans le décaler */
 .recog-tip { position: absolute; left: 50%; transform: translateX(-50%); z-index: 13; width: max-content; max-width: min(560px, calc(100vw - 32px)); display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 12px; background: var(--chrome-solid); box-shadow: 0 2px 12px rgba(0,0,0,0.14), inset 0 0 0 1px var(--accent-soft); animation: pop 0.14s ease-out; }
@@ -3734,7 +3736,7 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 .fan-fam + .fan-fam .fan-head::before { content: ''; position: absolute; left: 0; bottom: 0; width: 110px; height: 1px; background: var(--line); transform-origin: left bottom; transform: rotate(-45deg); pointer-events: none; }
 .fan-stacked .fan-fam .fan-item { width: 58px; }
 .fan-head { display: block; position: relative; width: 100%; height: 78px; flex: none; }
-.fan-head > span { position: absolute; left: 24px; bottom: 6px; transform-origin: left bottom; transform: rotate(-45deg); white-space: nowrap; font-size: 10px; line-height: 1; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.fan-head > span { position: absolute; left: 43px; bottom: 6px; transform-origin: left bottom; transform: rotate(-45deg); white-space: nowrap; font-size: 10px; line-height: 1; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .fan-head.flat { height: auto; padding: 6px 12px 2px; font-size: 10px; line-height: 1.2; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .fan-stacked .fan-tools { flex: none; margin-top: 4px; padding: 2px 0 0; border-top: 2px solid var(--line); background: color-mix(in srgb, var(--accent-soft) 35%, transparent); border-radius: 0 0 18px 18px; }
 .fan-stacked .fan-tools { display: flex; align-items: stretch; min-height: 60px; }
@@ -3743,11 +3745,13 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
 @keyframes fan-ask { 50% { box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 14px 2px color-mix(in srgb, var(--accent) 45%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .fan-stacked .fan-tools.ask { animation: none; } }
 .fan-stacked .fan-tools .fan-head { width: 64px; height: auto; min-height: 56px; flex: none; }
+.fan-stacked .fan-tools .fan-head > span { left: 24px; }
 .fan-stacked .fan-trow { display: flex; gap: 2px; justify-content: flex-end; flex: 1; }
 @media (max-width: 600px) {
   .fan-stacked { max-width: calc(100vw - 80px); }
   .fan-stacked .fan-col { padding-right: 30px; }
   .fan-stacked .fan-fam .fan-item { width: 46px; padding-left: 0; padding-right: 0; }
+  .fan-stacked .fan-fam .fan-head > span { left: 37px; }
   .fan-stacked .fan-fam .fan-item small { font-size: 9px; max-width: 46px; letter-spacing: -0.02em; }
 }
 
@@ -3943,7 +3947,7 @@ body[data-charte-drag='textStyle'] [data-charte-kind='textStyle'] { box-shadow: 
 .pb-fam { flex: none; border: 0; background: none; color: var(--muted); font-size: 12px; padding: 3px 8px; border-radius: 10px; white-space: nowrap; }
 .pb-fam.on { background: var(--line); color: inherit; font-weight: 600; }
 /* onglet Palette : à gauche de celui des attributs, même allure */
-.pal-pull { transform: translateX(calc(-50% - 80px)); display: grid; place-items: center; }
+.pal-pull { transform: translateX(calc(-50% - 120px)); display: grid; place-items: center; }
 .pb-charte { flex: none; display: inline-flex; align-items: center; gap: 5px; }
 .pal-bar .ap-close { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 0; background: var(--line); color: var(--muted); font-size: 18px; line-height: 1; }
 .pb-row { padding: 4px 2px 2px; }
@@ -4028,9 +4032,44 @@ body[data-charte-drag='textStyle'] [data-charte-kind='textStyle'] { box-shadow: 
 .gb-item.on { background: var(--line); color: var(--text, inherit); font-weight: 600; box-shadow: 0 0 0 1.5px currentColor; }
 .gb-thumb { display: block; color: inherit; }
 .gb-none { width: 40px; height: 64px; display: grid; place-items: center; border: 1px dashed currentColor; border-radius: 3px; font-size: 18px; opacity: 0.6; }
+.gb-none-sm { display: inline-grid; place-items: center; width: 18px; height: 20px; border: 1px dashed currentColor; border-radius: 3px; font-size: 12px; opacity: 0.6; }
 .gb-params { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .gb-range { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .gb-range input { width: 110px; }
 .gb-new { color: #c2410c; }
 .ap-pane .ap-generic .ap-attrs .cp-row.ap-slot { grid-template-columns: auto minmax(110px, 1fr); gap: 8px; }
 .ap-pane .ap-generic .ap-attrs .cp-row.ap-slot select { appearance: auto; min-width: 0; width: 100%; height: 28px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--chrome-solid); color: var(--ink); font: inherit; font-size: 13px; box-shadow: none; }
+
+/* légendes de la barre du haut : en escalier sous la barre, un trait jusqu'au bouton ; l'action avec Maj en dessous */
+.legend-tag.stair, .legend-tag.stair-r { transform: translateX(-14px); padding: 3px 7px; }
+.legend-tag.stair-r { transform: translateX(calc(-100% + 14px)); }
+.legend-tag.stair::before, .legend-tag.stair-r::before { content: ''; position: absolute; bottom: 100%; left: 13px; width: 1.5px; height: var(--drop); background: var(--line); }
+.legend-tag.stair-r::before { left: auto; right: 13px; }
+.legend-tag em { display: block; font-style: normal; text-transform: none; letter-spacing: 0.01em; font-size: 10px; color: var(--accent); margin-top: 1px; }
+/* rédaction des campagnes : la zone d'écriture à pastilles prend la place du textarea */
+.sp-editor-area.fa { padding: 0; min-height: 0; resize: none; }
+.sp-editor-area .fa-edit { min-height: 190px; max-height: 60vh; padding: 6px 16px 14px; font-size: 15px; line-height: 1.6; }
+.sp-editor-area .fa-adds { padding: 0 12px 10px; }
+
+/* éventail à deux niveaux trop large pour l'espace entre les barres (téléphone) : une famille à la fois,
+   ses titres en bande qui défile au-dessus ; glisser les outils passe à la famille voisine */
+.fan-stacked .fan-col { min-width: min(407px, calc(var(--fan-w, 100vw) - 12px)); }
+.fan-stacked.paged { width: var(--fan-w, calc(100vw - 96px)); }
+/* titres inclinés à 45° comme les colonnes de l'iPad, en bande qui défile ; la famille montrée en teinte, soulignée */
+.fan-tabs { display: flex; align-items: flex-end; gap: 0; flex: none; height: 82px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; touch-action: pan-x; padding: 0 90px 0 6px; border-bottom: 1px solid var(--line); -webkit-mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 16px), transparent); }
+.fan-tabs::-webkit-scrollbar { display: none; }
+.fan-tab { flex: none; position: relative; width: 128px; height: 82px; margin-right: -82px; padding: 0; border: 0; background: transparent; cursor: pointer; color: var(--muted); clip-path: polygon(0 100%, 46px 100%, 100% 0, 82px 0); }
+/* bande en parallélogramme (le toucher suit la diagonale) ; le titre centré entre ses deux diagonales */
+.fan-tab > span { position: absolute; left: 37px; bottom: 6px; transform-origin: left bottom; transform: rotate(-45deg); white-space: nowrap; font-size: 10px; line-height: 1; letter-spacing: 0.04em; text-transform: uppercase; }
+.fan-tab + .fan-tab::before { content: ''; position: absolute; left: 1px; bottom: 0; width: 118px; height: 1px; background: var(--line); transform-origin: left bottom; transform: rotate(-45deg); pointer-events: none; }
+.fan-tab::after { content: ''; position: absolute; left: 8px; width: 30px; bottom: 0; height: 3px; border-radius: 2px; background: transparent; }
+.fan-tab.on { color: var(--accent); }
+.fan-tab.on > span { font-weight: 700; }
+.fan-tab.on::after { background: var(--accent); }
+.fan-pages { display: flex; flex: 1 1 auto; min-height: 0; overflow-x: auto; overflow-y: auto; scroll-snap-type: x mandatory; overscroll-behavior: contain; scrollbar-width: none; touch-action: pan-x pan-y; padding-top: 4px; }
+.fan-pages::-webkit-scrollbar { display: none; }
+.fan-page { flex: none; width: 100%; scroll-snap-align: start; display: flex; justify-content: center; }
+.fan-page .fan-cells { grid-template-rows: none; grid-auto-flow: row; grid-template-columns: repeat(auto-fill, 58px); width: 100%; justify-content: center; }
+@media (max-width: 600px) { .fan-page .fan-cells { grid-template-columns: repeat(auto-fill, 54px); } .fan-page .fan-item { width: 54px; } }
+.fan-stacked.paged .fan-pages { min-height: 132px; }
+.fan-page .fan-cells { align-content: start; align-items: start; }

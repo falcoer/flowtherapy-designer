@@ -1,6 +1,6 @@
 import { FRAME_TITLES, ANCHOR_FRAMES, fontAllowed, type AnchorFrame, type ElementStore, type Format, type UserPresets } from '@ftd/core';
 import { createPortal } from 'react-dom';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type PointerEvent as RPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { LEAN, paintStroke, previewStampInk, previewStamps, type InkLive, type Target } from './brush';
 import { elementList, elementOf, extraStrokes, knobRange, paramsOf, presetOf, startParams, strokeParams, type ElementId, type Params } from './elements';
 import { passKind } from './fresh';
@@ -155,8 +155,8 @@ import {
   tracePath,
 } from './scene';
 import { ramifyHit } from './ramify';
-import { LayoutDrawer, applyGabarit, assignSlot, drawZones, itemsOf, layoutOf, slotChoices, withLayoutRef, zoneAt } from './gabarits-ui';
-import { SEED_GABARITS, SINGLE_ROLES, guessRoles, ROLE_NAMES, type Gabarit, type GabaritParams, type ZoneRole } from '@ftd/core';
+import { LayoutDrawer, LayoutIcon, applyGabarit, assignSlot, drawZones, itemsOf, layoutOf, seatNew, slotChoices, withLayoutRef, zoneAt } from './gabarits-ui';
+import { SEED_GABARITS, SINGLE_ROLES, gabaritsFor, guessRoles, ROLE_NAMES, type Gabarit, type GabaritParams, type ZoneRole } from '@ftd/core';
 
 /** Taille d'un choix dans le barillet du pad Objet. */
 const PAD_ITEM = 44;
@@ -861,7 +861,13 @@ export function App() {
       const lay = t.layout ?? layoutOf(d);
       const t2 = lay ? { ...t, layout: lay } : { ...t };
       const targets = d.targets?.length ? d.targets.map((x, j) => (j === cur ? t2 : x)) : [t2];
-      return { ...held, targets, target: cur };
+      const out = { ...held, targets, target: cur };
+      // nouveau format sous un gabarit : les objets reprennent leur place (même gabarit si la famille ne change pas, sinon le premier de la nouvelle)
+      if (!lay || d.formatId === t.format) return out;
+      const nf = formatOf(t.format);
+      const fam = gabaritsFor(gabarits, nf);
+      const g = fam.find((x) => x.id === lay.id) ?? fam[0];
+      return g ? applyGabarit(out, g, g.id === lay.id ? lay.p : undefined, nf, reperes.frame) : withLayoutRef(out, undefined);
     });
   };
   /** Titre de la publication affichée (vide : réseau · format). */
@@ -1116,7 +1122,7 @@ export function App() {
   /** Maj : le bouton de la barre (tenu, ou verrouillé d'un double appui), ou la touche du clavier. */
   const [shiftBtn, setShiftBtn] = useState(SHIFT_IDLE);
   /** « ? » à côté de Maj : les barres n'ont pas de texte, les légendes s'affichent quelques secondes à la demande. */
-  const [legends, setLegends] = useState<Array<{ text: string; x: number; y: number; side: 'left' | 'right' | 'below' | 'below-l' | 'below-r' }> | null>(null);
+  const [legends, setLegends] = useState<Array<{ text: string; shift?: string; x: number; y: number; drop?: number; side: 'left' | 'right' | 'below' | 'below-l' | 'below-r' | 'stair' | 'stair-r' }> | null>(null);
   const legendsOn = legends !== null;
   useEffect(() => {
     if (!legendsOn) return;
@@ -1138,7 +1144,17 @@ export function App() {
           return { text, x: left ? r.left - 6 : r.right + 6, y: cy, side: left ? ('left' as const) : ('right' as const) };
         })
         .filter((t) => t.text);
-      setLegends(tags);
+      // barre du haut : boutons serrés, légendes en escalier sous la barre, chacune reliée à son bouton ;
+      // un bouton qui change avec Maj le dit (data-shift)
+      const top = [...document.querySelectorAll<HTMLElement>('.atelier .bar-center .btn[title]')].filter((b) => b.offsetParent !== null);
+      const stairs = top.map((b, i) => {
+        const r = b.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const drop = 8 + i * 38;
+        const text = (b.getAttribute('aria-label') || (b.getAttribute('title') ?? '').split(/\s+[:(]|,|\s+—/)[0]!).trim();
+        return { text, shift: b.dataset.shift, x: cx, y: r.bottom + drop, drop, side: cx > window.innerWidth / 2 ? ('stair-r' as const) : ('stair' as const) };
+      });
+      setLegends([...tags, ...stairs.filter((t) => t.text)]);
     };
     read();
     const every = window.setInterval(read, 400);
@@ -3306,6 +3322,69 @@ export function App() {
   };
   // Maj enclenchée (hors glisser d'un objet) : Dupliquer et Corbeille agissent sur tout le document
   const docKeys = shift && live.current.kind !== 'move';
+  /*
+   * iPad : un doigt tient Maj, un autre touche un bouton. Safari n'envoie pas de « click » tant que
+   * plusieurs doigts sont posés ; le bouton agit donc au relâcher de son doigt, avec Maj telle qu'elle
+   * était à l'appui (le doigt sur Maj peut se lever le premier). Le « click » qui suit est ignoré.
+   */
+  const shiftTapDone = useRef(0);
+  const docKeysNow = useRef(docKeys);
+  docKeysNow.current = docKeys;
+  const shiftTap = (_key: string, act: (alt: boolean) => void) => ({
+    onPointerDown: (e: RPointerEvent<HTMLElement>) => {
+      if (e.pointerType !== 'touch') return;
+      const btn = e.currentTarget;
+      const id = e.pointerId;
+      const alt = docKeysNow.current;
+      // dernière position connue du doigt (le relâcher n'en porte pas toujours)
+      let at = { x: e.clientX, y: e.clientY };
+      // la place du bouton à l'appui : Maj relâchée, la barre peut se réarranger (œil, verrou)
+      const r = btn.getBoundingClientRect();
+      const move = (m: PointerEvent) => {
+        if (m.pointerId === id) at = { x: m.clientX, y: m.clientY };
+      };
+      // écouté sur la fenêtre : relâché Maj d'abord, le bouton peut s'être désactivé entre-temps
+      const up = (u: PointerEvent) => {
+        if (u.pointerId !== id) return;
+        window.removeEventListener('pointermove', move, true);
+        window.removeEventListener('pointerup', up, true);
+        window.removeEventListener('pointercancel', up, true);
+        if (u.clientX || u.clientY) at = { x: u.clientX, y: u.clientY };
+        // le doigt a glissé hors du bouton : rien
+        if (u.type !== 'pointerup' || at.x < r.left - 8 || at.x > r.right + 8 || at.y < r.top - 8 || at.y > r.bottom + 8) return;
+        shiftTapDone.current = performance.now();
+        // après les autres réponses au relâcher (celles qui referment les bulles)
+        window.setTimeout(() => act(alt), 0);
+      };
+      window.addEventListener('pointermove', move, true);
+      window.addEventListener('pointerup', up, true);
+      window.addEventListener('pointercancel', up, true);
+    },
+    onClick: () => {
+      if (performance.now() - shiftTapDone.current < 700) return;
+      act(docKeysNow.current);
+    },
+  });
+  /** Les objets que Maj + œil / Maj + verrou touchent : tous, sauf la surface de fond. */
+  const allObjects = (d: Doc) => d.layers.filter((l) => l.kind !== 'surface' || l.front);
+  /** Maj + œil : tout cacher (si un objet se voit encore), sinon tout montrer. */
+  const toggleAllVisible = () => {
+    const objs = allObjects(doc);
+    if (!objs.length) return;
+    const show = objs.every((l) => !l.visible);
+    const ids = new Set(objs.map((l) => l.id));
+    update((d) => ({ ...d, layers: d.layers.map((l) => (ids.has(l.id) ? { ...l, visible: show } : l)) }));
+    setToast(show ? 'Tous les objets sont visibles' : 'Tous les objets sont cachés (Maj + œil les montre)');
+  };
+  /** Maj + verrou : tout verrouiller (si un objet est encore libre), sinon tout libérer. */
+  const toggleAllLocked = () => {
+    const objs = allObjects(doc);
+    if (!objs.length) return;
+    const lock = objs.some((l) => !l.locked);
+    const ids = new Set(objs.map((l) => l.id));
+    update((d) => ({ ...d, layers: d.layers.map((l) => (ids.has(l.id) ? { ...l, locked: lock } : l)) }));
+    setToast(lock ? 'Tous les objets sont verrouillés' : 'Tous les objets sont déverrouillés');
+  };
   const removeRef = useRef(removeSelection);
   removeRef.current = removeSelection;
   /**
@@ -3915,7 +3994,7 @@ export function App() {
     if (tool === 'stamp') return;
     el.style.backgroundImage = isComposite(tip) ? `url("data:image/svg+xml,${encodeURIComponent(tipHoverSvg(tip))}")` : '';
   };
-  const showHover = (e: React.PointerEvent) => {
+  const showHover = (e: RPointerEvent) => {
     const el = hoverRef.current;
     if (!el) return;
     const sel = doc.layers.find((l) => l.id === selected);
@@ -5212,7 +5291,7 @@ export function App() {
       const r = x.views?.find((v) => v.view === x.view)?.ratio;
       return { ...layer, ...x, id: uid(), w: r ? layer.h * r : layer.w };
     });
-    update((d) => ({ ...d, layers: [...d.layers, layer, ...more] }));
+    update((d) => seatLayers({ ...d, layers: [...d.layers, layer, ...more] }, [layer.id]));
     setSelected(layer.id);
     setBubble(null);
     if (kind === 'shape') {
@@ -5301,7 +5380,7 @@ export function App() {
     const m = Math.min(f.width, f.height);
     const maxW = (f.width / m) * 0.86;
     if (layer.w > maxW) [layer.w, layer.h] = [maxW, (maxW / layer.w) * layer.h];
-    update((d) => ({ ...d, layers: [...d.layers, layer] }));
+    update((d) => seatLayers({ ...d, layers: [...d.layers, layer] }, [layer.id]));
     setSelected(layer.id);
     // l'éditeur d'objet s'ouvre sur le contenu du texte
     setTool(lastEdit.current);
@@ -5903,6 +5982,10 @@ export function App() {
     if (charteOpen || palBar || layoutOpen) setAnimPanel(false);
     if (charteOpen || palBar) setLayoutOpen(false);
   }, [charteOpen, palBar, layoutOpen]);
+  // les onglets du bas s'excluent : ouvrir les attributs ou l'animation range la mise en page
+  useEffect(() => {
+    if (isEdit(tool) || animPanel) setLayoutOpen(false);
+  }, [isEdit(tool), animPanel]);
   const [palBlocks, setPalBlocks] = useState<ObjetEntry[]>([]);
   const [palFam, setPalFamRaw] = useState<'all' | Family>(() => readKey(FAM_KEY, ['all', ...FAMILIES], 'all'));
   const setPalFam = (f: 'all' | Family) => (setPalFamRaw(f), writeKey(FAM_KEY, f));
@@ -5974,6 +6057,8 @@ export function App() {
     update((d) => withLayoutRef(d, undefined));
     setToast('Sans gabarit : les objets restent où ils sont');
   };
+  /** Objets posés sous un gabarit : chacun prend tout de suite l'emplacement libre qu'il élit. */
+  const seatLayers = (d: Doc, ids: string[]) => (layoutG ? seatNew(d, ids, layoutG, layoutRef?.p, f, reperes.frame) : d);
   const setSlot = (id: string, role: ZoneRole | null) => {
     update((d) => assignSlot(d, id, role, layoutG, layoutRef?.p, f, reperes.frame));
     setToast(role ? `Emplacement : ${ROLE_NAMES[role]}` : 'Libre : le gabarit ne le range plus');
@@ -6459,27 +6544,31 @@ export function App() {
   /** Écran étroit, attributs ouverts : œil, verrou et squelette passent dans l'onglet Objet du panneau. */
   const objInPanel = isEdit(tool) && !!sel && sel.kind !== 'surface' && vp.w <= 540;
   /** Montrer ou cacher l'objet choisi : dans la barre d'édition du haut, à côté du squelette. */
-  const eyeBtn = sel && (
+  const allHidden = allObjects(doc).every((l) => !l.visible);
+  const allLocked = allObjects(doc).every((l) => l.locked);
+  const eyeBtn = (sel || docKeys) && (
     <button
-      className={`btn eye-btn ${sel.visible ? '' : 'on'}`}
-      aria-pressed={!sel.visible}
-      onClick={() => patchPicked({ visible: !sel.visible })}
-      title={sel.visible ? `Cacher « ${sel.name} »` : `Montrer « ${sel.name} » (caché)`}
-      aria-label={sel.visible ? 'Cacher' : 'Montrer'}
+      className={`btn eye-btn ${docKeys ? 'doc-alt' : sel && !sel.visible ? 'on' : ''}`}
+      aria-pressed={docKeys ? allHidden : !sel!.visible}
+      {...shiftTap('eye', (alt) => (alt ? toggleAllVisible() : sel && patchPicked({ visible: !sel.visible })))}
+      title={docKeys ? (allHidden ? 'Maj + œil : tout montrer' : 'Maj + œil : tout cacher') : sel!.visible ? `Cacher « ${sel!.name} »` : `Montrer « ${sel!.name} » (caché)`}
+      data-shift={allHidden ? 'tout montrer' : 'tout cacher'}
+      aria-label={docKeys ? (allHidden ? 'Tout montrer' : 'Tout cacher') : sel!.visible ? 'Cacher' : 'Montrer'}
     >
-      <Icon name={sel.visible ? 'eye' : 'eyeclosed'} />
+      <Icon name={docKeys ? (allHidden ? 'eye-all' : 'eyeclosed-all') : sel!.visible ? 'eye' : 'eyeclosed'} />
     </button>
   );
   /** Verrouiller ou libérer l'objet choisi : à côté de l'œil. Un essai de modification le fait clignoter. */
-  const lockBtn = sel && (
+  const lockBtn = (sel || docKeys) && (
     <button
-      className={`btn lock-btn ${sel.locked ? 'on' : ''} ${lockFx ? 'hit' : ''}`}
-      aria-pressed={!!sel.locked}
-      onClick={() => patchPicked({ locked: !sel.locked })}
-      title={sel.locked ? `Déverrouiller « ${sel.name} »` : `Verrouiller « ${sel.name} » : plus de modification`}
-      aria-label={sel.locked ? 'Déverrouiller' : 'Verrouiller'}
+      className={`btn lock-btn ${docKeys ? 'doc-alt' : sel?.locked ? 'on' : ''} ${lockFx ? 'hit' : ''}`}
+      aria-pressed={docKeys ? allLocked : !!sel!.locked}
+      {...shiftTap('lock', (alt) => (alt ? toggleAllLocked() : sel && patchPicked({ locked: !sel.locked })))}
+      title={docKeys ? (allLocked ? 'Maj + verrou : tout déverrouiller' : 'Maj + verrou : tout verrouiller') : sel!.locked ? `Déverrouiller « ${sel!.name} »` : `Verrouiller « ${sel!.name} » : plus de modification`}
+      data-shift={allLocked ? 'tout déverrouiller' : 'tout verrouiller'}
+      aria-label={docKeys ? (allLocked ? 'Tout déverrouiller' : 'Tout verrouiller') : sel!.locked ? 'Déverrouiller' : 'Verrouiller'}
     >
-      <Icon name={sel.locked ? 'lock' : 'unlock'} />
+      <Icon name={docKeys ? (allLocked ? 'unlock-all' : 'lock-all') : sel!.locked ? 'lock' : 'unlock'} />
     </button>
   );
   const startGuide = () => {
@@ -6729,7 +6818,8 @@ export function App() {
               <button
                 ref={dupRef}
                 className={`btn dup-drop ${dupHot ? 'hot' : ''} ${live.current.kind === 'move' ? 'armed' : ''} ${docKeys ? 'doc-alt' : ''} ${bubble === 'doc-copy' ? 'on' : ''}`}
-                onClick={() => (docKeys ? setBubble(bubble === 'doc-copy' ? null : 'doc-copy') : duplicate())}
+                {...shiftTap('dup', (alt) => (alt ? setBubble(bubble === 'doc-copy' ? null : 'doc-copy') : duplicate()))}
+                data-shift="copier la composition dans la campagne"
                 disabled={docKeys ? !project || !online : (!sel || sel.kind === 'surface') && live.current.kind !== 'move'}
                 title={docKeys ? 'Maj + Dupliquer : copier toute la composition dans sa campagne' : "Dupliquer : touche pour l'élément choisi, ou glisse un élément dessus (avec Maj : toute la composition)"}
                 aria-label={docKeys ? 'Copier la composition' : 'Dupliquer'}
@@ -6739,7 +6829,8 @@ export function App() {
               <button
                 ref={trashRef}
                 className={`btn trash ${trashHot ? 'hot' : ''} ${live.current.kind === 'move' ? 'armed' : ''} ${docKeys ? 'doc-alt' : ''} ${bubble === 'doc-reset' ? 'on' : ''}`}
-                onClick={() => (docKeys ? setBubble(bubble === 'doc-reset' ? null : 'doc-reset') : removeSelection())}
+                {...shiftTap('trash', (alt) => (alt ? setBubble(bubble === 'doc-reset' ? null : 'doc-reset') : removeSelection()))}
+                data-shift="réinitialiser tout le document"
                 disabled={docKeys ? false : (!sel || sel.kind === 'surface') && live.current.kind !== 'move'}
                 title={docKeys ? 'Maj + Corbeille : réinitialiser tout le document' : sel && sel.kind !== 'surface' ? `Corbeille : touche pour supprimer « ${sel.name} », ou glisse un élément dessus (avec Maj : tout le document)` : 'Corbeille : choisis un élément, ou glisse-le dessus (avec Maj : tout le document)'}
                 aria-label={docKeys ? 'Réinitialiser le document' : 'Corbeille'}
@@ -6790,6 +6881,7 @@ export function App() {
                           setPicking(false);
                           setPalBar(false);
                           setCharteOpen(false);
+                          setAnimPanel(false);
                           // depuis les attributs : on les ferme pour montrer la page et ses emplacements
                           if (isEdit(tool)) return (setTool('move'), setLayoutOpen(true));
                           setLayoutOpen((o) => !o);
@@ -7059,8 +7151,9 @@ export function App() {
           {legends && (
             <div className="legend-layer" aria-hidden="true">
               {legends.map((t, i) => (
-                <span key={i} className={`legend-tag ${t.side}`} style={{ left: t.x, top: t.y }}>
+                <span key={i} className={`legend-tag ${t.side}`} style={{ left: t.x, top: t.y, ['--drop' as string]: `${t.drop ?? 0}px` }}>
                   {t.text}
+                  {t.shift && <em>Maj : {t.shift}</em>}
                 </span>
               ))}
             </div>
@@ -7269,6 +7362,7 @@ export function App() {
                 if (isEdit(tool)) leaveTool();
                 setPalBar(false);
                 setCharteOpen(false);
+                setLayoutOpen(false);
                 setAnimPanel(true);
               }}
               aria-expanded={animPanel}
@@ -7279,6 +7373,27 @@ export function App() {
                 <rect x="3" y="5" width="18" height="14" rx="2.5" />
                 <path d="M3 9h18M3 15h18M7.5 5v4M12 5v4M16.5 5v4M7.5 15v4M12 15v4M16.5 15v4" />
               </svg>
+            </button>
+          )}
+          {/* onglet racine Mise en page, après l'animation : le gabarit de la publication, ses réglages et ses emplacements */}
+          {!space && (
+            <button
+              className={`lay-pull ${layoutOpen ? 'open' : ''} ${pullAt ? 'up' : ''}`}
+              style={{ bottom: pullAt }}
+              onClick={() => {
+                if (layoutOpen) return setLayoutOpen(false);
+                if (isEdit(tool)) setTool('move');
+                setPalBar(false);
+                setCharteOpen(false);
+                setPicking(false);
+                setAnimPanel(false);
+                setLayoutOpen(true);
+              }}
+              aria-expanded={layoutOpen}
+              aria-label="Mise en page"
+              title={layoutOpen ? 'Ranger la mise en page' : layoutG ? `Mise en page : ${layoutG.name}` : 'Mise en page'}
+            >
+              <LayoutIcon />
             </button>
           )}
           {/* charte : tiroir du bas ; avec les attributs ouverts, une rangée de bulles posée au-dessus d'eux (on glisse de l'une aux autres) */}
@@ -8190,14 +8305,14 @@ export function App() {
                   <p>
                     Réinitialiser tout le document ? {doc.targets && doc.targets.length > 1 ? `Les ${doc.targets.length} publications repartent` : 'La page repart'} d’une page vierge ; formats, marges et palette restent. « Annuler » le rétablit.
                   </p>
-                  <button className="row danger" onClick={resetDocument}>
+                  <button className="row danger" {...shiftTap('reset', () => resetDocument())}>
                     <Icon name="doc-reset" /> Réinitialiser le document
                   </button>
                 </>
               ) : (
                 <>
                   <p>Copier toute la composition{project ? ` « ${project.title} »` : ''}, avec ses publications, dans sa campagne ?</p>
-                  <button className="row primary" onClick={() => void copyDocument()}>
+                  <button className="row primary" {...shiftTap('copy', () => void copyDocument())}>
                     <Icon name="doc-copy" /> Créer la copie
                   </button>
                 </>
@@ -8307,6 +8422,15 @@ export function App() {
                 current={currentPub}
                 activity={activity}
                 onApply={applyPublication}
+                layout={{
+                  all: gabarits,
+                  current: layoutG?.id,
+                  onPick: (id) => {
+                    const g = gabarits.find((x) => x.id === id);
+                    if (g) applyLayout(g, undefined);
+                    else clearLayout();
+                  },
+                }}
                 guides={
                   <div className="pub-guides">
                     <button className="ab-link" onClick={() => setBubble('prefs')} title="Repères (½ ⅓, φ, ✕), densité et points d'accroche : un réglage global, le même pour tous les documents, dans les Préférences">
@@ -8811,7 +8935,7 @@ export function App() {
 function Dial({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const last = useRef(0);
-  const set = (e: React.PointerEvent) => {
+  const set = (e: RPointerEvent) => {
     const r = ref.current!.getBoundingClientRect();
     let a = Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) + Math.PI / 2;
     if (a > Math.PI) a -= 2 * Math.PI;
@@ -8848,7 +8972,7 @@ function Dial({ label, value, onChange }: { label: string; value: number; onChan
 function LevelRail({ len, value, onChange, onStart }: { len: number; value: number; onChange: (v: number) => void; onStart: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [on, setOn] = useState(false);
-  const set = (e: React.PointerEvent) => {
+  const set = (e: RPointerEvent) => {
     const r = ref.current!.getBoundingClientRect();
     // les bornes sont à 8 px des bouts : le curseur s'y arrête
     let v = Math.max(0, Math.min(1, 1 - (e.clientY - r.top - 8) / (r.height - 16)));
@@ -8891,7 +9015,7 @@ function LevelRail({ len, value, onChange, onStart }: { len: number; value: numb
 
 function VSlider({ label, value, onChange, center, onActive }: { label: string; value: number; onChange: (v: number) => void; center?: boolean; onActive?: (on: boolean) => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  const set = (e: React.PointerEvent) => {
+  const set = (e: RPointerEvent) => {
     const r = ref.current!.getBoundingClientRect();
     let v = Math.max(0, Math.min(1, 1 - (e.clientY - r.top) / r.height));
     // curseur à deux sens : le neutre aimante le doigt
@@ -9272,7 +9396,7 @@ function LampPanel({
   const ph = pw / ar;
   const ox = (W - pw) / 2;
   const oy = (H - ph) / 2;
-  const set = (e: React.PointerEvent) => {
+  const set = (e: RPointerEvent) => {
     const r = ref.current!.getBoundingClientRect();
     const x = ((e.clientX - r.left) / r.width) * W;
     const y = ((e.clientY - r.top) / r.height) * H;
