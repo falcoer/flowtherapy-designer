@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { gabaritsFor, type Gabarit } from '@ftd/core';
+import { LayoutIcon } from './gabarits-ui';
 import { exportSize, FORMATS, formatOf, guideColor, type Margins, type Target } from './model';
 import { palettesOf, type ActivityProfile, type Channel, type Palette } from './server';
 import { channelsOf, framesOf, formatsFor, paletteFor, paletteGuides, targetKey, targetLabel } from './targets';
@@ -199,6 +201,8 @@ export function PublicationsPanel(p: {
   onApply: (t: Target) => void;
   /** repères de positionnement de la publication courante (type, densité, points d'accroche) */
   guides?: ReactNode;
+  /** mise en page : les gabarits du format, celui de la publication (vide : aucun), et le choix qui range aussitôt */
+  layout?: { all: Gabarit[]; current?: string; onPick: (id: string) => void };
 }) {
   const channels = channelsOf(p.activity);
   const cfg = p.current;
@@ -233,6 +237,18 @@ export function PublicationsPanel(p: {
           <span>Format</span>
           <Combo text label="Format" value={cfg.format} onChange={(id) => set({ format: id, width: undefined, margins: undefined, zone: undefined })} options={(ch ? formatsFor(ch) : FORMATS).map((x) => ({ id: x.id, icon: <FmtGlyph id={x.id} />, label: x.title }))} />
         </div>
+        {p.layout && (
+          <div className="pub-field">
+            <span>Mise en page</span>
+            <Combo
+              text
+              label="Mise en page"
+              value={p.layout.current ?? ''}
+              onChange={p.layout.onPick}
+              options={[{ id: '', icon: <span className="gb-none-sm">∅</span>, label: 'Aucune' }, ...gabaritsFor(p.layout.all, f).map((g) => ({ id: g.id, icon: <LayoutIcon />, label: g.name }))]}
+            />
+          </div>
+        )}
         <label className="pub-field">
           <span>Résolution</span>
           <span className="pub-res">

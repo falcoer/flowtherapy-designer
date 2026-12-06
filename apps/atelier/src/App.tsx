@@ -153,8 +153,8 @@ import {
   tracePath,
 } from './scene';
 import { ramifyHit } from './ramify';
-import { LayoutDrawer, applyGabarit, assignSlot, drawZones, itemsOf, layoutOf, slotChoices, withLayoutRef, zoneAt } from './gabarits-ui';
-import { SEED_GABARITS, SINGLE_ROLES, guessRoles, ROLE_NAMES, type Gabarit, type GabaritParams, type ZoneRole } from '@ftd/core';
+import { LayoutDrawer, LayoutIcon, applyGabarit, assignSlot, drawZones, itemsOf, layoutOf, seatNew, slotChoices, withLayoutRef, zoneAt } from './gabarits-ui';
+import { SEED_GABARITS, SINGLE_ROLES, gabaritsFor, guessRoles, ROLE_NAMES, type Gabarit, type GabaritParams, type ZoneRole } from '@ftd/core';
 
 /** Taille d'un choix dans le barillet du pad Objet. */
 const PAD_ITEM = 44;
@@ -859,7 +859,13 @@ export function App() {
       const lay = t.layout ?? layoutOf(d);
       const t2 = lay ? { ...t, layout: lay } : { ...t };
       const targets = d.targets?.length ? d.targets.map((x, j) => (j === cur ? t2 : x)) : [t2];
-      return { ...held, targets, target: cur };
+      const out = { ...held, targets, target: cur };
+      // nouveau format sous un gabarit : les objets reprennent leur place (même gabarit si la famille ne change pas, sinon le premier de la nouvelle)
+      if (!lay || d.formatId === t.format) return out;
+      const nf = formatOf(t.format);
+      const fam = gabaritsFor(gabarits, nf);
+      const g = fam.find((x) => x.id === lay.id) ?? fam[0];
+      return g ? applyGabarit(out, g, g.id === lay.id ? lay.p : undefined, nf, reperes.frame) : withLayoutRef(out, undefined);
     });
   };
   /** Titre de la publication affichée (vide : réseau · format). */
@@ -5082,7 +5088,7 @@ export function App() {
       const r = x.views?.find((v) => v.view === x.view)?.ratio;
       return { ...layer, ...x, id: uid(), w: r ? layer.h * r : layer.w };
     });
-    update((d) => ({ ...d, layers: [...d.layers, layer, ...more] }));
+    update((d) => seatLayers({ ...d, layers: [...d.layers, layer, ...more] }, [layer.id]));
     setSelected(layer.id);
     setBubble(null);
     if (kind === 'shape') {
@@ -5171,7 +5177,7 @@ export function App() {
     const m = Math.min(f.width, f.height);
     const maxW = (f.width / m) * 0.86;
     if (layer.w > maxW) [layer.w, layer.h] = [maxW, (maxW / layer.w) * layer.h];
-    update((d) => ({ ...d, layers: [...d.layers, layer] }));
+    update((d) => seatLayers({ ...d, layers: [...d.layers, layer] }, [layer.id]));
     setSelected(layer.id);
     // l'éditeur d'objet s'ouvre sur le contenu du texte
     setTool(lastEdit.current);
@@ -5773,6 +5779,10 @@ export function App() {
     if (charteOpen || palBar || layoutOpen) setAnimPanel(false);
     if (charteOpen || palBar) setLayoutOpen(false);
   }, [charteOpen, palBar, layoutOpen]);
+  // les onglets du bas s'excluent : ouvrir les attributs ou l'animation range la mise en page
+  useEffect(() => {
+    if (isEdit(tool) || animPanel) setLayoutOpen(false);
+  }, [isEdit(tool), animPanel]);
   const [palBlocks, setPalBlocks] = useState<ObjetEntry[]>([]);
   const [palFam, setPalFamRaw] = useState<'all' | Family>(() => readKey(FAM_KEY, ['all', ...FAMILIES], 'all'));
   const setPalFam = (f: 'all' | Family) => (setPalFamRaw(f), writeKey(FAM_KEY, f));
@@ -5844,6 +5854,8 @@ export function App() {
     update((d) => withLayoutRef(d, undefined));
     setToast('Sans gabarit : les objets restent où ils sont');
   };
+  /** Objets posés sous un gabarit : chacun prend tout de suite l'emplacement libre qu'il élit. */
+  const seatLayers = (d: Doc, ids: string[]) => (layoutG ? seatNew(d, ids, layoutG, layoutRef?.p, f, reperes.frame) : d);
   const setSlot = (id: string, role: ZoneRole | null) => {
     update((d) => assignSlot(d, id, role, layoutG, layoutRef?.p, f, reperes.frame));
     setToast(role ? `Emplacement : ${ROLE_NAMES[role]}` : 'Libre : le gabarit ne le range plus');
@@ -6660,6 +6672,7 @@ export function App() {
                           setPicking(false);
                           setPalBar(false);
                           setCharteOpen(false);
+                          setAnimPanel(false);
                           // depuis les attributs : on les ferme pour montrer la page et ses emplacements
                           if (isEdit(tool)) return (setTool('move'), setLayoutOpen(true));
                           setLayoutOpen((o) => !o);
@@ -7133,6 +7146,7 @@ export function App() {
                 if (isEdit(tool)) leaveTool();
                 setPalBar(false);
                 setCharteOpen(false);
+                setLayoutOpen(false);
                 setAnimPanel(true);
               }}
               aria-expanded={animPanel}
@@ -7143,6 +7157,27 @@ export function App() {
                 <rect x="3" y="5" width="18" height="14" rx="2.5" />
                 <path d="M3 9h18M3 15h18M7.5 5v4M12 5v4M16.5 5v4M7.5 15v4M12 15v4M16.5 15v4" />
               </svg>
+            </button>
+          )}
+          {/* onglet racine Mise en page, après l'animation : le gabarit de la publication, ses réglages et ses emplacements */}
+          {!space && (
+            <button
+              className={`lay-pull ${layoutOpen ? 'open' : ''} ${pullAt ? 'up' : ''}`}
+              style={{ bottom: pullAt }}
+              onClick={() => {
+                if (layoutOpen) return setLayoutOpen(false);
+                if (isEdit(tool)) setTool('move');
+                setPalBar(false);
+                setCharteOpen(false);
+                setPicking(false);
+                setAnimPanel(false);
+                setLayoutOpen(true);
+              }}
+              aria-expanded={layoutOpen}
+              aria-label="Mise en page"
+              title={layoutOpen ? 'Ranger la mise en page' : layoutG ? `Mise en page : ${layoutG.name}` : 'Mise en page'}
+            >
+              <LayoutIcon />
             </button>
           )}
           {/* charte : tiroir du bas ; avec les attributs ouverts, une rangée de bulles posée au-dessus d'eux (on glisse de l'une aux autres) */}
@@ -8175,6 +8210,15 @@ export function App() {
                 current={currentPub}
                 activity={activity}
                 onApply={applyPublication}
+                layout={{
+                  all: gabarits,
+                  current: layoutG?.id,
+                  onPick: (id) => {
+                    const g = gabarits.find((x) => x.id === id);
+                    if (g) applyLayout(g, undefined);
+                    else clearLayout();
+                  },
+                }}
                 guides={
                   <div className="pub-guides">
                     <button className="ab-link" onClick={() => setBubble('prefs')} title="Repères (½ ⅓, φ, ✕), densité et points d'accroche : un réglage global, le même pour tous les documents, dans les Préférences">

@@ -3509,13 +3509,15 @@ input.sp-editor-name:hover, input.sp-editor-name:focus { border-bottom-color: va
  * d'accueil seulement quand ils sont au bas de l'écran ; posés sur un panneau (.up), plus de marge. Avant, l'onglet
  * Palette gardait cette marge (34 px sur iPhone) quand le panneau des attributs était ouvert et dépassait.
  */
-.attr-pull, .pal-pull, .anim-pull { position: absolute; left: 50%; z-index: 13; width: 72px; height: calc(32px + env(safe-area-inset-bottom, 0px)); padding: 0 0 env(safe-area-inset-bottom, 0px); border: 0; border-radius: 14px 14px 0 0; background: var(--chrome-solid); color: var(--muted); box-shadow: 0 -2px 10px rgba(0,0,0,0.12); }
-.attr-pull.up, .pal-pull.up, .anim-pull.up { height: 32px; padding-bottom: 0; }
-.attr-pull.open, .pal-pull.open, .anim-pull.open { color: var(--accent); box-shadow: none; }
-.attr-pull:hover, .pal-pull:hover, .anim-pull:hover { color: var(--accent); }
-.attr-pull { transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
-/* onglet Animation : à droite de celui des attributs, comme la Palette à sa gauche */
-.anim-pull { transform: translateX(calc(-50% + 80px)); display: grid; place-items: center; }
+.attr-pull, .pal-pull, .anim-pull, .lay-pull { position: absolute; left: 50%; z-index: 13; width: 72px; height: calc(32px + env(safe-area-inset-bottom, 0px)); padding: 0 0 env(safe-area-inset-bottom, 0px); border: 0; border-radius: 14px 14px 0 0; background: var(--chrome-solid); color: var(--muted); box-shadow: 0 -2px 10px rgba(0,0,0,0.12); }
+.attr-pull.up, .pal-pull.up, .anim-pull.up, .lay-pull.up { height: 32px; padding-bottom: 0; }
+.attr-pull.open, .pal-pull.open, .anim-pull.open, .lay-pull.open { color: var(--accent); box-shadow: none; }
+.attr-pull:hover, .pal-pull:hover, .anim-pull:hover, .lay-pull:hover { color: var(--accent); }
+.attr-pull { transform: translateX(calc(-50% - 40px)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* quatre onglets centrés ensemble : Palette, Attributs, Animation, Mise en page */
+.anim-pull { transform: translateX(calc(-50% + 40px)); display: grid; place-items: center; }
+.lay-pull { transform: translateX(calc(-50% + 120px)); display: grid; place-items: center; }
+.lay-pull .gb-crumb-icon { width: 20px; height: 22px; }
 .attr-pull .attr-grip { width: 30px; height: 3px; border-radius: 2px; background: currentColor; opacity: 0.6; }
 /* rappel d'une forme reconnue : flotte au-dessus du panneau des attributs, sans le décaler */
 .recog-tip { position: absolute; left: 50%; transform: translateX(-50%); z-index: 13; width: max-content; max-width: min(560px, calc(100vw - 32px)); display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 12px; background: var(--chrome-solid); box-shadow: 0 2px 12px rgba(0,0,0,0.14), inset 0 0 0 1px var(--accent-soft); animation: pop 0.14s ease-out; }
@@ -3921,7 +3923,7 @@ body[data-charte-drag='textStyle'] [data-charte-kind='textStyle'] { box-shadow: 
 .pb-fam { flex: none; border: 0; background: none; color: var(--muted); font-size: 12px; padding: 3px 8px; border-radius: 10px; white-space: nowrap; }
 .pb-fam.on { background: var(--line); color: inherit; font-weight: 600; }
 /* onglet Palette : à gauche de celui des attributs, même allure */
-.pal-pull { transform: translateX(calc(-50% - 80px)); display: grid; place-items: center; }
+.pal-pull { transform: translateX(calc(-50% - 120px)); display: grid; place-items: center; }
 .pb-charte { flex: none; display: inline-flex; align-items: center; gap: 5px; }
 .pal-bar .ap-close { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 0; background: var(--line); color: var(--muted); font-size: 18px; line-height: 1; }
 .pb-row { padding: 4px 2px 2px; }
@@ -4006,12 +4008,17 @@ body[data-charte-drag='textStyle'] [data-charte-kind='textStyle'] { box-shadow: 
 .gb-item.on { background: var(--line); color: var(--text, inherit); font-weight: 600; box-shadow: 0 0 0 1.5px currentColor; }
 .gb-thumb { display: block; color: inherit; }
 .gb-none { width: 40px; height: 64px; display: grid; place-items: center; border: 1px dashed currentColor; border-radius: 3px; font-size: 18px; opacity: 0.6; }
+.gb-none-sm { display: inline-grid; place-items: center; width: 18px; height: 20px; border: 1px dashed currentColor; border-radius: 3px; font-size: 12px; opacity: 0.6; }
 .gb-params { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .gb-range { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .gb-range input { width: 110px; }
 .gb-new { color: #c2410c; }
 .ap-pane .ap-generic .ap-attrs .cp-row.ap-slot { grid-template-columns: auto minmax(110px, 1fr); gap: 8px; }
 .ap-pane .ap-generic .ap-attrs .cp-row.ap-slot select { appearance: auto; min-width: 0; width: 100%; height: 28px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--chrome-solid); color: var(--ink); font: inherit; font-size: 13px; box-shadow: none; }
+/* rédaction des campagnes : la zone d'écriture à pastilles prend la place du textarea */
+.sp-editor-area.fa { padding: 0; min-height: 0; resize: none; }
+.sp-editor-area .fa-edit { min-height: 190px; max-height: 60vh; padding: 6px 16px 14px; font-size: 15px; line-height: 1.6; }
+.sp-editor-area .fa-adds { padding: 0 12px 10px; }
 
 /* éventail à deux niveaux trop large pour l'espace entre les barres (téléphone) : une famille à la fois,
    ses titres en bande qui défile au-dessus ; glisser les outils passe à la famille voisine */
