@@ -113,8 +113,8 @@ import { MarkLegend } from './marks-ui';
 import { noteRender, RenderStats, setStatsPref, statsPref } from './render-stats';
 import type { MultiPolygon } from 'polygon-clipping';
 import { advance, burntAlpha, burntShare, CONSUME_SIZE, fan, guardDisc, guardMask, holdMask, ignite, makeField, paintPreview, sweep, type ConsumeField, type Press } from './consume';
-import { peopleMask, preparePeople } from './people';
-import { maskImage, segmentSubject, setSubjectImage, SUBJECT_SIZE, subjectGeom, type SubjectCrop, type SubjectMask, type SubjectStroke } from './subject';
+import { peopleMask, peopleReady, preparePeople } from './people';
+import { segmentSubject, setSubjectImage, SUBJECT_SIZE, subjectGeom } from './subject';
 import {
   borderOut,
   drawLampTint,
@@ -1686,25 +1686,6 @@ export function App() {
   const [magnet, setMagnet] = useState(true);
   /** Ciseaux : le morceau se détache. Scalpel : il reste en place, lié à son objet. */
   const [blade, setBlade] = useState<'scissors' | 'scalpel'>('scissors');
-  /** Découper › Sujet : toucher le sujet d'une image pour le détourer (MediaPipe, dans le navigateur). */
-  const [subjectOn, setSubjectOn] = useState(false);
-  /** Sujet : les traits retirent au lieu d'ajouter. */
-  const [subjectErase, setSubjectErase] = useState(false);
-  const subject = useRef<{
-    /** Couche analysée, recadrage de l'analyse et zone tracée (coordonnées de la couche). */
-    layer: string;
-    crop: SubjectCrop;
-    zone: Pt[] | null;
-    state: 'busy' | 'ready' | 'error';
-    error?: string;
-    strokes: SubjectStroke[];
-    mask: SubjectMask | null;
-    img: HTMLCanvasElement | null;
-    geom: MultiPolygon | null;
-    /** Un décodage est en cours ; `again` : les traits ont changé depuis. */
-    running?: boolean;
-    again?: boolean;
-  } | null>(null);
   /** Couper › Consumer : la flamme retire le fond par pressions ; Protéger trace ce qu'il faut garder. */
   const [consumeOn, setConsumeOn] = useState(false);
   const [consumeGuard, setConsumeGuard] = useState(false);
@@ -2129,7 +2110,7 @@ export function App() {
     }, 220);
   };
   const live = useRef<{
-    kind: 'paint' | 'cut' | 'subject' | 'consume' | 'move' | 'resize' | 'rotate' | 'pivot' | 'view' | 'swash' | 'mold' | 'bump' | 'sketch' | null;
+    kind: 'paint' | 'cut' | 'consume' | 'move' | 'resize' | 'rotate' | 'pivot' | 'view' | 'swash' | 'mold' | 'bump' | 'sketch' | null;
     /** Relief en cours de sculpture : hauteurs de travail et dernière touche (pixels de la carte). */
     bump?: { w: number; h: number; H: Float32Array; at: [number, number]; level?: number };
     /** Outil Modeler : découpe de départ et découpe d'origine, en pixels de travail. */
@@ -2748,7 +2729,7 @@ export function App() {
     }
     // contours détectés dans l'image sélectionnée : pointillés en couleur complémentaire
     // masqués pendant un déplacement ou un geste de vue : seulement pour découper
-    if (tool === 'cut' && magnet && !consumeOn && !subject.current && sel && (L.kind === null || L.kind === 'cut')) {
+    if (tool === 'cut' && magnet && !consumeOn && sel && (L.kind === null || L.kind === 'cut')) {
       const m = edgesFor(sel);
       if (m) {
         const b = layerBox(sel, f);
@@ -2781,72 +2762,6 @@ export function App() {
         ctx.globalCompositeOperation = 'difference';
         ctx.globalAlpha = 0.85;
         ctx.drawImage(o, 0, 0);
-        ctx.restore();
-      }
-    }
-    // Sujet : le sujet trouvé teinté, son contour en pointillés, les traits posés
-    const S = subject.current;
-    if (tool === 'cut' && subjectOn && S && sel && S.layer === sel.id) {
-      if (S.img) {
-        ctx.save();
-        ctx.clip(maskPath2D(sel, f), 'evenodd');
-        const M = layerMatrix(sel, f);
-        ctx.transform(M.a, M.b, M.c, M.d, M.e, M.f);
-        ctx.globalAlpha = 0.38;
-        ctx.drawImage(S.img, S.crop.u0, S.crop.v0, S.crop.u1 - S.crop.u0, S.crop.v1 - S.crop.v0);
-        ctx.restore();
-      }
-      if (S.geom?.length) {
-        const path = new Path2D();
-        for (const ring of ringsOfGeom(S.geom))
-          ring.forEach((q, i) => {
-            const P = localToPage(sel, f, q.x, q.y);
-            if (i) path.lineTo(P.x, P.y);
-            else path.moveTo(P.x, P.y);
-          });
-        ctx.save();
-        ctx.lineWidth = 3 * px;
-        ctx.strokeStyle = '#ffffff';
-        ctx.stroke(path);
-        ctx.lineWidth = 1.6 * px;
-        ctx.setLineDash([6 * px, 4 * px]);
-        ctx.strokeStyle = '#7a5cff';
-        ctx.stroke(path);
-        ctx.restore();
-      }
-      // zone tracée : pointillés fins
-      if (S.zone) {
-        ctx.save();
-        ctx.lineWidth = 1.2 * px;
-        ctx.setLineDash([4 * px, 4 * px]);
-        ctx.strokeStyle = 'rgba(29,27,34,0.7)';
-        ctx.beginPath();
-        S.zone.forEach((q, i) => {
-          const P = localToPage(sel, f, q.x, q.y);
-          if (i) ctx.lineTo(P.x, P.y);
-          else ctx.moveTo(P.x, P.y);
-        });
-        ctx.closePath();
-        ctx.stroke();
-        ctx.restore();
-      }
-      // vert pour ajouter, rouge pour retirer
-      for (const st of S.strokes) {
-        if (st.mode === 'zone') continue;
-        ctx.save();
-        ctx.strokeStyle = ctx.fillStyle = st.mode === 'add' ? 'rgba(46,170,90,0.9)' : 'rgba(220,60,60,0.9)';
-        ctx.lineWidth = 3 * px;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        const pts = st.pts.map((q) => localToPage(sel, f, q.x, q.y));
-        ctx.beginPath();
-        if (pts.length === 1) {
-          ctx.arc(pts[0]!.x, pts[0]!.y, 4 * px, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
-          ctx.stroke();
-        }
         ctx.restore();
       }
     }
@@ -2905,23 +2820,6 @@ export function App() {
       ctx.strokeStyle = L.gest || gestMenuRef.current ? 'rgba(122,92,255,0.95)' : 'rgba(29,27,34,0.55)';
       ctx.beginPath();
       sketch.current.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
-      ctx.stroke();
-      ctx.restore();
-    }
-    if (L.kind === 'subject' && L.lasso) {
-      ctx.save();
-      ctx.strokeStyle = subjectErase ? 'rgba(220,60,60,0.9)' : 'rgba(46,170,90,0.9)';
-      ctx.fillStyle = 'rgba(122,92,255,0.08)';
-      if (L.lasso.length > 2) {
-        ctx.beginPath();
-        L.lasso.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
-        ctx.fill();
-      }
-      ctx.lineWidth = 3 * px;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      L.lasso.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
       ctx.stroke();
       ctx.restore();
     }
@@ -3808,12 +3706,6 @@ export function App() {
       consumeDown(p, e);
       return;
     }
-    if (t === 'cut' && subjectOn && subject.current) {
-      // sujet en cours d'ajustement : un toucher ou un trait ajoute ou retire, un nouveau contour refait la zone
-      live.current = { kind: 'subject', lasso: [p] };
-      redraw();
-      return;
-    }
     if (t === 'cut') {
       // lignes magnétiques : contours des couches visibles et bords du format
       const grid = magnet && sel ? edgeGrid(sel) : null;
@@ -4248,10 +4140,6 @@ export function App() {
       redraw();
     } else if (L.kind === 'consume') {
       consumeMove(toPage(e.clientX, e.clientY), e);
-    } else if (L.kind === 'subject' && L.lasso) {
-      const events = (e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent]) as PointerEvent[];
-      for (const ev of events) L.lasso.push(toPage(ev.clientX, ev.clientY));
-      redraw();
     } else if (L.kind === 'cut' && L.shaped) {
       // forme reconnue : elle reste telle quelle jusqu'au lâcher
     } else if (L.kind === 'cut' && L.lasso && L.lineAt !== undefined) {
@@ -4570,11 +4458,6 @@ export function App() {
       consumeUp();
       return;
     }
-    if (L.kind === 'subject' && L.lasso) {
-      live.current = { kind: null };
-      subjectGesture(L.lasso);
-      return;
-    }
     if (L.kind === 'sketch') {
       live.current = { kind: null };
       stopPaintStill();
@@ -4699,166 +4582,6 @@ export function App() {
     if (mapCache.current?.key !== mk) mapCache.current = { key: mk, m: edgeMap(analysisCache.current.a, edgeMode, edgeThreshold, edgeSmooth) };
     return mapCache.current.m;
   };
-  // --- Découper › Sujet : détourage par le modèle Magic Touch ---
-  /**
-   * Analyse une couche, recadrée sur `crop` (coordonnées de la couche) : le modèle ne
-   * se charge qu'à ce moment-là, au premier geste en mode Sujet.
-   */
-  const startSubject = (l: Layer, crop: SubjectCrop, zone: Pt[] | null, first: SubjectStroke[]) => {
-    if (l.kind === 'photo' && l.src && !imageFor(l.src, redraw)) return;
-    const b = layerBox(l, f);
-    const [cw, ch] = [b.w * (crop.u1 - crop.u0), b.h * (crop.v1 - crop.v0)];
-    const k = SUBJECT_SIZE / Math.max(cw, ch);
-    const c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round(cw * k));
-    c.height = Math.max(1, Math.round(ch * k));
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, c.width, c.height);
-    ctx.setTransform(k, 0, 0, k, -(b.cx - b.w / 2 + crop.u0 * b.w) * k, -(b.cy - b.h / 2 + crop.v0 * b.h) * k);
-    // la photo entière, à plat : le modèle voit tout le contexte, même hors de la découpe
-    const flat: Layer = { ...l, height: 0, bevel: 0, border: undefined, hollow: undefined, invert: undefined, rot: 0, visible: true, ...(l.kind === 'photo' ? { cut: undefined, molded: undefined } : {}) };
-    drawLayers(ctx, { ...doc, layers: [flat] }, f, { scale: k, onImage: redraw });
-    const S: NonNullable<typeof subject.current> = { layer: l.id, crop, zone, state: 'busy', strokes: first, mask: null, img: null, geom: null };
-    subject.current = S;
-    redraw();
-    setSubjectImage(c)
-      .then(() => {
-        if (subject.current !== S) return;
-        S.state = 'ready';
-        runSubject();
-      })
-      .catch((e) => {
-        if (subject.current !== S) return;
-        S.state = 'error';
-        S.error = e instanceof Error ? e.message : String(e);
-        redraw();
-      });
-  };
-  /** Décode les traits en cours ; un seul décodage à la fois, le dernier état des traits gagne. */
-  const runSubject = () => {
-    const S = subject.current;
-    if (!S || S.state !== 'ready') return;
-    if (S.running) {
-      S.again = true;
-      return;
-    }
-    S.running = true;
-    S.again = false;
-    const { u0, v0, u1, v1 } = S.crop;
-    // traits en coordonnées de l'image analysée (le recadrage)
-    const strokes = S.strokes.map((x) => ({ ...x, pts: x.pts.map((q) => ({ x: (q.x - u0) / (u1 - u0), y: (q.y - v0) / (v1 - v0) })) }));
-    segmentSubject(strokes)
-      .then((m) => {
-        if (subject.current !== S) return;
-        const l = doc.layers.find((x) => x.id === S.layer);
-        S.mask = m;
-        S.img = m ? maskImage(m, [122, 92, 255]) : null;
-        if (m && l) {
-          // la découpe suit le contour du modèle (dans la forme de la couche), même là où il
-          // déborde du tracé ; on ne garde que les morceaux que le tracé touche
-          const g = subjectGeom(m, localRings(l), S.crop);
-          const zone = S.zone;
-          S.geom = zone ? g.filter((poly) => geomArea(intersect(ringsOfGeom([poly]), [zone])) > 0) : g;
-        } else S.geom = null;
-        // après le tracé, la lame déjà choisie coupe tout de suite (Annuler, en haut, revient en arrière)
-        if (S.zone && S.strokes.length === 1) {
-          if (S.geom?.length) detachSubject(blade);
-          else {
-            subject.current = null;
-            setToast('Aucun sujet trouvé dans ce tracé : rien n’est coupé');
-          }
-        }
-      })
-      .catch((e) => {
-        if (subject.current !== S) return;
-        setToast(`Détourage impossible : ${e instanceof Error ? e.message : e}`);
-      })
-      .finally(() => {
-        S.running = false;
-        if (S.again && subject.current === S) runSubject();
-        redraw();
-      });
-  };
-  /** Contour fermé (coordonnées de la couche) : le sujet est cherché dans cette zone, sur une analyse recadrée. */
-  const subjectZone = (l: Layer, line: Pt[]) => {
-    const zone = simplifyRing(line, 0.002);
-    const us = zone.map((q) => q.x);
-    const vs = zone.map((q) => q.y);
-    // large marge : le sujet peut déborder du tracé, la découpe suivra le modèle
-    const [mu, mv] = [(Math.max(...us) - Math.min(...us)) * 0.5, (Math.max(...vs) - Math.min(...vs)) * 0.5];
-    const crop = {
-      u0: Math.max(0, Math.min(...us) - mu),
-      v0: Math.max(0, Math.min(...vs) - mv),
-      u1: Math.min(1, Math.max(...us) + mu),
-      v1: Math.min(1, Math.max(...vs) + mv),
-    };
-    if (crop.u1 - crop.u0 < 0.01 || crop.v1 - crop.v0 < 0.01) return redraw();
-    const few = zone.length > 64 ? zone.filter((_, i) => i % Math.ceil(zone.length / 64) === 0) : zone;
-    startSubject(l, crop, zone, [{ mode: 'zone', pts: few }]);
-  };
-  /**
-   * Fin d'un geste en mode Sujet. Un contour fermé est une zone : le sujet y est cherché
-   * (analyse recadrée sur la zone). Un toucher ou un trait ajoute ce qui manque, ou retire
-   * ce qui déborde ; sans zone, il cherche le sujet dans toute l'image.
-   */
-  const subjectGesture = (pts: Pt[]) => {
-    const sel = doc.layers.find((x) => x.id === selected);
-    const xs = pts.map((q) => q.x);
-    const ys = pts.map((q) => q.y);
-    const [w, h] = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
-    const tap = Math.max(w, h) * scale < 8;
-    // toucher une autre image la choisit
-    if (tap && !(sel && insideRings(maskRings(sel, f), pts[0]!.x, pts[0]!.y))) {
-      const hit = layerAt(pts[0]!.x, pts[0]!.y);
-      if (hit && hit.kind !== 'surface' && hit.id !== sel?.id) {
-        subject.current = null;
-        setSelected(hit.id);
-      }
-      return redraw();
-    }
-    if (!sel || sel.kind === 'surface') return redraw();
-    const line = simplify(pts, 2 / scale).map((q) => toLocal(sel, q.x, q.y));
-    const few = (r: Pt[]) => (r.length > 64 ? r.filter((_, i) => i % Math.ceil(r.length / 64) === 0) : r);
-    const closed = !tap && Math.min(w, h) * scale > 30 && Math.hypot(pts[0]!.x - pts[pts.length - 1]!.x, pts[0]!.y - pts[pts.length - 1]!.y) < 0.35 * Math.hypot(w, h);
-    if (closed) return subjectZone(sel, line);
-    const stroke: SubjectStroke = { mode: subjectErase ? 'remove' : 'add', pts: few(line) };
-    const S = subject.current;
-    if (!S || S.layer !== sel.id) {
-      if (stroke.mode === 'add') startSubject(sel, { u0: 0, v0: 0, u1: 1, v1: 1 }, null, [stroke]);
-      return redraw();
-    }
-    S.strokes.push(stroke);
-    runSubject();
-    redraw();
-  };
-  /** Bandeau d'état du mode Sujet. */
-  const subjectStatus = (l: Layer) => {
-    const S = subject.current;
-    if (l.kind === 'surface') return 'Touche une photo : son sujet sera détouré';
-    if (!S || S.layer !== l.id) return `Entoure le sujet de « ${l.name} » : il sera détouré dans cette zone (ou touche-le)`;
-    if (S.state === 'busy') return `Analyse de « ${l.name} »… (la première fois, le modèle de 30 Mo se télécharge)`;
-    if (S.state === 'error') return `Détourage indisponible : ${S.error}`;
-    if (S.running) return S.geom ? 'Mise à jour du sujet…' : 'Recherche du sujet…';
-    if (!S.geom?.length) return 'Aucun sujet trouvé : touche le sujet, ou entoure-le de plus près';
-    return subjectErase ? 'Retirer : glisse sur ce qui déborde du sujet' : 'Sujet trouvé : touche ce qui manque pour l’ajouter, puis coupe aux ciseaux ou au scalpel';
-  };
-  /** Détache le sujet détouré : un morceau posé au-dessus (ciseaux) ou en place (scalpel). */
-  const detachSubject = (how: 'scissors' | 'scalpel') => {
-    const S = subject.current;
-    const l = S && doc.layers.find((x) => x.id === S.layer);
-    if (!S || !l || !S.geom?.length) return;
-    const rest = subtract(localRings(l), ringsOfGeom(S.geom));
-    const b = layerBox(l, f);
-    if (geomArea(rest) * b.w * b.h * scale * scale < 30) {
-      setToast(`Le sujet couvre toute « ${l.name} »`);
-      return;
-    }
-    detach(l, S.geom, rest, 'sujet', how);
-    subject.current = null;
-    setSubjectErase(false);
-  };
-
   // les personnes des photos de la page sont cherchées en tâche de fond, une fois par image (masque rangé pour plus tard)
   const photoSrcs = [...new Set(doc.layers.flatMap((x) => (x.kind === 'photo' && x.src ? [x.src] : [])))].join('\n');
   useEffect(() => {
@@ -5025,8 +4748,6 @@ export function App() {
     ctx.setTransform(k, 0, 0, k, -(b.cx - b.w / 2) * k, -(b.cy - b.h / 2) * k);
     drawLayers(ctx, { ...doc, layers: [{ ...l, height: 0, bevel: 0, border: undefined, hollow: undefined, invert: undefined, rot: 0, visible: true, ...(l.kind === 'photo' ? { cut: undefined, molded: undefined } : {}) }] }, f, { scale: k, onImage: redraw });
     const q = toLocal(l, p.x, p.y);
-    // le détourage du Sujet partage le même analyseur : on l'abandonne
-    subject.current = null;
     C.recog = 'busy';
     const gen = C.gen;
     redraw();
@@ -5113,22 +4834,94 @@ export function App() {
 
   /** Grille de recherche des contours, en unités du format. */
   const edgeGrid = (l: Layer): EdgeGrid | null => {
-    const m = edgesFor(l);
-    if (!m || !m.pts.length) return null;
-    const b = layerBox(l, f);
-    const n = m.pts.length / 2;
+    const pts = edgesFor(l)?.pts ?? [];
+    const n = pts.length / 2;
     const xs = new Float32Array(n);
     const ys = new Float32Array(n);
     // les contours cachés par les couches du dessus n'aimantent pas
     const covers = coveringLayers(l).map((x) => maskRings(x, f));
     let k = 0;
     for (let i = 0; i < n; i++) {
-      const { x, y } = localToPage(l, f, m.pts[i * 2]!, m.pts[i * 2 + 1]!);
+      const { x, y } = localToPage(l, f, pts[i * 2]!, pts[i * 2 + 1]!);
       if (x < 0 || y < 0 || x > f.width || y > f.height || covers.some((r) => insideRings(r, x, y))) continue;
       xs[k] = x;
       ys[k++] = y;
     }
-    return new EdgeGrid(xs.subarray(0, k), ys.subarray(0, k), EDGE_RADIUS / scale);
+    // la silhouette des personnes détectées aimante aussi, tous les ~2 px d'écran
+    const extra: number[] = [];
+    const g = autoSubject(l);
+    if (g) {
+      const step = 2 / scale;
+      for (const ring of ringsOfGeom(g))
+        for (let i = 0; i < ring.length; i++) {
+          const a = localToPage(l, f, ring[i]!.x, ring[i]!.y);
+          const c = localToPage(l, f, ring[(i + 1) % ring.length]!.x, ring[(i + 1) % ring.length]!.y);
+          const n2 = Math.max(1, Math.ceil(Math.hypot(c.x - a.x, c.y - a.y) / step));
+          for (let j = 0; j < n2; j++) {
+            const x = a.x + ((c.x - a.x) * j) / n2;
+            const y = a.y + ((c.y - a.y) * j) / n2;
+            if (x < 0 || y < 0 || x > f.width || y > f.height || covers.some((r) => insideRings(r, x, y))) continue;
+            extra.push(x, y);
+          }
+        }
+    }
+    if (!k && !extra.length) return null;
+    const X = new Float32Array(k + extra.length / 2);
+    const Y = new Float32Array(k + extra.length / 2);
+    X.set(xs.subarray(0, k));
+    Y.set(ys.subarray(0, k));
+    for (let i = 0; i < extra.length / 2; i++) {
+      X[k + i] = extra[i * 2]!;
+      Y[k + i] = extra[i * 2 + 1]!;
+    }
+    return new EdgeGrid(X, Y, EDGE_RADIUS / scale);
+  };
+
+  /**
+   * Aide continue : la silhouette des personnes d'une photo (masque préparé dès l'entrée de l'image,
+   * sans geste ni bouton), en coordonnées de la couche et gardée dans sa découpe. null tant que le
+   * masque n'est pas prêt, ou s'il n'y a personne.
+   */
+  const autoSubjects = useRef(new Map<string, { sig: string; geom: MultiPolygon }>());
+  const autoSubject = (l: Layer): MultiPolygon | null => {
+    if (l.kind !== 'photo' || !l.src) return null;
+    const m = peopleReady(l.src);
+    const im = imageFor(l.src, redraw);
+    if (!m || !im) {
+      if (m === undefined) void peopleMask(l.src).then(() => redraw());
+      return null;
+    }
+    const b = layerBox(l, f);
+    const sig = `${l.src}|${l.cut ?? ''}|${l.molded ? 1 : 0}|${b.w.toFixed(1)}|${b.h.toFixed(1)}`;
+    const hit = autoSubjects.current.get(l.id);
+    if (hit?.sig === sig) return hit.geom.length ? hit.geom : null;
+    // la photo est posée « couvrante », centrée : le masque déborde de la couche de part et d'autre
+    const kk = Math.max(b.w / im.naturalWidth, b.h / im.naturalHeight);
+    const [sx, sy] = [b.w / (im.naturalWidth * kk), b.h / (im.naturalHeight * kk)];
+    const crop = { u0: 0.5 - 0.5 / sx, u1: 0.5 + 0.5 / sx, v0: 0.5 - 0.5 / sy, v1: 0.5 + 0.5 / sy };
+    const geom = subjectGeom(m, localRings(l), crop);
+    autoSubjects.current.set(l.id, { sig, geom });
+    return geom.length ? geom : null;
+  };
+  /**
+   * Ciseaux et scalpel, aimant allumé : si le tracé entoure à peu près une ou plusieurs personnes
+   * détectées (couvertes aux 3/5 et tracé pas beaucoup plus grand qu'elles, ou couvertes aux 85 %),
+   * la découpe prend leur contour. Sinon, ou aimant coupé, le tracé est gardé tel quel.
+   */
+  const snapToSubject = (l: Layer, lasso: Pt[], piece: MultiPolygon): MultiPolygon | null => {
+    const g = magnet ? autoSubject(l) : null;
+    if (!g) return null;
+    const cover = g.map((poly) => {
+      const a = geomArea([poly]);
+      return a > 0 ? geomArea(intersect(ringsOfGeom([poly]), [lasso])) / a : 0;
+    });
+    const area = Math.max(1e-9, geomArea(piece));
+    // entourée à peu près (aux 3/5, tracé pas trop large), ou entièrement (aux 85 %, même de loin)
+    const loose = g.filter((_, i) => cover[i]! >= 0.6);
+    const r1 = geomArea(loose) / area;
+    if (loose.length && r1 >= 0.45 && r1 <= 1.8) return loose;
+    const whole = g.filter((_, i) => cover[i]! >= 0.85);
+    return whole.length && geomArea(whole) / area >= 0.08 ? whole : null;
   };
 
   /** Aimante un point sur le contour détecté le plus proche, s'il est assez près. */
@@ -5262,10 +5055,16 @@ export function App() {
       const pa = geomArea(piece) * b.w * b.h;
       // une couche à peine effleurée n'est découpée que si elle est choisie
       if (pa < lassoArea * 1e-4 || (l !== sel && pa < lassoArea * 0.03)) continue;
-      // option Sujet : le tracé n'est qu'une zone, la découpe collera au sujet trouvé dedans
-      if (subjectOn) {
-        if (l.id !== selected) setSelected(l.id);
-        return subjectZone(l, local);
+      // aide continue : un tracé qui entoure à peu près une personne détectée colle à son contour
+      const snapped = snapToSubject(l, local, piece);
+      if (snapped) {
+        const rest = subtract(shape, ringsOfGeom(snapped));
+        if (geomArea(rest) * b.w * b.h >= lassoArea * 1e-4) {
+          if (l.id !== selected) setSelected(l.id);
+          detach(l, snapped, rest, 'sujet');
+          setToast('Découpe collée à la silhouette détectée. Pour garder ton tracé : Annuler, en haut, puis coupe l’aimant');
+          return;
+        }
       }
       const rest = subtract(shape, [local]);
       if (geomArea(rest) * b.w * b.h < lassoArea * 1e-4) {
@@ -7351,7 +7150,6 @@ export function App() {
                 setTool('cut');
                 if (k === 'consume') {
                   setConsumeOn(true);
-                  subject.current = null;
                   return;
                 }
                 setConsumeOn(false);
@@ -7911,35 +7709,10 @@ export function App() {
               )}
               {tool === 'cut' && !consumeOn && (
                 <>
-                  <button
-                    className={`btn small ${subjectOn ? 'on' : ''}`}
-                    onClick={() => {
-                      setSubjectOn(!subjectOn);
-                      setSubjectErase(false);
-                      subject.current = null;
-                    }}
-                    title="Coller au sujet : après le tracé, la découpe se resserre sur le personnage ou l'objet entouré (le modèle de 30 Mo se charge au premier usage)"
-                  >
-                    <Icon name="subject" />
+                  <button className={`btn small ${magnet ? 'on' : ''}`} onClick={() => setMagnet(!magnet)} title="Lignes magnétiques : les ciseaux suivent les contours détectés, et le contour des personnes">
+                    <Icon name="magnet" />
                   </button>
-                  {subjectOn && subject.current && (
-                    <button
-                      className="btn small"
-                      onClick={() => {
-                        subject.current = null;
-                        redraw();
-                      }}
-                      title="Abandonner : la photo reste entière"
-                    >
-                      <Icon name="undo" />
-                    </button>
-                  )}
-                  {!(subjectOn && subject.current) && (
-                    <button className={`btn small ${magnet ? 'on' : ''}`} onClick={() => setMagnet(!magnet)} title="Lignes magnétiques : les ciseaux suivent les contours détectés">
-                      <Icon name="magnet" />
-                    </button>
-                  )}
-                  {magnet && !(subjectOn && subject.current) && (
+                  {magnet && (
                     <>
                       <button className={`btn small mode-btn ${modePick ? 'on' : ''}`} onClick={() => setModePick(!modePick)} title={`Mode de détection : ${EDGE_MODES.find((x) => x[0] === edgeMode)![1]}`}>
                         <Icon name={`edge-${edgeMode}`} />
@@ -8871,11 +8644,9 @@ export function App() {
               {tool === 'paint' && !(sel.front && needsSupport) && `Peinture dans « ${sel.name} »`}
               {tool === 'stamp' && `Tampon « ${stampOf(stampId).name} » dans « ${sel.name} » : touche pour imprimer, ${stampSow ? 'glisse pour semer' : 'glisse pour essuyer'}`}
               {tool === 'cut' && consumeOn && consumeStatus(sel)}
-              {tool === 'cut' && !consumeOn && subjectOn && subject.current && subjectStatus(sel)}
               {tool === 'cut' &&
                 !consumeOn &&
-                !(subjectOn && subject.current) &&
-                `Trace un contour : le morceau ${blade === 'scalpel' ? 'reste en place, lié à la couche touchée' : 'se détache de la couche touchée'}${magnet ? `, aimanté sur les contours de « ${sel.name} »` : ''}${subjectOn ? ', puis resserré sur le sujet entouré' : ''}`}
+                `Trace un contour : le morceau ${blade === 'scalpel' ? 'reste en place, lié à la couche touchée' : 'se détache de la couche touchée'}${magnet ? `, aimanté sur les contours de « ${sel.name} »` : ''} ; autour d'une personne, il colle à sa silhouette`}
               {tool === 'filter' &&
                 `« ${sel.name} » · ${sel.kind === 'photo' ? [lookOf(sel.look?.style)?.name ?? 'photo originale', fxOf(sel.look?.draw?.id)?.name].filter(Boolean).join(' + ') : 'les filtres sont réservés aux photos'}`}
               {(tool === 'transform' || tool === 'coat') &&
