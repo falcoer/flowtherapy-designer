@@ -97,7 +97,7 @@ export function Fan({ items, onPick, dir, style, toolsLabel, asking }: { items: 
             <div ref={tabs} className="fan-tabs" role="tablist">
               {heads.map((g, i) => (
                 <button key={g} role="tab" aria-selected={i === fam} className={`fan-tab ${i === fam ? 'on' : ''}`} onClick={() => showFam(i)}>
-                  {g}
+                  <span>{g}</span>
                 </button>
               ))}
             </div>
@@ -222,6 +222,14 @@ export function FanButton({ face, title, items, onPick, dir, className, active, 
     setAsking(false);
   };
   useOutside(open !== null, [btn, fan], shut);
+  // la largeur utile est mesurée à l'ouverture : si l'écran change de largeur (rotation), l'éventail se replie
+  useEffect(() => {
+    if (open === null) return;
+    const w0 = window.innerWidth;
+    const resize = () => window.innerWidth !== w0 && shut();
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, [open]);
   return (
     <>
       <button

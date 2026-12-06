@@ -4015,12 +4015,16 @@ body[data-charte-drag='textStyle'] [data-charte-kind='textStyle'] { box-shadow: 
    ses titres en bande qui défile au-dessus ; glisser les outils passe à la famille voisine */
 .fan-stacked .fan-col { min-width: min(407px, calc(var(--fan-w, 100vw) - 12px)); }
 .fan-stacked.paged { width: var(--fan-w, calc(100vw - 96px)); }
-.fan-tabs { display: flex; gap: 2px; flex: none; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; touch-action: pan-x; padding: 2px 2px 6px; border-bottom: 1px solid var(--line); -webkit-mask-image: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 12px), transparent); mask-image: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 12px), transparent); }
+/* titres inclinés à 45° comme les colonnes de l'iPad, en bande qui défile ; la famille montrée en teinte, soulignée */
+.fan-tabs { display: flex; align-items: flex-end; gap: 0; flex: none; height: 82px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; touch-action: pan-x; padding: 0 72px 0 6px; border-bottom: 1px solid var(--line); -webkit-mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 16px), transparent); }
 .fan-tabs::-webkit-scrollbar { display: none; }
-.fan-tab { flex: none; padding: 6px 10px; border: 0; border-radius: 14px; background: transparent; font-size: 10px; line-height: 1.2; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); white-space: nowrap; cursor: pointer; }
-.fan-tabs .fan-tab:first-child { margin-left: 8px; }
-.fan-tabs .fan-tab:last-child { margin-right: 8px; }
-.fan-tab.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.fan-tab { flex: none; position: relative; width: 46px; height: 82px; padding: 0; border: 0; background: transparent; cursor: pointer; color: var(--muted); }
+.fan-tab > span { position: absolute; left: 18px; bottom: 8px; transform-origin: left bottom; transform: rotate(-45deg); white-space: nowrap; font-size: 10px; line-height: 1; letter-spacing: 0.04em; text-transform: uppercase; }
+.fan-tab + .fan-tab::before { content: ''; position: absolute; left: 0; bottom: 0; width: 110px; height: 1px; background: var(--line); transform-origin: left bottom; transform: rotate(-45deg); pointer-events: none; }
+.fan-tab::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 0; height: 3px; border-radius: 2px; background: transparent; }
+.fan-tab.on { color: var(--accent); }
+.fan-tab.on > span { font-weight: 700; }
+.fan-tab.on::after { background: var(--accent); }
 .fan-pages { display: flex; flex: 1 1 auto; min-height: 0; overflow-x: auto; overflow-y: auto; scroll-snap-type: x mandatory; overscroll-behavior: contain; scrollbar-width: none; touch-action: pan-x pan-y; padding-top: 4px; }
 .fan-pages::-webkit-scrollbar { display: none; }
 .fan-page { flex: none; width: 100%; scroll-snap-align: start; display: flex; justify-content: center; }
