@@ -1,4 +1,5 @@
 import { buffer, drawBlurred, rng, type Target } from './brush';
+import { plantPort } from './elements';
 import { guideColor, type Guide, type Stroke } from './model';
 import { runModule } from '@falcoer/engine-patterns/pattern';
 import { polyline } from '@falcoer/shape-kit/scatter';
@@ -10,7 +11,7 @@ import { FOAM_MODULES, FOAM_PATTERNS, foamModelOf } from '@falcoer/forms-paysage
  * l'Écume (l'écume ramifiée de la vague, posée le long du geste).
  * Les réglages sont ceux des Ramures : `branches` = bras ou arcs, `converge` = désordre, `grow` = poussée.
  */
-export type Ramify = 'bolt' | 'frost' | 'foam';
+export type Ramify = 'bolt' | 'frost' | 'foam' | 'plant';
 
 type Seg = { x1: number; y1: number; x2: number; y2: number; w: number; f: number };
 
@@ -137,6 +138,7 @@ const my = (q: Seg) => (q.y1 + q.y2) / 2;
 export function ramifyInk(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Target) {
   if (s.ramify === 'frost') return frost(dst, s, guides, t);
   if (s.ramify === 'foam') return foam(dst, s, guides, t);
+  if (s.ramify === 'plant') return plant(dst, s, guides, t);
   return bolt(dst, s, guides, t);
 }
 
@@ -443,6 +445,153 @@ function frost(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Tar
   dst.restore();
 }
 
+
+type Leaf = { x: number; y: number; a: number; l: number; w: number; f: number; k: number };
+
+/**
+ * Plantes : le point touché est le pied, la plante pousse vers le haut ; tracé, le geste devient la
+ * tige ou le tronc. Trois ports (`focus`) : buisson (beaucoup de tiges courtes qui s'ouvrent en
+ * boule, petites feuilles rondes), plante verte (quelques tiges souples qui s'arquent, grandes
+ * feuilles allongées), arbre (un tronc, une couronne de branches, feuillage en touffes).
+ * Ramification (`branches`) = nombre de départs, Chaos (`converge`) = désordre, Feuillage (`density`).
+ * Le bois prend le début du guide (assombri avec une couleur pleine), les feuilles la suite.
+ */
+function plantGeo(s: Stroke, t: Target) {
+  const r = rng(s.seed);
+  const grow = Math.max(0.05, Math.min(1, s.grow ?? 1));
+  const R = s.size * t.pxPerMin * 4;
+  const w0 = Math.max(0.8, s.size * t.pxPerMin * 0.12);
+  const nb = Math.max(1, Math.round(s.branches ?? 5));
+  const chaos = clamp(s.converge ?? 0.35);
+  const leafy = clamp(s.density ?? 0.6);
+  const port = plantPort(clamp(s.focus ?? 1));
+  const jw = s.join ? Math.max(0.5, s.join.w * t.pxPerMin) : 0;
+  const jf = s.join ? clamp(s.join.f) : 0;
+  const segs: Seg[] = [];
+  const leaves: Leaf[] = [];
+  const cap = 9000;
+  const UP = -Math.PI / 2;
+  // réglages du port : profondeur, tropisme (attirance vers le haut), angle et longueur des branches filles, feuilles
+  const P =
+    port === 'arbre'
+      ? { depth: 4, trop: 0.06, open: 0.6, kid: 0.74, from: 0.42, leafL: R * 0.085, leafW: 0.55, along: 0.8 }
+      : port === 'buisson'
+        ? { depth: 3, trop: 0.04, open: 0.6, kid: 0.62, from: 0.2, leafL: R * 0.06, leafW: 0.7, along: 0.6 }
+        : { depth: 1, trop: -0.012, open: 0.5, kid: 0.5, from: 0.45, leafL: R * 0.22, leafW: 0.32, along: 1 };
+  const leaf = (x: number, y: number, a: number, f: number, scale = 1) => {
+    leaves.push({ x, y, a, l: P.leafL * scale * (0.7 + 0.6 * r()) * (0.5 + 0.5 * grow), w: P.leafW * (0.8 + 0.4 * r()), f, k: r() });
+  };
+  const branch = (x: number, y: number, a: number, len: number, w: number, depth: number, f0: number) => {
+    const n = Math.max(3, Math.round(len / Math.max(2, R * 0.05)));
+    const step = len / n;
+    let head = a;
+    let turn = 0;
+    const kids = depth >= P.depth ? 0 : port === 'arbre' ? (depth === 0 ? 3 + Math.round(nb / 3) : 2 + (r() < nb / 16 ? 1 : 0)) : Math.max(1, Math.round(1 + nb / 4));
+    const marks = Array.from({ length: kids }, (_, i) => P.from + (1 - P.from) * ((i + 0.3 + 0.5 * r()) / (kids + 0.4)));
+    for (let k = 1; k <= n && segs.length < cap; k++) {
+      // la tige hésite (chaos), est tirée vers le haut (arbre, buisson) ou ploie sous son poids (plante verte)
+      // un tronc d'arbre reste plus droit que ses branches
+      turn = turn * 0.7 + (r() - 0.5) * (0.06 + 0.3 * chaos) * (port === 'arbre' && depth === 0 ? 0.4 : 1);
+      head += turn + Math.atan2(Math.sin(UP - head), Math.cos(UP - head)) * P.trop * (depth ? 1 : 1.6);
+      const nx = x + Math.cos(head) * step;
+      const ny = y + Math.sin(head) * step;
+      const u = k / n;
+      const f = f0 + (0.5 - f0 * 0.5) * u * 0.5;
+      segs.push({ x1: x, y1: y, x2: nx, y2: ny, w: Math.max(0.55, w * (1 - 0.65 * u)), f });
+      x = nx;
+      y = ny;
+      // branches filles aux repères, d'un côté puis de l'autre
+      while (marks.length && u >= marks[0]!) {
+        marks.shift();
+        const side = (marks.length + depth) % 2 ? 1 : -1;
+        const ang = head + side * P.open * (0.7 + 0.6 * r()) * (1 + 0.5 * chaos * (r() - 0.5));
+        branch(x, y, ang, len * (1 - u * 0.55) * P.kid * (0.75 + 0.5 * r()), w * (1 - 0.65 * u) * 0.72, depth + 1, f);
+      }
+      // feuilles le long des tiges fines (et de toute la tige d'une plante verte)
+      if (depth >= P.depth - (port === 'arbre' ? 2 : 1) && u > 0.25 && r() < leafy * P.along * 0.55) leaf(x, y, head + (r() < 0.5 ? -1 : 1) * (0.5 + 0.5 * r()), 0.55 + 0.45 * u);
+    }
+    // bouquet au bout
+    const tip = leafy <= 0 ? 0 : Math.round(1 + leafy * (port === 'plante verte' ? 1 : port === 'arbre' ? 6 : 4));
+    for (let i = 0; i < tip; i++) leaf(x, y, head + (r() - 0.5) * (port === 'plante verte' ? 0.3 : 2.4), 0.8 + 0.2 * r(), port === 'plante verte' ? 1.15 : 1);
+  };
+  const pts = s.pts.map((p) => ({ x: p.x * t.pw, y: p.y * t.ph }));
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
+  const len0 = R * grow * (port === 'arbre' ? 2 : port === 'buisson' ? 1.15 : 1.6) * (0.9 + 0.2 * r());
+  const wTrunk = jw ? Math.min(w0 * 3, jw) : w0 * (port === 'arbre' ? 3.2 : port === 'buisson' ? 1.6 : 1.4);
+  if (pts.length > 2 && total > R * 0.3) {
+    // tracé : le geste est la tige ou le tronc ; les branches partent le long, de part et d'autre
+    const path = resample(pts, Math.max(2, R * 0.05));
+    const m = path.length - 1;
+    const kids = Math.max(1, Math.round((total / R) * (1 + nb / 3) * (port === 'plante verte' ? 0.8 : 1)));
+    const at = new Set(Array.from({ length: kids }, (_, i) => Math.round(m * (P.from * 0.6 + (1 - P.from * 0.6) * ((i + 0.5) / kids)))));
+    let side = 1;
+    for (let i = 1; i <= m && segs.length < cap; i++) {
+      const [a, b] = [path[i - 1]!, path[i]!];
+      const u = i / m;
+      const w = wTrunk * (1 - 0.6 * u);
+      segs.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y, w, f: jf * (1 - u) });
+      if (at.has(i)) {
+        const dir = Math.atan2(b.y - a.y, b.x - a.x);
+        side = -side;
+        const sub = R * grow * (port === 'arbre' ? 1.2 : port === 'buisson' ? 0.7 : 1) * (1 - 0.5 * u) * (0.7 + 0.6 * r());
+        branch(b.x, b.y, dir + side * P.open * (0.8 + 0.5 * r()), sub, w * 0.7, port === 'arbre' ? 1 : Math.max(0, P.depth - 2), 0.15);
+      }
+      if (port !== 'arbre' && u > 0.2 && r() < leafy * 0.25) leaf(b.x, b.y, Math.atan2(b.y - a.y, b.x - a.x) + (r() < 0.5 ? -1 : 1) * 0.7, 0.6 + 0.4 * u);
+    }
+    const end = path[m]!;
+    const da = Math.atan2(end.y - path[Math.max(0, m - 2)]!.y, end.x - path[Math.max(0, m - 2)]!.x);
+    if (port === 'arbre') branch(end.x, end.y, da, R * grow * 0.9, wTrunk * 0.4, 1, 0.2);
+    else if (leafy > 0) for (let i = 0; i < 2 + leafy * 3; i++) leaf(end.x, end.y, da + (r() - 0.5) * 1.6, 0.9);
+  } else {
+    // touché : la plante pousse du pied vers le haut
+    const p0 = pts[0]!;
+    // un toucher pousse vers le haut ; raccordé, un court geste (pas le point ajouté au lever) donne la direction
+    const q = pts[pts.length - 1]!;
+    const base = s.join && Math.hypot(q.x - p0.x, q.y - p0.y) > R * 0.1 ? Math.atan2(q.y - p0.y, q.x - p0.x) : UP;
+    if (port === 'arbre') branch(p0.x, p0.y, base + (r() - 0.5) * 0.12 * (1 + chaos), len0, wTrunk, 0, jf);
+    else {
+      const stems = port === 'buisson' ? 3 + Math.round(nb * 0.6) : 2 + Math.round(nb * 0.35);
+      const fan = port === 'buisson' ? 1.5 : 1.1;
+      for (let i = 0; i < stems && segs.length < cap; i++) {
+        const u = stems > 1 ? i / (stems - 1) - 0.5 : 0;
+        const a = base + u * fan * (1 + 0.3 * chaos) + (r() - 0.5) * 0.3;
+        branch(p0.x + (r() - 0.5) * R * 0.08, p0.y, a, len0 * (1 - 0.45 * Math.abs(u) * 2) * (0.75 + 0.5 * r()), wTrunk * (0.8 + 0.4 * r()), port === 'buisson' ? 1 : 0, jf);
+      }
+    }
+  }
+  return { segs, leaves, w0 };
+}
+
+function plant(dst: CanvasRenderingContext2D, s: Stroke, guides: Guide[], t: Target) {
+  const g = guides[s.guide];
+  const { segs, leaves } = plantGeo(s, t);
+  if (!segs.length) return;
+  const solid = !g || g.type !== 'gradient';
+  const tint = inkTint(s, guides, t, blendReach(s, t));
+  // bois : début du guide (assombri pour une couleur pleine) ; feuilles : la suite du guide
+  const wood = (q: Seg) => (solid ? darken(tint(0, mx(q), my(q)), 0.45 - 0.1 * q8(q.f)) : tint(q8(q.f * 0.2), mx(q), my(q)));
+  const { c: buf, ctx: bx } = buffer('a', t.pw, t.ph);
+  bx.lineCap = 'round';
+  bx.lineJoin = 'round';
+  strokeSegs(bx, segs, (q) => q.w, wood);
+  // feuilles de la plus sombre à la plus claire : le feuillage prend du volume
+  leaves.sort((a, b) => a.k - b.k);
+  for (const L of leaves) {
+    const base = solid ? tint(0, L.x, L.y) : tint(0.4 + 0.6 * L.f, L.x, L.y);
+    bx.fillStyle = L.k < 0.5 ? darken(base, 0.35 * (0.5 - L.k)) : mixColor(base, '#ffffff', 0.25 * (L.k - 0.5));
+    const cx = L.x + (Math.cos(L.a) * L.l) / 2;
+    const cy = L.y + (Math.sin(L.a) * L.l) / 2;
+    bx.beginPath();
+    bx.ellipse(cx, cy, L.l / 2, Math.max(0.6, (L.l / 2) * L.w), L.a, 0, Math.PI * 2);
+    bx.fill();
+  }
+  dst.save();
+  dst.globalAlpha = s.opacity;
+  dst.drawImage(buf, 0, 0);
+  dst.restore();
+}
+
 /**
  * Point d'une ramification déjà posée le plus proche de (x, y) (pixels de la cible), à moins de
  * `maxD` : un nouveau trait qui part de là s'y raccorde (prolonge l'éclair, le givre, la ramure)
@@ -478,6 +627,7 @@ export function ramifyHit(strokes: readonly Stroke[], like: Stroke, t: Target, x
     src = j && j.g !== undefined && j.g !== s.guide ? { x: s.pts[0]!.x * t.pw, y: s.pts[0]!.y * t.ph, r: blendReach(s, t) * 0.6, f: j.f, g: j.g } : null;
     if (s.ramify === 'bolt') boltGeo(s, t).segs.forEach(test);
     else if (s.ramify === 'frost') frostGeo(s, t).segs.forEach(test);
+    else if (s.ramify === 'plant') plantGeo(s, t).segs.forEach(test);
     else {
       // Ramures : leur tronc (le geste) et leurs points de départ
       const w = Math.max(0.8, s.size * t.pxPerMin * 0.2) * 1.3;
