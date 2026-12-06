@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advance, burntAlpha, fan, guardDisc, holdMask, ignite, makeField, sweep } from '../src/consume';
+import { advance, burntAlpha, fan, footprint, guardDisc, holdMask, ignite, makeField, sweep } from '../src/consume';
 
 /** Image 64 × 64 : fond gris uni, un disque rouge au centre (l'objet à garder). */
 function scene(w = 64, h = 64) {
@@ -123,5 +123,28 @@ describe('Consumer : personnes détectées', () => {
     advance(F, Q, 2.4, 2);
     expect(F.burnt[17 * 64 + 17]).toBe(1);
     expect(F.burnt[0 * 64 + 26]).toBe(0);
+  });
+  it('les pointes : plate plus fine que ronde, tournée ; le lissage garde le bord au même endroit', () => {
+    const G = { w: 64, h: 64 };
+    const n = (tip?: { shape: 'round' | 'flat' | 'triangle'; rot: number }) => {
+      let k = 0;
+      footprint(G, 32, 32, 10, tip, () => k++);
+      return k;
+    };
+    expect(n({ shape: 'flat', rot: 0 })).toBeLessThan(n() / 3);
+    expect(n({ shape: 'triangle', rot: 0 })).toBeLessThan(n());
+    // plate horizontale : (40, 32) dedans, (32, 40) dehors ; tournée d'un quart de tour, l'inverse
+    const has = (rot: number, x: number, y: number) => {
+      let hit = false;
+      footprint(G, 32, 32, 10, { shape: 'flat', rot }, (i) => (hit ||= i === y * 64 + x));
+      return hit;
+    };
+    expect(has(0, 40, 32) && !has(0, 32, 40)).toBe(true);
+    expect(has(Math.PI / 2, 32, 40) && !has(Math.PI / 2, 40, 32)).toBe(true);
+    const F = scene();
+    for (let i = 0; i < F.burnt.length; i++) F.burnt[i] = i % 64 < 20 ? 1 : 0;
+    const soft = burntAlpha(F, 1);
+    expect(soft[(32 * 64 + 10) * 4 + 3]).toBe(255);
+    expect(soft[(32 * 64 + 30) * 4 + 3]).toBe(0);
   });
 });

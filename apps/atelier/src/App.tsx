@@ -1710,6 +1710,11 @@ export function App() {
   /** Vitesse de la flamme (×) et poids des bords et des contrastes (0..1). */
   const [consumeSpeed, setConsumeSpeed] = useState(1);
   const [consumeEdges, setConsumeEdges] = useState(0.6);
+  /** Pointe de Consumer (réglée sur la roue, comme le pinceau) : taille (part du côté de l'image), forme, rotation ; et lissage du bord à la validation. */
+  const [consumeSize, setConsumeSize] = useState(0.012);
+  const [consumeTip, setConsumeTip] = useState<'round' | 'flat' | 'triangle'>('round');
+  const [consumeRot, setConsumeRot] = useState(0);
+  const [consumeSmooth, setConsumeSmooth] = useState(0.15);
   const consume = useRef<{
     layer: string;
     key: string;
@@ -2803,6 +2808,26 @@ export function App() {
       if (P) {
         const held = consumeNow() - P.start;
         const R = 30 * px;
+        // l'empreinte de la pointe, en vraie grandeur
+        const cl = doc.layers.find((x) => x.id === CS.layer);
+        if (cl) {
+          const bb = layerBox(cl, f);
+          const rr = consumeSize * Math.max(bb.w, bb.h);
+          const [co, si] = [Math.cos(consumeRot), Math.sin(consumeRot)];
+          const pt = (u: number, v: number) => [P.at.x + (u * co - v * si) * rr, P.at.y + (u * si + v * co) * rr] as const;
+          ctx.save();
+          ctx.lineWidth = 1.5 * px;
+          ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+          ctx.beginPath();
+          if (consumeTip === 'round') ctx.arc(P.at.x, P.at.y, rr, 0, Math.PI * 2);
+          else {
+            const poly: Array<[number, number]> = consumeTip === 'flat' ? [[-1, -0.22], [1, -0.22], [1, 0.22], [-1, 0.22]] : [[0, -1], [0.866, 0.5], [-0.866, 0.5]];
+            poly.forEach(([u, v], i) => (i ? ctx.lineTo(...pt(u, v)) : ctx.moveTo(...pt(u, v))));
+            ctx.closePath();
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
         ctx.save();
         ctx.lineCap = 'round';
         ctx.lineWidth = 5 * px;
@@ -4720,7 +4745,8 @@ export function App() {
   /** Horloge de la session (secondes). */
   const consumeNow = () => performance.now() / 1000 - (consume.current?.t0 ?? 0);
   /** Rayon du foyer (pixels de la grille). */
-  const consumeRadius = (F: ConsumeField) => Math.max(2, Math.max(F.w, F.h) * 0.012);
+  const consumeRadius = (F: ConsumeField) => Math.max(1.5, Math.max(F.w, F.h) * consumeSize);
+  const consumeTipOf = () => ({ shape: consumeTip, rot: consumeRot });
   /** Cendre traversable autour du doigt : au moins 3 rayons de pointe, et environ un doigt à l'écran (36 px). */
   const consumeReach = (F: ConsumeField, l: Layer) => Math.max(consumeRadius(F) * 3, (36 * F.w) / Math.max(1, layerBox(l, f).w * scale));
   const consumePaint = () => {
@@ -4771,13 +4797,13 @@ export function App() {
     live.current = { kind: 'consume', lasso: [p] };
     if (consumeGuard) {
       C.trace = { start: p, guard: true };
-      guardDisc(C.F, q.x, q.y, consumeRadius(C.F) * 1.4, true);
+      guardDisc(C.F, q.x, q.y, consumeRadius(C.F) * 1.4, true, consumeTipOf());
       consumePaint();
       redraw();
       return;
     }
     const now = consumeNow();
-    C.press = { p: ignite(C.F, q.x, q.y, consumeRadius(C.F), { edges: consumeEdges, reach: consumeReach(C.F, hit) }), last: now, start: now, at: p, force, rate: Math.max(C.F.w, C.F.h) * 0.14 * consumeSpeed };
+    C.press = { p: ignite(C.F, q.x, q.y, consumeRadius(C.F), { edges: consumeEdges, reach: consumeReach(C.F, hit), tip: consumeTipOf() }), last: now, start: now, at: p, force, rate: Math.max(C.F.w, C.F.h) * 0.14 * consumeSpeed };
     cancelAnimationFrame(C.raf);
     C.raf = requestAnimationFrame(consumeLoop);
   };
@@ -4794,7 +4820,7 @@ export function App() {
       // trait de protection : des disques serrés le long du geste
       const a = last ? consumeAt(l, C.F, last) : q;
       const n = Math.max(1, Math.ceil(Math.hypot(q.x - a.x, q.y - a.y) / (r * 0.5)));
-      for (let i = 1; i <= n; i++) guardDisc(C.F, a.x + ((q.x - a.x) * i) / n, a.y + ((q.y - a.y) * i) / n, r * 1.4, true);
+      for (let i = 1; i <= n; i++) guardDisc(C.F, a.x + ((q.x - a.x) * i) / n, a.y + ((q.y - a.y) * i) / n, r * 1.4, true, consumeTipOf());
       consumePaint();
       redraw();
       return;
@@ -4951,7 +4977,7 @@ export function App() {
     const l = C && doc.layers.find((x) => x.id === C.layer);
     if (!C || !l) return;
     const { F } = C;
-    const rings = contours(burntAlpha(F), F.w, F.h, 128).map((r) => r.map((q) => ({ x: q.x / F.w, y: q.y / F.h })));
+    const rings = contours(burntAlpha(F, consumeSmooth), F.w, F.h, 128).map((r) => r.map((q) => ({ x: q.x / F.w, y: q.y / F.h })));
     if (!rings.length) return void setToast('Rien n’est consumé : appuie sur ce qu’il faut retirer');
     const shape = localRings(l);
     const gone = intersect(shape, rings);
@@ -7891,6 +7917,7 @@ export function App() {
                   </button>
                   <Knob label="Vitesse" value={(consumeSpeed - 0.25) / 1.75} onChange={(v) => setConsumeSpeed(Math.round((0.25 + v * 1.75) * 20) / 20)} />
                   <Knob label="Résistance" value={consumeEdges} onChange={(v) => setConsumeEdges(Math.round(v * 20) / 20)} />
+                  <Knob label="Lissage" value={consumeSmooth} onChange={(v) => setConsumeSmooth(Math.round(v * 20) / 20)} />
                   <button className="btn small on" disabled={!consume.current} onClick={consumeApply} title="Valider : ce qui a brûlé quitte l'image (Annuler, en haut, le rend)">
                     <Icon name="apply" />
                   </button>
@@ -7933,7 +7960,7 @@ export function App() {
               )}
             </div>
           </aside>
-          {(tool === 'paint' || tool === 'stamp' || tool === 'mold') && (
+          {(tool === 'paint' || tool === 'stamp' || tool === 'mold' || (tool === 'cut' && consumeOn)) && (
             <div className="wheel-dock" style={bandH ? { bottom: bandH + 12 } : undefined}>
               {/* une seule roue d'un outil à l'autre (même clé) : elle glisse d'un réglage à l'autre au lieu de se redessiner */}
               {[
@@ -7985,6 +8012,22 @@ export function App() {
                           },
                         }
                       : {})}
+                  />
+                ),
+                tool === 'cut' && consumeOn && (
+                  <BrushWheel
+                    key="wheel"
+                    side={lefty ? 'right' : 'left'}
+                    tips={legendsOn}
+                    hideAfter={wheelHide}
+                    size={(consumeSize - 0.003) / 0.097}
+                    sizeText={`${Math.round(consumeSize * 1000) / 10}`}
+                    onSize={(v) => setConsumeSize(Math.round((0.003 + v * 0.097) * 1000) / 1000)}
+                    intensity={(consumeSpeed - 0.25) / 1.75}
+                    onIntensity={(v) => setConsumeSpeed(Math.round((0.25 + v * 1.75) * 20) / 20)}
+                    tip={consumeTip}
+                    pick={tipPick(consumeTip, setConsumeTip)}
+                    {...(consumeTip !== 'round' ? { rotation: consumeRot, onRotation: setConsumeRot } : {})}
                   />
                 ),
                 tool === 'stamp' && (

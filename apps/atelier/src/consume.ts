@@ -42,6 +42,35 @@ export interface ConsumeOptions {
   edges: number;
   /** Portée de la cendre traversable autour de la pointe (pixels de la grille) ; défaut : ASH_REACH rayons. */
   reach?: number;
+  /** Forme de la pointe (ronde par défaut). */
+  tip?: ConsumeTip;
+}
+
+/** Pointe de Consumer : ronde, plate (un trait) ou triangle, tournée de `rot` radians. */
+export interface ConsumeTip {
+  shape: 'round' | 'flat' | 'triangle';
+  rot: number;
+}
+
+/** Pixels de l'empreinte de la pointe en (x, y), rayon r (même dessin que l'empreinte de la roue du pinceau). */
+export function footprint(F: { w: number; h: number }, x: number, y: number, r: number, tip: ConsumeTip | undefined, each: (i: number) => void) {
+  const shape = tip?.shape ?? 'round';
+  const R = Math.max(0.5, r);
+  const [c, s] = [Math.cos(tip?.rot ?? 0), Math.sin(tip?.rot ?? 0)];
+  for (let yy = Math.max(0, Math.floor(y - R)); yy <= Math.min(F.h - 1, Math.ceil(y + R)); yy++)
+    for (let xx = Math.max(0, Math.floor(x - R)); xx <= Math.min(F.w - 1, Math.ceil(x + R)); xx++) {
+      const dx = (xx - x) / R;
+      const dy = (yy - y) / R;
+      const u = dx * c + dy * s;
+      const v = -dx * s + dy * c;
+      const inside =
+        shape === 'flat'
+          ? Math.abs(u) <= 1 && Math.abs(v) <= Math.max(0.22, 0.75 / R)
+          : shape === 'triangle'
+          ? v <= 0.5 && Math.abs(u) <= ((v + 1) / 1.5) * 0.866 && v >= -1
+          : u * u + v * v <= 1;
+      if (inside) each(yy * F.w + xx);
+    }
 }
 
 /** Foyer d'une pression : distances provisoires, tas ouvert, couleur de référence. */
@@ -207,7 +236,7 @@ export function fan(F: ConsumeField, P: Press, x: number, y: number, r: number) 
   disc(F, x, y, Math.max(r, P.opts.reach ?? r * ASH_REACH), (i) => {
     P.near[i] = 1;
   });
-  disc(F, x, y, r, (i) => {
+  footprint(F, x, y, r, P.opts.tip, (i) => {
     if (!F.inside[i] || F.guard[i]) return;
     // le foyer part du budget déjà dépensé : ce qu'il touche maintenant brûle tout de suite
     const d = P.budget;
@@ -280,8 +309,8 @@ export function advance(F: ConsumeField, P: Press, more: number, now: number): n
 }
 
 /** Protéger (ou rendre) un disque : la flamme n'y entre plus. Protéger rend aussi ce qui y avait brûlé. */
-export function guardDisc(F: ConsumeField, x: number, y: number, r: number, on: boolean) {
-  disc(F, x, y, r, (i) => {
+export function guardDisc(F: ConsumeField, x: number, y: number, r: number, on: boolean, tip?: ConsumeTip) {
+  footprint(F, x, y, r, tip, (i) => {
     F.guard[i] = on ? 1 : 0;
     if (on) F.burnt[i] = 0;
   });
@@ -392,11 +421,16 @@ export function paintPreview(F: ConsumeField, img: ImageData, now: number) {
  * Ce qui est consumé, en alpha (0..255) prêt pour le tracé des contours : adouci d'un
  * flou 3 × 3 deux fois, pour un bord sans marches d'escalier.
  */
-export function burntAlpha(F: ConsumeField): Uint8ClampedArray {
+/**
+ * Alpha de ce qui part (255 = consumé), adouci pour un bord net : `smooth` 0 garde le grain de la
+ * grille, 1 arrondit franchement (jusqu'à 8 passes de flou ; le seuil à mi-hauteur redonne un bord net).
+ */
+export function burntAlpha(F: ConsumeField, smooth = 0.15): Uint8ClampedArray {
   const { w, h } = F;
   let a = new Float32Array(w * h);
   for (let i = 0; i < a.length; i++) a[i] = F.burnt[i] && !F.guard[i] ? 255 : 0;
-  for (let pass = 0; pass < 2; pass++) {
+  const passes = 1 + Math.round(Math.max(0, Math.min(1, smooth)) * 7);
+  for (let pass = 0; pass < passes; pass++) {
     const b = new Float32Array(w * h);
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
