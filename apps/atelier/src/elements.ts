@@ -9,7 +9,7 @@ import { foamModelOf } from '@falcoer/forms-paysages/wave-foam';
  * puis un jeu de paramètres, puis affine aux potards ; le moteur qui calcule (`brush`) est un détail
  * de la fiche. « Matière » reste le mot du support des objets.
  */
-export type ElementId = 'acrylic' | 'aquarelle' | 'spray' | 'water' | 'foam' | 'dust' | 'glitter' | 'light' | 'smoke' | 'spark' | 'burn' | 'branch' | 'bolt' | 'frost' | 'fire' | 'hair';
+export type ElementId = 'acrylic' | 'aquarelle' | 'spray' | 'water' | 'foam' | 'dust' | 'glitter' | 'light' | 'smoke' | 'spark' | 'burn' | 'branch' | 'bolt' | 'frost' | 'fire' | 'hair' | 'plant';
 
 /** Réglages d'un trait que les potards d'un élément peuvent porter (tous entre 0 et 1, sauf `bend` entre −1 et 1). */
 export type ParamKey = 'focus' | 'bend' | 'density' | 'pool' | 'branches' | 'converge' | 'core' | 'hairLen' | 'curl' | 'char' | 'hole' | 'flame';
@@ -69,6 +69,9 @@ export interface ElementDef {
   /** Jeux de paramètres prêts à l'emploi ; le premier donne les réglages de départ. */
   presets: Array<{ name: string; values: Params }>;
 }
+
+/** Port d'une plante selon le resserrage : buisson, plante verte, arbre. */
+export const plantPort = (v: number) => (v < 0.34 ? 'buisson' : v < 0.67 ? 'plante verte' : 'arbre');
 
 const BRANCH_MAX = 16;
 /** Ramifications : le potard va de 0 à 1, le trait en compte de 1 à 16. */
@@ -320,6 +323,27 @@ const BUILTIN: Array<Omit<ElementDef, 'id' | 'base'> & { id: ElementId }> = [
     ],
   },
   {
+    id: 'plant',
+    name: 'Plantes',
+    family: 'Vivant',
+    icon: 'brush-plant',
+    hint: 'buisson, plante verte ou arbre : poussent du point touché, ou le long du geste',
+    brush: 'branch',
+    ramify: 'plant',
+    knobs: [
+      { key: 'focus', label: 'Port', glyph: 'port', main: true, zone: plantPort },
+      { key: 'branches', label: 'Ramifications', main: true, fmt: (v) => String(branchCount(v)) },
+      { key: 'density', label: 'Feuillage', glyph: 'densité', main: true },
+      { key: 'converge', label: 'Chaos' },
+    ],
+    presets: [
+      { name: 'Arbre', values: { focus: 0.9, branches: 3 / 15, density: 0.7, converge: 0.35 } },
+      { name: 'Buisson', values: { focus: 0.1, branches: 5 / 15, density: 0.75, converge: 0.45 } },
+      { name: 'Plante verte', values: { focus: 0.5, branches: 4 / 15, density: 0.6, converge: 0.25 } },
+      { name: 'Arbre nu', values: { focus: 0.9, branches: 4 / 15, density: 0, converge: 0.5 } },
+    ],
+  },
+  {
     id: 'hair',
     name: 'Poils',
     family: 'Vivant',
@@ -465,6 +489,7 @@ export function strokeParams(def: ElementDef, params: Params): Partial<Stroke> {
       // écume : Ramification et Irrégularité gardées entre 0 et 1, Modèle dans le resserrage
       if (def.ramify === 'foam') return { ramify: 'foam', focus: p.focus ?? 0, branches: p.branches ?? 0.5, converge: p.converge ?? 0.6, grow: 0.12 };
       if (def.ramify === 'bolt') return { ramify: 'bolt', focus: p.focus ?? 1, branches: branchCount(p.branches ?? 1 / 15), converge: p.converge ?? 0.45, grow: 0.12 };
+      if (def.ramify === 'plant') return { ramify: 'plant', focus: p.focus ?? 0.9, branches: branchCount(p.branches ?? 3 / 15), density: p.density ?? 0.7, converge: p.converge ?? 0.35, grow: 0.12 };
       if (def.ramify) return { ramify: def.ramify, branches: branchCount(p.branches ?? 5 / 15), converge: p.converge ?? 0.3, grow: 0.12 };
       return { branches: branchCount(p.branches ?? 5 / 15), converge: p.converge ?? 0.3, core: p.core ?? 1, grow: 0.12 };
     case 'burn':
