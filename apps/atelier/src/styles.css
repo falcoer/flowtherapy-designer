@@ -4015,6 +4015,13 @@ body[data-charte-drag='textStyle'] [data-charte-kind='textStyle'] { box-shadow: 
 .gb-new { color: #c2410c; }
 .ap-pane .ap-generic .ap-attrs .cp-row.ap-slot { grid-template-columns: auto minmax(110px, 1fr); gap: 8px; }
 .ap-pane .ap-generic .ap-attrs .cp-row.ap-slot select { appearance: auto; min-width: 0; width: 100%; height: 28px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--chrome-solid); color: var(--ink); font: inherit; font-size: 13px; box-shadow: none; }
+
+/* légendes de la barre du haut : en escalier sous la barre, un trait jusqu'au bouton ; l'action avec Maj en dessous */
+.legend-tag.stair, .legend-tag.stair-r { transform: translateX(-14px); padding: 3px 7px; }
+.legend-tag.stair-r { transform: translateX(calc(-100% + 14px)); }
+.legend-tag.stair::before, .legend-tag.stair-r::before { content: ''; position: absolute; bottom: 100%; left: 13px; width: 1.5px; height: var(--drop); background: var(--line); }
+.legend-tag.stair-r::before { left: auto; right: 13px; }
+.legend-tag em { display: block; font-style: normal; text-transform: none; letter-spacing: 0.01em; font-size: 10px; color: var(--accent); margin-top: 1px; }
 /* rédaction des campagnes : la zone d'écriture à pastilles prend la place du textarea */
 .sp-editor-area.fa { padding: 0; min-height: 0; resize: none; }
 .sp-editor-area .fa-edit { min-height: 190px; max-height: 60vh; padding: 6px 16px 14px; font-size: 15px; line-height: 1.6; }
