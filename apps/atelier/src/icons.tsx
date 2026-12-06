@@ -152,6 +152,16 @@ const DROP = 'M12 3c3 4.5 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 3-6.5 6-11z';
  * ou pleine (`goutte-pleine`, acrylique), pour dire à la fois comment on dépose et quoi.
  */
 export function Icon({ name }: { name: string }) {
+  // « -all » (Maj + œil, Maj + verrou) : l'icône en double, une copie derrière l'autre, pour « tous les objets »
+  if (name.endsWith('-all') && PATHS[name.slice(0, -4)]) {
+    const d = PATHS[name.slice(0, -4)]!;
+    return (
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d={d} transform="translate(6.5 0.5) scale(0.72)" strokeWidth="2.2" opacity="0.5" />
+        <path d={d} transform="translate(0.5 6.5) scale(0.72)" strokeWidth="2.4" />
+      </svg>
+    );
+  }
   const [base, mark] = name.split('+');
   if (mark) {
     return (
