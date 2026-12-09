@@ -95,18 +95,20 @@ def main():
         m0, i0 = sam.mask_decoder(image_embeddings=emb, image_pe=sam.prompt_encoder.get_dense_pe(), sparse_prompt_embeddings=sp, dense_prompt_embeddings=de, multimask_output=True)
         print("écart avec le modèle d'origine :", float((m0 - ref_m[:1]).abs().max()), float((i0 - ref_i[:1]).abs().max()))
 
-    torch.onnx.export(enc, img, os.path.join(out, "encoder.onnx"), input_names=["image"], output_names=["embeddings"], opset_version=17, do_constant_folding=True, dynamo=False)
-    torch.onnx.export(
-        dec,
-        (emb, coords, labels),
-        os.path.join(out, "decoder.onnx"),
-        input_names=["embeddings", "coords", "labels"],
-        output_names=["masks", "iou"],
-        dynamic_axes={"coords": {0: "B"}, "labels": {0: "B"}, "masks": {0: "B"}, "iou": {0: "B"}},
-        opset_version=17,
-        do_constant_folding=True,
-        dynamo=False,
-    )
+    del ref_m, ref_i, sp, de, m0, i0
+    with torch.no_grad():
+        torch.onnx.export(enc, img, os.path.join(out, "encoder.onnx"), input_names=["image"], output_names=["embeddings"], opset_version=17, do_constant_folding=True, dynamo=False)
+        torch.onnx.export(
+            dec,
+            (emb, coords, labels),
+            os.path.join(out, "decoder.onnx"),
+            input_names=["embeddings", "coords", "labels"],
+            output_names=["masks", "iou"],
+            dynamic_axes={"coords": {0: "B"}, "labels": {0: "B"}, "masks": {0: "B"}, "iou": {0: "B"}},
+            opset_version=17,
+            do_constant_folding=True,
+            dynamo=False,
+        )
 
     import numpy as np
     import onnxruntime as ort
