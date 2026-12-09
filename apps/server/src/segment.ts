@@ -147,8 +147,15 @@ export class Segmenter {
   private load() {
     this.sessions ??= (async () => {
       const ort = (await import('onnxruntime-node')) as Ort;
-      // un seul fil de calcul par session : la machine reste disponible pour le reste du serveur
-      const opt = { intraOpNumThreads: Math.max(1, Math.min(2, Number(process.env.FTD_SEG_THREADS) || 2)), interOpNumThreads: 1 };
+      // deux fils au plus : la machine reste disponible pour le reste du serveur. Sans arène ni
+      // plan mémoire, onnxruntime rend la mémoire de chaque passe au lieu de garder son pic
+      // (le VPS n'a que ~2,5 Go libres à côté d'Odoo).
+      const opt = {
+        intraOpNumThreads: Math.max(1, Math.min(2, Number(process.env.FTD_SEG_THREADS) || 2)),
+        interOpNumThreads: 1,
+        enableCpuMemArena: false,
+        enableMemPattern: false,
+      };
       const [enc, dec] = await Promise.all([ort.InferenceSession.create(path.join(this.dir, 'encoder.onnx'), opt), ort.InferenceSession.create(path.join(this.dir, 'decoder.onnx'), opt)]);
       return { ort, enc, dec };
     })().catch((e) => {
@@ -163,6 +170,28 @@ export class Segmenter {
    * `stop` arrête le travail entre deux lots (tâche annulée).
    */
   async segment(file: string, report: (p: number, step: string) => void = () => {}, stop: () => boolean = () => false, grid = 16): Promise<SegResult | null> {
+    try {
+      return await this.run(file, report, stop, grid);
+    } finally {
+      // le modèle se recharge en ~1 s : on ne le garde pas en mémoire entre deux analyses
+      await this.release();
+    }
+  }
+
+  /** Libère les sessions onnxruntime (rechargées à la prochaine analyse). */
+  async release() {
+    const s = this.sessions;
+    this.sessions = null;
+    if (!s) return;
+    try {
+      const { enc, dec } = await s;
+      await Promise.all([enc.release(), dec.release()]);
+    } catch {
+      /* déjà échoué au chargement */
+    }
+  }
+
+  private async run(file: string, report: (p: number, step: string) => void, stop: () => boolean, grid: number): Promise<SegResult | null> {
     report(0.02, 'chargement du modèle');
     const { ort, enc, dec } = await this.load();
     report(0.08, 'lecture de l’image');
@@ -188,7 +217,9 @@ export class Segmenter {
     const pts: Array<[number, number]> = [];
     for (let j = 0; j < grid; j++) for (let i = 0; i < grid; i++) pts.push([((i + 0.5) / grid) * w, ((j + 0.5) / grid) * h]);
     const cands: Candidate[] = [];
-    const B = 32;
+    // taille du lot : le décodeur étend l'image à chaque point (B × 256 × 64 × 64 et des cartes
+    // B × 32 × 256 × 256), la mémoire croît avec B ; 8 tient en quelques centaines de Mo
+    const B = Math.max(1, Math.min(64, Number(process.env.FTD_SEG_BATCH) || 8));
     report(0.15, `points 0 / ${pts.length}`);
     for (let s = 0; s < pts.length; s += B) {
       if (stop()) return null;
@@ -213,8 +244,10 @@ export class Segmenter {
         const at = (b * per + best) * LOW * LOW;
         cands.push({ logits: masks.slice(at, at + LOW * LOW), iou: ious[b * per + best]! });
       }
+      for (const t of Object.values(r)) t.dispose?.();
       report(0.15 + 0.75 * Math.min(1, (s + B) / pts.length), `points ${Math.min(pts.length, s + B)} / ${pts.length}`);
     }
+    emb.dispose?.();
     report(0.92, 'tri des objets');
     const gw = Math.max(1, Math.round((w / SIDE) * LOW));
     const gh = Math.max(1, Math.round((h / SIDE) * LOW));
