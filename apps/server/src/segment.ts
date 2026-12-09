@@ -218,8 +218,8 @@ export class Segmenter {
     for (let j = 0; j < grid; j++) for (let i = 0; i < grid; i++) pts.push([((i + 0.5) / grid) * w, ((j + 0.5) / grid) * h]);
     const cands: Candidate[] = [];
     // taille du lot : le décodeur étend l'image à chaque point (B × 256 × 64 × 64 et des cartes
-    // B × 32 × 256 × 256), la mémoire croît avec B ; 8 tient en quelques centaines de Mo
-    const B = Math.max(1, Math.min(64, Number(process.env.FTD_SEG_BATCH) || 8));
+    // B × 32 × 256 × 256), la mémoire croît avec B ; mesuré sur le VPS (2 cœurs) : 4 → 24 s et 540 Mo, 8 → 31 s et 620 Mo, 16 → 38 s et 760 Mo, 32 → 2,5 Go
+    const B = Math.max(1, Math.min(64, Number(process.env.FTD_SEG_BATCH) || 4));
     report(0.15, `points 0 / ${pts.length}`);
     for (let s = 0; s < pts.length; s += B) {
       if (stop()) return null;
