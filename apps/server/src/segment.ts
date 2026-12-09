@@ -189,6 +189,7 @@ export class Segmenter {
     for (let j = 0; j < grid; j++) for (let i = 0; i < grid; i++) pts.push([((i + 0.5) / grid) * w, ((j + 0.5) / grid) * h]);
     const cands: Candidate[] = [];
     const B = 32;
+    report(0.15, `points 0 / ${pts.length}`);
     for (let s = 0; s < pts.length; s += B) {
       if (stop()) return null;
       const batch = pts.slice(s, s + B);
