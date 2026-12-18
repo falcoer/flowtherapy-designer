@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { KIND_NAMES, type CharteLevel, type CharteMode, type Resolved, type TokenKind, type TokenValues } from '@ftd/core';
+import { KIND_NAMES, tokenValue, type ColorValue, type CharteLevel, type CharteMode, type Resolved, type TokenKind, type TokenValues } from '@ftd/core';
 import { LEVEL_LETTER, LEVEL_OF, TokenFace, useDragOut } from './charte-ui';
 import type { UiField } from './charte-fields';
 import { swatch } from './color-dialog';
+import { guideColor } from './model';
 import type { Guide } from './model';
 import type { BlockKind, ObjetEntry } from './objets';
 import { ensureFont } from './text';
@@ -66,6 +67,8 @@ export interface PaletteBarProps {
   onToken: (id: string, at?: { field?: UiField; x: number; y: number }) => void;
   onGuide: (i: number, at?: { x: number; y: number }) => void;
   onBlock: (e: ObjetEntry, at?: { x: number; y: number }) => void;
+  /** pendant le glisser d'une bulle ou d'une couleur : où vise le doigt (x null au lâcher), et sa teinte d'aperçu */
+  onAim?: (hue: string | null, x: number, y: number, kind?: TokenKind) => void;
   /** ouvrir le tiroir de la charte (réglages par niveau) */
   onCharte: () => void;
   onClose: () => void;
@@ -91,6 +94,13 @@ export const writeKey = (k: string, v: string) => {
     /* stockage indisponible */
   }
 };
+
+/** La teinte d'aperçu de la cible pendant un glisser : la couleur elle-même, sinon celle de l'accent. */
+function aimHue(x: BarItem, mode: CharteMode): string {
+  if (x.type === 'guide') return guideColor(x.g, 0.5);
+  if (x.type === 'token' && x.r.token.kind === 'color') return (tokenValue(x.r.token, mode) as ColorValue).hex;
+  return '#7a5cff';
+}
 
 /** La palette de la barre d'outils : filtres par provenance (B, M, C, D) et par famille, une rangée d'éléments. */
 export function PaletteBar(p: PaletteBarProps) {
@@ -168,6 +178,8 @@ function Item({ x, p }: { x: BarItem; p: PaletteBarProps }) {
       else if (x.type === 'guide') p.onGuide(x.i, { x: cx, y: cy });
       else p.onBlock(x.e, { x: cx, y: cy });
     },
+    // la cible s'éclaire sur la page comme pour la palette d'en haut (ensemble, ou pièce seule avec Maj)
+    x.type === 'block' ? undefined : (mx, my) => p.onAim?.(mx === null ? null : aimHue(x, p.mode), mx ?? 0, my, kind),
   );
   if (x.type === 'token') {
     const r = x.r;

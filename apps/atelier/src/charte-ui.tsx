@@ -207,11 +207,11 @@ function useBubbleDrag(t: Token, _mode: CharteMode, onTap: () => void, onDrop: (
  * `kind` : les champs des attributs de ce type s'éclairent et reçoivent l'élément ; sans type, seul le point compte.
  * Au lâcher : le champ visé (s'il y en a un) et le point. Sans mouvement, c'est un toucher.
  */
-export function useDragOut(kind: TokenKind | undefined, onTap: () => void, onDrop: (field: UiField | undefined, x: number, y: number) => void) {
+export function useDragOut(kind: TokenKind | undefined, onTap: () => void, onDrop: (field: UiField | undefined, x: number, y: number) => void, onMove?: (x: number | null, y: number) => void) {
   // suivi sur la fenêtre : le glisser survit à la rangée qui se range quand les attributs s'ouvrent sous le doigt
   const st = useRef<{ x: number; y: number; ghost?: HTMLElement; hover?: HTMLElement | null; id: number; el: HTMLElement; off: () => void; pull?: number; pullEl?: HTMLElement | null } | null>(null);
-  const cb = useRef({ onTap, onDrop });
-  cb.current = { onTap, onDrop };
+  const cb = useRef({ onTap, onDrop, onMove });
+  cb.current = { onTap, onDrop, onMove };
   const end = () => {
     const s = st.current;
     st.current = null;
@@ -219,6 +219,7 @@ export function useDragOut(kind: TokenKind | undefined, onTap: () => void, onDro
     s.off();
     window.clearTimeout(s.pull);
     s.pullEl?.classList.remove('ch-hover');
+    if (s.ghost) cb.current.onMove?.(null, 0);
     s.ghost?.remove();
     s.hover?.classList.remove('ch-hover');
     delete document.body.dataset.charteDrag;
@@ -246,6 +247,7 @@ export function useDragOut(kind: TokenKind | undefined, onTap: () => void, onDro
       if (kind) document.body.dataset.charteDrag = kind;
     }
     s.ghost.style.transform = `translate(${e.clientX - 22}px, ${e.clientY - 22}px)`;
+    cb.current.onMove?.(e.clientX, e.clientY);
     const h = fieldAt(e.clientX, e.clientY);
     if (h !== s.hover) {
       s.hover?.classList.remove('ch-hover');

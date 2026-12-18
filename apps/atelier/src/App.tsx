@@ -172,6 +172,8 @@ const EDIT_SECTIONS: Array<[EditTool, string, string]> = [
   ['coat', 'Revêtement', 'coat'],
   ['edge', 'Bords', 'frame'],
 ];
+/** Le champ d'un objet qu'un jeton touché ou posé sur la page vient lier, selon son type. */
+const TOKEN_FIELD: Record<TokenKind, UiField> = { color: 'tint', width: 'border.width', border: 'border', radius: 'radius', font: 'text.font', textStyle: 'text.style' };
 const isEdit = (t: Tool): t is EditTool => EDIT_SECTIONS.some(([k]) => k === t);
 type Bubble = 'activity' | 'catalog' | 'user' | 'prefs' | 'add' | 'layers' | 'palette' | 'light' | 'format' | 'projects' | 'composition' | 'export' | 'doc-reset' | 'doc-copy' | null;
 type View = { zoom: number; rot: number; px: number; py: number };
@@ -1805,7 +1807,9 @@ export function App() {
   /** Couleur glissée depuis la palette (position écran). */
   const [dragGuide, setDragGuide] = useState<{ i: number; x: number; y: number } | null>(null);
   /** Objets en surbrillance pendant le glisser d'une couleur (ceux qu'elle colorera). */
-  const colorAim = useRef<{ i: number; ids: string[] } | null>(null);
+  const colorAim = useRef<{ hue: string; ids: string[] } | null>(null);
+  /** Une bulle de la palette du bas en cours de glisser : même aperçu de la cible que pour une couleur d'en haut. */
+  const [dragAim, setDragAim] = useState<{ hue: string; x: number; y: number; kind?: TokenKind } | null>(null);
   /** Assistant de l'outil multicouche (baguette magique). */
   const [wizard, setWizard] = useState(false);
   /** Onglet de l'assistant demandé depuis un emplacement des attributs. */
@@ -2688,7 +2692,7 @@ export function App() {
     // couleur en train d'être glissée : les objets qui la prendront au lâcher, en surbrillance
     if (colorAim.current) {
       const ids = new Set(colorAim.current.ids);
-      const hue = guideColor(doc.guides[colorAim.current.i], 0.5);
+      const hue = colorAim.current.hue;
       ctx.save();
       for (const m of doc.layers.filter((x) => ids.has(x.id) && x.visible)) {
         const path = maskPath2D(m, f);
@@ -3110,6 +3114,17 @@ export function App() {
     const group = colorGroup(l);
     return group.length > 1 ? group.map((m) => m.id) : [l.id];
   };
+  /** Ce qu'une bulle de la charte (autre qu'une couleur) lâchée en (x, y) changerait : comme une couleur, filtré par le champ. */
+  const tokenTargets = (x: number, y: number, kind: TokenKind): string[] | null => {
+    const under = document.elementFromPoint(x, y) as HTMLElement | null;
+    if (under?.closest('aside.coupe, .pal-bar')) return null;
+    const l = layerAtScreen(x, y);
+    if (!l) return null;
+    const group = colorGroup(l);
+    const f = TOKEN_FIELD[kind];
+    const ids = (group.length > 1 ? group : [l]).filter((m) => m.kind !== 'surface' && hasField(m, f, doc.guides)).map((m) => m.id);
+    return ids.length ? ids : null;
+  };
   /**
    * Ce qu'une couleur déposée sur `l` colore : les éléments choisis si `l` en fait partie, sinon tout son
    * ensemble ; avec Maj, la pièce seule.
@@ -3230,14 +3245,17 @@ export function App() {
   };
   // pendant le glisser d'une couleur : la surbrillance suit le doigt et Maj
   useEffect(() => {
-    const ids = dragGuide ? colorTargets(dragGuide.x, dragGuide.y) : null;
-    const next = ids && dragGuide ? { i: dragGuide.i, ids } : null;
+    const at = dragGuide ? { hue: guideColor(doc.guides[dragGuide.i], 0.5), x: dragGuide.x, y: dragGuide.y } : dragAim;
+    // une bulle qui n'est pas une couleur : seuls les objets qui ont son champ (police pour un texte…) s'éclairent
+    const kind = !dragGuide ? dragAim?.kind : undefined;
+    const ids = at ? (kind && kind !== 'color' ? tokenTargets(at.x, at.y, kind) : colorTargets(at.x, at.y)) : null;
+    const next = ids && at ? { hue: at.hue, ids } : null;
     const prev = colorAim.current;
     if (JSON.stringify(prev) === JSON.stringify(next)) return;
     colorAim.current = next;
     redraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dragGuide, shift]);
+  }, [dragGuide, dragAim, shift]);
   /** Un toucher sur un élément déjà choisi attend le lâcher : resté sur place, c'était un simple toucher. */
   const pressTap = useRef<{ id: number; x: number; y: number; t: number; then: () => void } | null>(null);
   const pressLater = useRef(0);
@@ -6191,8 +6209,6 @@ export function App() {
     }
     return out;
   }, [doc.layers]);
-  /** Le champ d'un objet qu'un jeton touché ou posé sur la page vient lier, selon son type. */
-  const TOKEN_FIELD: Record<TokenKind, UiField> = { color: 'tint', width: 'border.width', border: 'border', radius: 'radius', font: 'text.font', textStyle: 'text.style' };
   /** Un jeton de la palette : touché, il va à la sélection ; lâché sur un champ, à ce champ ; sur la page, à l'objet visé. */
   const paletteToken = (id: string, at?: { field?: UiField; x: number; y: number }) => {
     const r = charteRes.get(id);
@@ -6944,37 +6960,6 @@ export function App() {
                   const cur = space ? campaign : (projects.find((x) => x.id === project?.id)?.campaign ?? campaign);
                   openSpace(cur && campaigns.some((c) => c.id === cur) ? cur : undefined);
                 }}
-                layout={
-                  space
-                    ? undefined
-                    : {
-                        open: layoutOpen,
-                        name: layoutG?.name,
-                        alert: layoutG && layoutRef && layoutG.version > layoutRef.v ? `nouvelle version de « ${layoutG.name} »` : undefined,
-                        toggle: () => {
-                          setPicking(false);
-                          setPalBar(false);
-                          setCharteOpen(false);
-                          setAnimPanel(false);
-                          // depuis les attributs : on les ferme pour montrer la page et ses emplacements
-                          if (isEdit(tool)) return (setTool('move'), setLayoutOpen(true));
-                          setLayoutOpen((o) => !o);
-                        },
-                      }
-                }
-                charte={
-                  space
-                    ? undefined
-                    : {
-                        open: charteOpen,
-                        alert: doc.frozen && charteStale ? `document gelé, la charte a changé (${charteStale})` : undefined,
-                        toggle: () => {
-                          setPicking(false);
-                          setPalBar(false);
-                          setCharteOpen((o) => !o);
-                        },
-                      }
-                }
                 onContent={() => {
                   setPicking(false);
                   // depuis l'espace des campagnes : retour à la composition
@@ -7368,12 +7353,14 @@ export function App() {
           {/* onglet Palette, au même niveau que celui des attributs : la charte, le document et la bibliothèque ; l'un ou l'autre ouvert */}
           {!space && (
             <button
-              className={`pal-pull ${palShown ? 'open' : ''} ${pullAt ? 'up' : ''}`}
+              className={`pal-pull ${palShown || (charteOpen && !isEdit(tool)) ? 'open' : ''} ${pullAt ? 'up' : ''}`}
               style={{ bottom: pullAt }}
               onClick={() => {
-                setCharteOpen(false);
                 setAnimPanel(false);
-                if (palShown) return setPalBar(false);
+                setLayoutOpen(false);
+                // la charte (tiroir des niveaux) s'ouvre depuis la palette : un seul accès, ici
+                if (palShown || (charteOpen && !isEdit(tool))) return (setPalBar(false), setCharteOpen(false));
+                setCharteOpen(false);
                 if (isEdit(tool)) leaveTool();
                 setPalBar(true);
               }}
@@ -7387,6 +7374,11 @@ export function App() {
                 <circle cx="10.5" cy="7" r="1.3" fill="currentColor" />
                 <circle cx="15" cy="7.5" r="1.3" fill="currentColor" />
               </svg>
+              {doc.frozen && charteStale > 0 && (
+                <span className="crumb-alert" aria-label={`Document gelé : la charte a changé (${charteStale})`}>
+                  !
+                </span>
+              )}
             </button>
           )}
           {/* onglet du milieu du bas : tirer vers le haut montre les attributs avancés, rabattre les range (toucher aussi) */}
@@ -7468,6 +7460,11 @@ export function App() {
               title={layoutOpen ? 'Ranger la mise en page' : layoutG ? `Mise en page : ${layoutG.name}` : 'Mise en page'}
             >
               <LayoutIcon />
+              {layoutG && layoutRef && layoutG.version > layoutRef.v && (
+                <span className="crumb-alert" aria-label={`Nouvelle version de « ${layoutG.name} »`}>
+                  !
+                </span>
+              )}
             </button>
           )}
           {/* charte : tiroir du bas ; avec les attributs ouverts, une rangée de bulles posée au-dessus d'eux (on glisse de l'une aux autres) */}
@@ -7491,6 +7488,7 @@ export function App() {
                   onToken={paletteToken}
                   onGuide={paletteGuide}
                   onBlock={(e, at) => void insertBlock(e, at)}
+                  onAim={(hue, x, y, kind) => setDragAim(hue === null ? null : { hue, x, y, kind })}
                   fam={palFam}
                   setFam={setPalFam}
                   onCharte={() => {
